@@ -1,0 +1,107 @@
+// OTLP/HTTP ingest: POST /v1/logs, /v1/traces, /v1/metrics (protobuf or JSON, optionally gzip), authenticated by a
+// project API key. Rows are flattened, validated against the stream schema and sent before answering, so a failed
+// send is a 503 the exporter retries.
+import { Hono, type Context } from 'hono'
+import { batches } from '../shared/otlp/batch'
+import { DecodeError, decodeRequest, encodeResponse, encodeStatus, type Encoding } from '../shared/otlp/decode'
+import { flatten } from '../shared/otlp/flatten'
+import { STREAMS, type Signal } from '../shared/otlp/schema'
+import { partition, type Row } from '../shared/otlp/validate'
+import { projectForKey } from './lib/api-keys'
+import { isDevMode } from './lib/auth-utils'
+import { recordIngest } from './lib/ingest-stats'
+import { readBody } from './lib/otlp-body'
+
+type IngestEnv = { Bindings: Env }
+
+const CONTENT_TYPES: Record<string, Encoding> = { 'application/x-protobuf': 'protobuf', 'application/json': 'json' }
+const TYPE: Record<Encoding, string> = { protobuf: 'application/x-protobuf', json: 'application/json' }
+
+// gRPC status codes, used in the google.rpc.Status error body
+const INVALID_ARGUMENT = 3
+const UNAUTHENTICATED = 16
+const RESOURCE_EXHAUSTED = 8
+const UNIMPLEMENTED = 12
+const UNAVAILABLE = 14
+/** Seconds an exporter should wait before retrying after a failed send. */
+const RETRY_AFTER = '5'
+
+const send = (encoding: Encoding, status: number, body: Uint8Array | string) =>
+  new Response(body as BodyInit, { status, headers: { 'content-type': TYPE[encoding] } })
+const fail = (encoding: Encoding, status: number, code: number, message: string) => send(encoding, status, encodeStatus(encoding, code, message))
+
+const apiKey = (c: Context) => {
+  const auth = c.req.header('authorization')
+  const m = auth && /^Bearer\s+(\S+)\s*$/i.exec(auth)
+  return m ? m[1] : (c.req.header('x-api-key')?.trim() ?? null)
+}
+
+const WHAT = { logs: 'log records', traces: 'spans', metrics: 'data points' } as const
+
+export const ingest = new Hono<IngestEnv>().basePath('/v1')
+
+ingest.post('/:signal{logs|traces|metrics}', async (c) => {
+  const signal = c.req.param('signal') as Signal
+  const encoding = CONTENT_TYPES[(c.req.header('content-type') ?? '').split(';')[0].trim().toLowerCase()]
+  if (!encoding) return fail('json', 415, UNIMPLEMENTED, 'content-type must be application/x-protobuf or application/json')
+
+  const key = await projectForKey(c.env.DB, apiKey(c))
+  if (!key) return fail(encoding, 401, UNAUTHENTICATED, 'missing or invalid API key')
+
+  const read = await readBody(c.req.raw)
+  if (!read.ok) {
+    if (read.error === 'too_large') return fail(encoding, 413, RESOURCE_EXHAUSTED, 'request body too large')
+    if (read.error === 'unsupported_encoding') return fail(encoding, 415, UNIMPLEMENTED, 'content-encoding must be gzip or identity')
+    return fail(encoding, 400, INVALID_ARGUMENT, 'body could not be decompressed')
+  }
+
+  let req
+  try {
+    req = decodeRequest(signal, encoding, read.body)
+  } catch (e) {
+    if (e instanceof DecodeError) return fail(encoding, 400, INVALID_ARGUMENT, `invalid ${encoding} request: ${e.message}`)
+    throw e
+  }
+
+  const stream = STREAMS[signal]
+  const now = Date.now()
+  const { valid, rejected: invalid, reasons } = partition(stream.schema, flatten(signal, req, key.projectId, now))
+  const b = batches(valid)
+  if (b.tooBig) reasons.push(`${b.tooBig} too large`)
+  const rejected = invalid + b.tooBig
+
+  const { accepted, failed } = await deliver(c.env, signal, b.batches)
+  if (isDevMode(c.env.APP_URL)) console.log(`ingest ${signal} ${key.projectId}: ${accepted} sent, ${rejected} rejected, ${failed} failed`)
+  c.executionCtx.waitUntil(
+    recordIngest(c.env.DB, key.projectId, signal, { accepted, rejected, failed, bytes: read.wireBytes, sentBytes: b.bytes }, now).catch((e) =>
+      console.error('ingest_stats', e),
+    ),
+  )
+  if (failed) {
+    // the whole request is retried, so rows from batches that did go through arrive twice
+    const res = fail(encoding, 503, UNAVAILABLE, 'stream unavailable, retry later')
+    res.headers.set('retry-after', RETRY_AFTER)
+    return res
+  }
+
+  const message = rejected ? `${rejected} ${WHAT[signal]} rejected: ${reasons.join('; ')}` : ''
+  return send(encoding, 200, encodeResponse(signal, encoding, rejected, message))
+})
+
+ingest.all('*', (c) => c.json({ code: 5, message: 'not found' }, 404))
+
+/** Sends the batches in parallel; counts the rows that went and the rows whose send threw. */
+async function deliver(env: Env, signal: Signal, list: Row[][]) {
+  const stream = env[STREAMS[signal].binding]
+  let accepted = 0
+  let failed = 0
+  const sent = await Promise.allSettled(list.map((rows) => stream.send(rows)))
+  sent.forEach((r, i) => {
+    if (r.status === 'fulfilled') accepted += list[i].length
+    else {
+      failed += list[i].length
+      console.error(`ingest ${signal}: send to ${STREAMS[signal].binding} failed`, r.reason)
+    }
+  })
+  return { accepted, failed }
+}

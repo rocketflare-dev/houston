@@ -10,12 +10,13 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "cf-typegen": "wrangler types worker/worker-configuration.d.ts",
+    "cf-typegen": "wrangler types worker/worker-configuration.d.ts --env-file .dev.vars.example",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
     "@fontsource-variable/ibm-plex-sans": "^5.2.0",
     "@fontsource-variable/jetbrains-mono": "^5.2.0",
     "hono": "^4.13.13",
@@ -24,6 +25,8 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@bufbuild/buf": "^1.75.0",
+    "@bufbuild/protoc-gen-es": "^2.17.0",
     "@cloudflare/vite-plugin": "^1.63.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.6.4",

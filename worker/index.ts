@@ -3,6 +3,7 @@ import { auth, requireUser, type AppEnv } from './auth'
 import { admin } from './admin'
 import { projectRefs } from './projects'
 import { crossOriginWrite } from './lib/auth-utils'
+import { ingest } from './ingest'
 
 export const app = new Hono<AppEnv>().basePath('/api')
 
@@ -23,7 +24,8 @@ app.route('/admin', admin) // 404 unless users.is_admin
 app.notFound((c) => c.json({ error: 'not_found' }, 404))
 
 export default {
-  fetch: app.fetch,
+  // OTLP ingest (/v1/*) is its own app: key auth, no session, no CSRF check
+  fetch: (req, env, ctx) => (new URL(req.url).pathname.startsWith('/v1/') ? ingest.fetch(req, env, ctx) : app.fetch(req, env, ctx)),
   // every minute (wrangler.jsonc): monitors come in a later step
   async scheduled() {},
 } satisfies ExportedHandler<Env>

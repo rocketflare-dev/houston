@@ -1,0 +1,26 @@
+{
+  "fields": [
+    { "name": "project_id", "type": "string", "required": true },
+    { "name": "ts", "type": "timestamp", "required": true },
+    { "name": "service", "type": "string", "required": true },
+    { "name": "trace_id", "type": "string", "required": true },
+    { "name": "span_id", "type": "string", "required": true },
+    { "name": "parent_span_id", "type": "string", "required": false },
+    { "name": "name", "type": "string", "required": true },
+    { "name": "kind", "type": "string", "required": true },
+    { "name": "duration_ns", "type": "int64", "required": true },
+    { "name": "status", "type": "string", "required": true },
+    { "name": "status_message", "type": "string", "required": false },
+    { "name": "http_method", "type": "string", "required": false },
+    { "name": "http_route", "type": "string", "required": false },
+    { "name": "http_status", "type": "int32", "required": false },
+    { "name": "env", "type": "string", "required": false },
+    { "name": "host", "type": "string", "required": false },
+    { "name": "service_version", "type": "string", "required": false },
+    { "name": "scope", "type": "string", "required": false },
+    { "name": "resource", "type": "json", "required": false },
+    { "name": "attributes", "type": "json", "required": false },
+    { "name": "events", "type": "json", "required": false },
+    { "name": "links", "type": "json", "required": false }
+  ]
+}

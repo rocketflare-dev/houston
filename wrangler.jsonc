@@ -4,11 +4,11 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  // The SPA (index.html) is served for every path the Worker doesn't own; the Worker owns /api.
+  // The SPA (index.html) is served for every path the Worker doesn't own; the Worker owns /api and OTLP ingest (/v1).
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/v1/*"]
   },
   "observability": { "enabled": true },
   // every minute: monitors (later steps); a no-op for now
@@ -16,6 +16,13 @@
   "ai": { "binding": "AI" },
   // Placeholders: create your own and put the names/ids here (docs/self-host.md).
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "houston-data" }],
+  // Basin streams, one per signal (basin/*.schema.json). Placeholders: run scripts/basin-setup.ts and put the stream
+  // ids it prints here (docs/self-host.md). In local dev the binding is a stand-in that accepts and discards rows.
+  "pipelines": [
+    { "binding": "LOGS", "stream": "00000000000000000000000000000001" },
+    { "binding": "SPANS", "stream": "00000000000000000000000000000002" },
+    { "binding": "METRICS", "stream": "00000000000000000000000000000003" }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

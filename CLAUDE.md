@@ -8,17 +8,20 @@ commit messages). `wrangler.jsonc` holds placeholders; real ids and addresses go
 other products the design draws on.
 
 ## Stack
-One Cloudflare Worker serves everything: Hono API under `/api` (`worker/`) and a React 19 SPA (`src/`, `index.html`)
-for every other path (assets `not_found_handling: single-page-application`, `run_worker_first: ["/api/*"]`).
+One Cloudflare Worker serves everything: Hono API under `/api` (`worker/`), OTLP ingest under `/v1`
+(`worker/ingest.ts`) and a React 19 SPA (`src/`, `index.html`) for every other path (assets `not_found_handling: single-page-application`, `run_worker_first: ["/api/*", "/v1/*"]`).
 D1 (SQLite) via plain prepared statements, no ORM. Tailwind v4 + daisyUI 5 (themes in `src/theme.css`). State is
 zustand (`src/store/`). Vite 8 + `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
-Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`; cron `* * * * *` (no-op `scheduled` until monitors). Later steps add
-Basin streams (`LOGS`, `SPANS`, `METRICS`) and the `TAIL` Durable Object.
+Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`, Basin streams `LOGS`, `SPANS`, `METRICS`; cron `* * * * *` (no-op
+`scheduled` until monitors). A later step adds the `TAIL` Durable Object.
 
 ## Commands
 - `npm run dev` (= `npx vite --port 5299`). Sign-in links follow the request's port and are logged to the console.
 - `npm test` (vitest: `shared/**`, `worker/lib/**`), `npx tsc -b` (app, worker and node tsconfigs), `npm run build`.
-- `npm run db:migrate:local` / `db:migrate:remote`; `npm run cf-typegen` after changing vars or bindings.
+- `npm run db:migrate:local` / `db:migrate:remote`; `npm run cf-typegen` after changing vars or bindings (reads
+  `.dev.vars.example`, not `.dev.vars`, so local-only settings stay out of `Env`).
+- `node --experimental-strip-types scripts/gen-otlp.ts` regenerates `shared/otlp/gen/` (committed) from a pinned
+  opentelemetry-proto tag; `scripts/basin-setup.ts` creates the Basin resources (`docs/self-host.md`).
 - `npm run deploy` (build + `wrangler deploy`).
 
 ## URL layout
@@ -32,7 +35,8 @@ Basin streams (`LOGS`, `SPANS`, `METRICS`) and the `TAIL` Durable Object.
 Times are epoch ms. `users` (id, email unique lowercased, is_admin, disabled_at, created_at, last_seen_at),
 `magic_links` (token_hash, email, return_to, expires_at, used_at), `sessions` (id = SHA-256 of the cookie token),
 `projects` (id, name, slug unique), `api_keys` (project_id, name, prefix, key_hash SHA-256, last_used_at, revoked_at).
-Projects are shared by every signed-in user (one team).
+Projects are shared by every signed-in user (one team). `ingest_stats` (project_id, day = UTC midnight ms, signal;
+requests, accepted, rejected, failed, bytes, sent_bytes): one upsert per ingest request.
 
 ## Auth (`worker/auth/`, `worker/lib/magic-links.ts`, `worker/lib/users.ts`)
 Magic links only, via Resend: single use, 15 min, confirmed by a POST from the verify page (a button) so link scanners
@@ -52,6 +56,32 @@ everyone else. Every signed-in user gets `GET /api/projects` (id, name, slug onl
 shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenticates with `projectForKey(db, rawKey)`
 → `{ projectId, keyId } | null` (stamps `last_used_at` at most once a minute).
 
+## Ingest (`worker/ingest.ts`, `shared/otlp/`, `basin/`)
+- `POST /v1/logs|traces|metrics`, OTLP/HTTP: `application/x-protobuf` or `application/json`, optional `gzip`; key as
+  `Authorization: Bearer` or `x-api-key` (`projectForKey`). Body cap 8 MiB on the wire and decompressed
+  (`worker/lib/otlp-body.ts`). Answers in the request's encoding: 200 with `partialSuccess.rejected*` when rows were
+  refused, else an empty response; errors are `google.rpc.Status` (400 bad body, 401 key, 413 size, 415 type/encoding,
+  503 send failed).
+- Pipeline: `decode.ts` (generated `@bufbuild/protobuf` types in `gen/`; JSON hex ids rewritten to base64 first) →
+  `flatten.ts` (one row per log record, span, metric point) → `validate.ts` against `basin/<stream>.schema.json`
+  (`schema.ts`) → `batch.ts` (≤ 5 MB JSON per `send()`, rows > 1 MB refused) → `send()`, awaited before answering.
+  If any send throws: 503 `UNAVAILABLE` with `Retry-After`, rows counted as `failed`, and the exporter retries the whole
+  request (rows from batches that went through arrive twice). The `ingest_stats` upsert runs in `waitUntil`.
+- Rows: all have `project_id`, `ts` (RFC3339 `Z`, ms), `service` (`unknown_service` if none), `env`, `host`,
+  `service_version`, `scope`, `resource`, `attributes` (flat objects keyed by attribute name, minus promoted keys).
+  `logs_v1`: `severity` (TRACE…FATAL or UNSPECIFIED), `severity_number`, `severity_text`, `body` (string, 32k cap),
+  `event_name`, `trace_id`, `span_id`, `http_*`. `spans_v1`: `trace_id`, `span_id`, `parent_span_id`, `name`, `kind`,
+  `duration_ns`, `status`, `status_message`, `http_*`, `events`, `links` (arrays). `metrics_v1`: `name`, `type`
+  (gauge, sum, histogram, exp_histogram, summary), `unit`, `description`, `start_ts`, `temporality`, `monotonic`,
+  `value` (gauge/sum), `count`/`sum`/`min`/`max`, `buckets` (histogram `{bounds, counts}`, exp
+  `{scale, zero_count, zero_threshold, positive, negative}`, summary `{quantiles: [{q, v}]}`); no exemplars.
+- Semconv: old and new names, new wins: `http.request.method`/`http.method`, `http.response.status_code`/
+  `http.status_code`, `deployment.environment.name`/`deployment.environment`, `http.route`, `service.*`, `host.name`.
+  A key is removed from `attributes`/`resource` only when its value made it into the column.
+- Ids are lowercase hex; all-zero or wrong-length ids are dropped (a span without ids or start time is rejected).
+- Streams are immutable: a schema change is a new `_v2` file set, stream, sink and binding. Local dev bindings are
+  stand-ins that drop rows; dev mode logs a line per request instead.
+
 ## Look (`src/theme.css`, `src/index.css`)
 daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35; `index.html` picks by
 `prefers-color-scheme`. IBM Plex Sans + JetBrains Mono (`@fontsource-variable`); mono for ids, timestamps, durations, JSON.
@@ -62,6 +92,9 @@ actions and selection. Colour literals live only in `src/theme.css`; `shared/the
 to WCAG AA (4.5:1 text, 3:1 controls, focus rings and series). Copy is English, inline (internal tool).
 
 ## Basin facts (`docs/basin-spike.md`)
+- Metric columns are named `type`, `value`, `count`, `sum`, `min`, `max`: the query compiler double-quotes every identifier.
+- Timestamps are stored to the millisecond (finer is truncated); `json` columns take objects and arrays; `null` is
+  stored as null (ingest omits absent fields instead).
 - Ingest says `committed: N` even when it drops rows (missing required field, bad `ts`) or coerces them (string
   numbers, zone-less times, a JSON string in a `json` column is stored double-encoded). Validate strictly before
   `send()`: `ts` RFC3339 with `Z`, numbers as numbers, `json` fields as objects, no unknown keys; count rejects ourselves.
