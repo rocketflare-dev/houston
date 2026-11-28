@@ -30,9 +30,13 @@ Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`, Basin streams `LOGS`, `SPANS`,
   compiled queries against the dev tables (files planned vs project only). Run scripts with `node --experimental-strip-types`.
 
 ## URL layout
-- SPA, hand-rolled router (`src/lib/router.ts`, `navigate()`, `onLinkClick` for `<a>`): `/` Explorer, `/traces`, `/tail`,
-  `/monitors`, `/projects`, `/projects/:slug` (settings and keys; admin only, like `/admin/users`, others are sent to `/`), `/admin/users`, `/login`, `/auth/verify`.
-  Explorer, Traces, Tail and Monitors are placeholders until their steps.
+- SPA, hand-rolled router (`src/lib/router.ts`, `navigate()`, `onLinkClick` for `<a>`, `useSearch()` for the query
+  string): `/` Explorer, `/traces`, `/traces/:traceId` (waterfall), `/services`, `/tail`, `/monitors`, `/projects`,
+  `/projects/:slug` (settings and keys; admin only, like `/admin/users`, others are sent to `/`), `/admin/users`, `/login`,
+  `/auth/verify`. Tail and Monitors are placeholders until their steps.
+- Query pages keep their state in the query string (`shared/query/url.ts`): `project`, `signal` (default per page),
+  `last` or `from`+`to` (epoch ms), repeated `f=field~op~<JSON value>`, `q` (free text), `agg=fn[:field]`, `by=a,b`,
+  `all=1` (Traces: every span). Trace pages: `?project=&ts=<hint ms>&span=<selected id>`; Services: `?window=`.
 - `/api/*` Hono. Public: `/api/auth/*`. Everything else needs a session; `/api/admin/*` 404s for non-admins.
   Writes with a foreign `Origin` are refused (`crossOriginWrite`).
 
@@ -102,18 +106,44 @@ shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenti
   Aggs: count, count_distinct (`approx_distinct`), avg/min/max/sum, p50/p90/p95/p99 (`approx_percentile_cont`),
   error_ratio (logs severity_number ≥ 17, spans status ERROR). `search` = substring of body (logs) or name.
 - `compile.ts` is the only SQL writer: `compileQuery` (rows or aggregate), `compileHistogram` (`date_bin`, bucket from
-  `BUCKETS` for ≤ ~60 per window, series = `groupBy[0]`), `compileFacet` (top 20), `compileTrace` (± 1 h around a hint),
+  `BUCKETS` for ≤ ~60 per window, series = `groupBy[0]`; a series field outside `LOW_CARDINALITY` (severity, status,
+  kind, type, http_method, temporality) gets a top-`TOP_SERIES` (8, by rows) CTE joined back, rows outside it summed as
+  `other: true`, so the LIMIT never drops buckets; costs a second scan; the response says `topN`), `compileFacet` (top 20), `compileTrace` (± 1 h around a hint),
   `compileServices` (spans RED + log counts). Every query: `project_id`, ts window, `__ingest_ts` margin
   (`INGEST_MARGIN`), LIMIT cap; identifiers double-quoted, strings `'…'` with `''`, `TIMESTAMP '…Z'`.
 - `basinQuery(basinConfig(env), sql, {json})`: 20 s timeout; errors are `BasinError` kinds (`not_configured` 503,
   `bad_query` 400, `unauthorized`/`unavailable` 502, `timeout` 504); json columns parsed, µs timestamps trimmed to ms.
   Each query is a `query_stats` row (kind, ms, bytes/files scanned, rows, error) written in `waitUntil`.
 - API (session; `?project=<id|slug>` on every route, 400/404 if missing/unknown): `POST /api/query`,
-  `POST /api/query/histogram`, `GET /api/traces/:traceId?ts=`, `GET /api/facets/:field?signal=&window=` (D1
+  `POST /api/query/histogram`, `GET /api/traces/:traceId?ts=`,
+  `POST /api/traces/errors` (`{ traceIds ≤ 200, from, to }` → the ones with an ERROR span, window + 5 min), `GET /api/facets/:field?signal=&window=` (D1
   `facet_cache`, 5 min per project + signal + field + window), `GET /api/services?window=` (≤ 7d), saved queries
   `GET|POST /api/saved-queries`, `PATCH|DELETE /api/saved-queries/:id` (`saved_queries`, per project, shared).
 - Route tests stub `fetch` with `fakeBasin` and sign in with `signedIn` (`worker/lib/test-app.ts`).
 - Latency from the Worker: ~1.7–2 s p50, ~2.5–3 s p95 (`docs/basin-spike.md` addendum).
+
+## UI (`src/pages/`, `src/components/`, pure helpers in `shared/`)
+- Shell: the rail's project switcher (`useSession`, localStorage `hs:project`); `useProjectParam` keeps `?project=` and
+  the switcher in step (a link opens its project; switching rewrites the URL). Every query route gets `withProject()`.
+- Explorer (`/`): logs or spans, time range (presets + absolute local time), filter chips (field from the columns plus
+  `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a histogram
+  (stacked by severity or status in state colours, drag to zoom, runs in parallel with the rows), the dense table and a
+  right-hand drawer (fields, attributes, resource; + filter / − exclude; open trace). Aggregate mode: fn, field, up to 3
+  group-bys; table (click a group to see its events) and a chart by the first group (stacked for count/sum, lines
+  otherwise, top-N with `other`). Saved queries (per project) save the relative range. A relative range is resolved once
+  per run so rows and histogram agree. `/` focuses search, Esc closes the drawer, arrows move through rows.
+- Traces (`/traces`): root spans by default (`parent_span_id` absent), with a status histogram; after the list, one
+  `/api/traces/errors` lookup marks rows whose trace holds an ERROR span below an OK root; a row opens
+  `/traces/:id?ts=` (the time hint is always sent). Trace page: waterfall (`shared/waterfall.ts`: nested by parent,
+  orphans as roots, collapse, error outline, per-service `--series-*`), span drawer (fields, attributes, events, links,
+  resource), and the trace's logs (`trace_id` eq, over the trace's time ± 1 min).
+- Services (`/services`, in the rail after Traces): `/api/services` per window, error rate and log errors link to filtered
+  Traces / Explorer.
+- States: `Loading`, `Empty`, `ErrorState` (Basin `not_configured` gets its own wording, once per page).
+- Shared helpers (vitest): `shared/query/url.ts` (state ↔ URL, queries from state, filter helpers, typed value input),
+  `shared/query/fields.ts` (field list, kinds, ops, facet windows), `shared/chart.ts` (dense buckets, stacking, gaps,
+  nice and time ticks, zoom), `shared/waterfall.ts`, `shared/colors.ts` (series per key, stable by hash, distinct up to
+  5; severity/status tones), `shared/format.ts`. Charts are hand-rolled SVG (`TimeChart`).
 
 ## Look (`src/theme.css`, `src/index.css`)
 daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35; `index.html` picks by
@@ -122,7 +152,7 @@ Sharp and dense: radius 3px controls / 4px panels and popovers, `.panel` = base-
 shadow, 13px body, `btn-xs`/`btn-sm`, `input-sm`, `.table-dense` (26px rows, sticky head). The rail (`.rail`, `--rail-*`) is
 a deep hue-35 tone. Colour carries meaning only: state colours for severity, `--series-1…5` per service, primary for
 actions and selection. Colour literals live only in `src/theme.css`; `shared/theme-contrast.test.ts` holds both themes
-to WCAG AA (4.5:1 text, 3:1 controls, focus rings and series). Copy is English, inline (internal tool).
+to WCAG AA (4.5:1 text, 3:1 controls, focus rings and series) and the series pairwise ΔEok ≥ 0.1. Copy is English, inline (internal tool).
 
 ## Basin facts (`docs/basin-spike.md`)
 - Metric columns are named `type`, `value`, `count`, `sum`, `min`, `max`: the query compiler double-quotes every identifier.

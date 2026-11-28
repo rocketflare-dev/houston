@@ -105,3 +105,229 @@ pre,
   border: 1px solid var(--rail-border);
   border-radius: var(--radius-control);
 }
+
+/* popovers: under their trigger, sharp, no shadow */
+.popover-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  z-index: 30;
+  min-inline-size: 16rem;
+  padding: 0.625rem;
+  background: var(--color-base-100);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-popover);
+}
+.popover-panel[data-align="end"] {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+
+/* press feedback on every button */
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn {
+    transition: transform 120ms ease-out, background-color 120ms ease-out;
+  }
+}
+
+/* filter chips */
+.chip {
+  display: inline-flex;
+  align-items: stretch;
+  block-size: 24px;
+  max-inline-size: 28rem;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-inset);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.chip > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+  padding-inline: 0.5rem;
+  border-radius: var(--radius-control);
+}
+.chip > button:first-child {
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip > button + button {
+  padding-inline: 0.375rem;
+  border-inline-start: 1px solid var(--color-base-300);
+  color: var(--text-muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chip > button:hover {
+    background: var(--surface-hover);
+    color: var(--color-base-content);
+  }
+}
+.chip-op {
+  color: var(--text-muted);
+}
+
+/* tones: colour carries meaning (severity, status) */
+.tone-error { color: var(--color-error); }
+.tone-warning { color: var(--color-warning); }
+.tone-info { color: var(--color-info); }
+.tone-muted { color: var(--text-muted); }
+
+/* a service's colour swatch */
+.swatch {
+  display: inline-block;
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 1px;
+}
+
+/* clickable result rows */
+.table-dense tbody tr.row-select {
+  cursor: pointer;
+}
+.table-dense tbody tr[aria-selected="true"] {
+  background: var(--surface-active);
+}
+.table-dense tbody tr.row-select:focus-visible {
+  outline-offset: -2px;
+}
+
+/* split pane: results on the left, the detail drawer on the right */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-block-size: 0;
+}
+.split:has(> .drawer-pane) {
+  grid-template-columns: minmax(0, 1fr) clamp(22rem, 38%, 40rem);
+}
+.drawer-pane {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  border-inline-start: 1px solid var(--color-base-300);
+  background: var(--color-base-100);
+}
+.drawer-pane > .drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* charts */
+.chart-axis {
+  fill: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.chart-grid {
+  stroke: var(--color-base-300);
+  stroke-width: 1;
+}
+.chart-select {
+  fill: var(--color-primary);
+  fill-opacity: 0.18;
+  stroke: var(--color-primary);
+}
+.chart-hover {
+  fill: var(--color-base-content);
+  fill-opacity: 0.06;
+}
+
+/* JSON */
+.json-key { color: var(--text-muted); }
+.json-string { color: var(--color-base-content); }
+.json-number, .json-bool, .json-null { color: var(--color-info); }
+
+/* waterfall */
+.wf-row {
+  display: grid;
+  grid-template-columns: var(--wf-label, 18rem) minmax(0, 1fr);
+  align-items: center;
+  block-size: 24px;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .wf-row:hover {
+    background: var(--surface-hover);
+  }
+}
+.wf-row[aria-selected="true"] {
+  background: var(--surface-active);
+}
+.wf-row:focus-visible {
+  outline-offset: -2px;
+}
+.wf-bar {
+  position: absolute;
+  inset-block: 5px;
+  min-inline-size: 2px;
+  border-radius: 1px;
+}
+.wf-bar[data-error="true"] {
+  outline: 2px solid var(--color-error);
+  outline-offset: 1px;
+}
+
+/* key / value lists in the drawer */
+.kv-row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 38%) minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: start;
+  padding: 0.125rem 0.75rem;
+  min-block-size: 22px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kv-row:hover {
+    background: var(--surface-hover);
+  }
+}
+.kv-actions {
+  display: flex;
+  min-inline-size: 3.5rem;
+  justify-content: flex-end;
+  color: var(--text-muted);
+}
+.kv-row:is(:hover, :focus-within) .kv-actions {
+  color: var(--color-base-content);
+}
+
+/* a span's duration relative to the slowest in the list */
+.duration-track {
+  display: block;
+  flex: none;
+  inline-size: 5rem;
+  block-size: 6px;
+  background: var(--surface-inset);
+  border-radius: 1px;
+  overflow: clip;
+}
+.duration-track > span {
+  display: block;
+  block-size: 100%;
+}
+.wf-grid {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 1px;
+  background: var(--color-base-300);
+  opacity: 0.6;
+}
+.chart-tick {
+  border-inline-start: 1px solid var(--color-base-300);
+}
+
+/* segmented controls: the pressed segment is the selection */
+.btn[aria-pressed="true"] {
+  background: var(--surface-active);
+  color: var(--color-base-content);
+  box-shadow: inset 0 -2px 0 var(--color-primary);
+}

@@ -156,19 +156,42 @@ export function compileQuery(q: Query, ctx: Ctx): Compiled {
 export const BUCKETS = [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
 /** The smallest bucket that keeps the window to about `target` buckets or fewer. */
 export const pickBucket = (windowMs: number, target = 60) => BUCKETS.find((b) => (windowMs / 1000) / b <= target) ?? BUCKETS[BUCKETS.length - 1]
-/** Series per histogram (groupBy[0] values) are capped by the row LIMIT: buckets × this. */
+/** Series per histogram (groupBy[0] values) for low-cardinality columns are capped by the row LIMIT: buckets × this. */
 export const MAX_SERIES = 12
+/** Columns with a handful of values: stacked as they are. Any other series field goes through a top-N pass. */
+export const LOW_CARDINALITY = new Set(['severity', 'status', 'kind', 'type', 'http_method', 'temporality'])
+/** Series a top-N histogram keeps by row count over the window; the rest are summed into one `other` series per bucket. */
+export const TOP_SERIES = 8
 
-/** Counts (or q.agg) per date_bin bucket, split by q.groupBy[0] when given. */
-export function compileHistogram(q: Query, ctx: Ctx, target = 60): Compiled & { bucketSeconds: number } {
+export type Histogram = Compiled & { bucketSeconds: number; topN: number | null }
+
+/**
+ * Counts (or q.agg) per date_bin bucket, split by q.groupBy[0] when given. A high-cardinality series field would
+ * overflow the row LIMIT and lose buckets silently, so it gets a top-N CTE (by rows in the window, nulls left out)
+ * joined back: rows carry the series value, or null with `other` true for everything outside the top N (and null with
+ * `other` false where the field is absent). That costs a second scan.
+ */
+export function compileHistogram(q: Query, ctx: Ctx, target = 60): Histogram {
   const { from, to } = resolveRange(q.timeRange, ctx.now)
   const bucketSeconds = pickBucket(to - from, target)
   const bucket = `date_bin(INTERVAL '${bucketSeconds} seconds', ${ident('ts')}, ${ts(0)})`
   const g = q.groupBy?.[0]
-  const select = [`${bucket} AS ${ident('bucket')}`, ...(g ? [`${expr(field(q.signal, g), 'text')} AS ${ident(g)}`] : []), `${aggSql(q.signal, q.agg?.fn ?? 'count', q.agg?.field)} AS ${ident('value')}`]
+  const value = `${aggSql(q.signal, q.agg?.fn ?? 'count', q.agg?.field)} AS ${ident('value')}`
   const buckets = Math.ceil((to - from) / 1000 / bucketSeconds) + 1
-  const sql = `SELECT ${select.join(', ')}\nFROM ${table(q.signal, ctx.namespace)}\n${where(q, ctx, from, to)}\nGROUP BY ${g ? '1, 2' : '1'}\nORDER BY 1\n${limit(buckets * (g ? MAX_SERIES : 1), HARD_LIMIT)}`
-  return { from, to, sql, bucketSeconds }
+  const t = table(q.signal, ctx.namespace)
+  const gRef = g ? field(q.signal, g) : null
+  if (!g || !gRef || (gRef.kind === 'column' && LOW_CARDINALITY.has(gRef.name))) {
+    const select = [`${bucket} AS ${ident('bucket')}`, ...(g && gRef ? [`${expr(gRef, 'text')} AS ${ident(g)}`] : []), value]
+    const sql = `SELECT ${select.join(', ')}\nFROM ${t}\n${where(q, ctx, from, to)}\nGROUP BY ${g ? '1, 2' : '1'}\nORDER BY 1\n${limit(buckets * (g ? MAX_SERIES : 1), HARD_LIMIT)}`
+    return { from, to, sql, bucketSeconds, topN: null }
+  }
+  const e = expr(gRef, 'text')
+  const top = ident('top')
+  const s = `${top}.${ident('s')}`
+  const cte = `WITH ${top} AS (\nSELECT ${e} AS ${ident('s')}\nFROM ${t}\n${where(q, ctx, from, to, [`${e} IS NOT NULL`])}\nGROUP BY 1\nORDER BY COUNT(*) DESC\n${limit(TOP_SERIES, TOP_SERIES)}\n)\n`
+  const select = [`${bucket} AS ${ident('bucket')}`, `${s} AS ${ident(g)}`, `(${s} IS NULL AND ${e} IS NOT NULL) AS ${ident('other')}`, value]
+  const sql = `${cte}SELECT ${select.join(', ')}\nFROM ${t}\nLEFT JOIN ${top} ON ${e} = ${s}\n${where(q, ctx, from, to)}\nGROUP BY 1, 2, 3\nORDER BY 1\n${limit(buckets * (TOP_SERIES + 2), HARD_LIMIT)}`
+  return { from, to, sql, bucketSeconds, topN: TOP_SERIES }
 }
 
 /** Top values of one field in the window (with the query's filters, if any). */
@@ -191,6 +214,22 @@ export function compileTrace(traceId: string, aroundMs: number, ctx: Ctx): Compi
   const to = Math.min(aroundMs + TRACE_WINDOW_MS, ctx.now + 60_000)
   const w = [...scope(ctx, from, to), `${ident('trace_id')} = ${str(traceId)}`]
   return { from, to, sql: `SELECT ${selectRows('spans')}\nFROM ${table('spans', ctx.namespace)}\nWHERE ${w.join('\n  AND ')}\nORDER BY ${ident('ts')} ASC\n${limit(TRACE_LIMIT, TRACE_LIMIT)}` }
+}
+
+/** Most trace ids one error lookup takes (a page of the Traces list). */
+export const TRACE_ERRORS_MAX = 200
+/** Child spans can start after their root's window ends: the lookup reaches this far past it. */
+export const TRACE_ERRORS_PAD_MS = 5 * 60_000
+
+/** Of these traces, the ones with an ERROR span in [from, to + pad): one row per trace id. */
+export function compileTraceErrors(traceIds: string[], range: { from: number; to: number }, ctx: Ctx): Compiled {
+  const ids = [...new Set(traceIds)]
+  if (!ids.length || ids.length > TRACE_ERRORS_MAX) throw new CompileError(`1 to ${TRACE_ERRORS_MAX} trace ids`)
+  if (ids.some((id) => !TRACE_ID_RE.test(id))) throw new CompileError('bad trace id')
+  const { from } = range
+  const to = range.to + TRACE_ERRORS_PAD_MS
+  const w = [...scope(ctx, from, to), `${ident('status')} = 'ERROR'`, `${ident('trace_id')} IN (${ids.map(str).join(', ')})`]
+  return { from, to, sql: `SELECT ${ident('trace_id')}\nFROM ${table('spans', ctx.namespace)}\nWHERE ${w.join('\n  AND ')}\nGROUP BY 1\n${limit(ids.length, TRACE_ERRORS_MAX)}` }
 }
 
 export const SERVICES_LIMIT = 200

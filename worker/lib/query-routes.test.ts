@@ -12,6 +12,7 @@ const lastSql = () => basin.queries[basin.queries.length - 1]
 
 function answer(sql: string): Record<string, unknown>[] | Response {
   if (sql.includes('date_bin')) return [{ bucket: '2026-11-28T10:00:00.000000Z', value: 3 }]
+  if (sql.includes(`"status" = 'ERROR'`) && sql.includes('"trace_id" IN')) return [{ trace_id: TRACE }]
   if (sql.includes('"trace_id" = ')) return sql.includes(TRACE) ? [{ trace_id: TRACE, span_id: 'a1', attributes: '{"k":1}', events: '[]' }] : []
   if (sql.includes('AS "count"')) return [{ value: 'api', count: 10 }, { value: 'web', count: 4 }]
   if (sql.includes('"p95_ns"')) return [{ service: 'api', spans: 20, errors: 1, p50_ns: 1e6, p95_ns: 9e6 }]
@@ -117,6 +118,21 @@ describe('histogram, traces, facets, services', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ bucketSeconds: 15, buckets: [{ value: 3 }] })
     expect(stats()[0]).toMatchObject({ kind: 'histogram' })
+  })
+
+  it('trace errors: the listed traces that have an ERROR span; 400 for bad ids or windows', async () => {
+    const other = '0af7651916cd43dd8448eb211c80319c'
+    const body = { traceIds: [TRACE, other], from: Date.now() - 3600_000, to: Date.now() }
+    const res = await b('/traces/errors?project=one', { body })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ traceIds: [TRACE] })
+    expect(lastSql()).toContain(`"project_id" = 'p1'`)
+    expect(lastSql()).toContain(`"trace_id" IN ('${TRACE}', '${other}')`)
+    expect(stats().at(-1)).toMatchObject({ kind: 'trace_errors' })
+    const n = basin.queries.length
+    for (const bad of [{ ...body, traceIds: [] }, { ...body, traceIds: ["x' OR 1=1"] }, { ...body, traceIds: TRACE }, { ...body, to: body.from }, { ...body, from: 'x' }, { ...body, from: 0, to: 40 * 86400_000 }])
+      expect((await b('/traces/errors?project=one', { body: bad })).status).toBe(400)
+    expect(basin.queries.length).toBe(n)
   })
 
   it('trace: by id with a time hint; 404 when no spans; 400 for a bad id or hint', async () => {

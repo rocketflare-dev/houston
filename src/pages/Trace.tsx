@@ -1,0 +1,384 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { assignSeries, seriesVar } from '../../shared/colors'
+import { niceTicks } from '../../shared/chart'
+import { formatDuration, formatMs, formatTime, toMs } from '../../shared/format'
+import { stateToSearch, defaultState, valueFilter, type ExplorerState } from '../../shared/query/url'
+import { barBox, layoutWaterfall, visibleRows, type WaterfallRow } from '../../shared/waterfall'
+import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from '../components/Detail'
+import { logColumns, ResultsTable, Service, spanTarget, Status, type Row } from '../components/Results'
+import { RowDetail, traceHref } from '../components/RowDetail'
+import { PageHeader } from '../components/Shell'
+import { Empty, ErrorState, Loading } from '../components/States'
+import { api, ApiError, withProject } from '../lib/api'
+import { useProjectParam } from '../lib/explorer'
+import { navigate, onLinkClick, useSearch } from '../lib/router'
+import { useAsync } from '../lib/useAsync'
+
+type Span = Row & { span_id: string; parent_span_id?: string | null; trace_id: string; ts: string }
+type TraceResult = { traceId: string; spans: Span[]; meta: { from: number; to: number; ms: number } }
+
+/** Logs are looked for this far either side of the trace. */
+const LOG_PAD_MS = 60_000
+
+/** /traces/:id?ts=<hint>&span=<selected>: the waterfall, the selected span's details, and the trace's logs. */
+export function Trace({ traceId }: { traceId: string }) {
+  const project = useProjectParam()
+  const search = useSearch()
+  const params = new URLSearchParams(search)
+  const hint = params.get('ts')
+  const spanParam = params.get('span')
+  // always send the time hint: without one the API looks ± 1 h around now
+  const ts = hint && /^\d+$/.test(hint) ? hint : String(Date.now())
+  const trace = useAsync(project ? `${project}|${traceId}|${ts}` : null, (signal) => api<TraceResult>(withProject(`/traces/${traceId}?ts=${ts}`, project!), { signal }))
+  const wf = useMemo(() => layoutWaterfall(trace.data?.spans ?? []), [trace.data])
+  const colors = useMemo(() => assignSeries(wf.services), [wf])
+  const color = useCallback((s: unknown) => colors.get(String(s ?? '')), [colors])
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [log, setLog] = useState<Row | null>(null)
+
+  const select = (id: string | null) => {
+    const p = new URLSearchParams(location.search)
+    if (id) p.set('span', id)
+    else p.delete('span')
+    setLog(null)
+    navigate(`${location.pathname}?${p}`, true)
+  }
+  const selected = spanParam ? (wf.rows.find((r) => r.span.span_id === spanParam) ?? null) : null
+
+  const logsBody = trace.data && wf.rows.length ? { signal: 'logs', timeRange: { from: Math.floor(wf.start - LOG_PAD_MS), to: Math.ceil(wf.end + LOG_PAD_MS) }, filters: [{ field: 'trace_id', op: 'eq', value: traceId }], orderBy: { field: 'ts', dir: 'asc' }, limit: 500 } : null
+  const logs = useAsync(project && logsBody ? JSON.stringify([project, logsBody]) : null, (signal) => api<{ rows: Row[] }>(withProject('/query', project!), { body: logsBody, signal }))
+  const logsBySpan = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const l of logs.data?.rows ?? []) if (typeof l.span_id === 'string') m.set(l.span_id, (m.get(l.span_id) ?? 0) + 1)
+    return m
+  }, [logs.data])
+
+  // "filter by" from a span: the Traces search with that value, around this trace
+  const onFilter: FilterAction = (field, value, exclude) => {
+    const st: ExplorerState = { ...defaultState('spans'), project: project ?? undefined, range: { from: Math.floor(wf.start - 30 * 60_000), to: Math.ceil(wf.end + 30 * 60_000) }, filters: [valueFilter(field, value, exclude)], allSpans: true }
+    navigate('/traces?' + stateToSearch(st, 'spans'))
+  }
+  const onLogFilter: FilterAction = (field, value, exclude) => {
+    const st: ExplorerState = { ...defaultState('logs'), project: project ?? undefined, range: { from: Math.floor(wf.start - 30 * 60_000), to: Math.ceil(wf.end + 30 * 60_000) }, filters: [valueFilter(field, value, exclude)] }
+    navigate('/?' + stateToSearch(st))
+  }
+
+  const root = wf.rows[0]?.span
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader
+        title={
+          <span className="flex items-center gap-2">
+            <a href={`/traces${project ? `?project=${project}` : ''}`} onClick={onLinkClick} className="link link-hover text-muted font-normal">
+              Traces
+            </a>
+            <span className="text-muted" aria-hidden>
+              /
+            </span>
+            <span className="max-w-[60ch] truncate font-mono text-[13px]">
+              {root ? String(root.name) : traceId}
+              {root && spanTarget(root) && <span className="text-muted font-normal"> {spanTarget(root)}</span>}
+            </span>
+          </span>
+        }
+      >
+        {trace.data && (
+          <dl className="text-muted flex items-center gap-4 text-[12px]">
+            <div className="flex gap-1">
+              <dt>Duration</dt>
+              <dd className="text-base-content font-mono">{formatMs(wf.total)}</dd>
+            </div>
+            <div className="flex gap-1">
+              <dt>Spans</dt>
+              <dd className="text-base-content font-mono">{wf.rows.length}</dd>
+            </div>
+            <div className="flex gap-1">
+              <dt>Errors</dt>
+              <dd className={`font-mono ${wf.errors ? 'tone-error font-semibold' : 'text-base-content'}`}>{wf.errors}</dd>
+            </div>
+            <div className="flex gap-1">
+              <dt>Started</dt>
+              <dd className="text-base-content font-mono">{formatTime(wf.start, { date: true })}</dd>
+            </div>
+          </dl>
+        )}
+      </PageHeader>
+      {trace.error ? (
+        trace.error instanceof ApiError && trace.error.code === 'not_found' ? (
+          <Empty>
+            No spans for trace <span className="font-mono">{traceId}</span> within an hour of {formatTime(Number(ts), { date: true, millis: false })}. Spans take a minute or two to become searchable; try again shortly.
+          </Empty>
+        ) : (
+          <ErrorState error={trace.error} onRetry={trace.reload} />
+        )
+      ) : !trace.data ? (
+        <Loading label="Loading trace…" />
+      ) : (
+        <div className="split min-h-0 flex-1">
+          <div className="flex min-h-0 flex-col overflow-auto bg-base-100">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-3 py-1.5 text-[12px]">
+              <span className="text-muted font-mono">{traceId}</span>
+              <ul className="flex flex-wrap gap-x-3" aria-label="Services">
+                {wf.services.map((s) => (
+                  <li key={s}>
+                    <Service name={s} step={color(s)} />
+                  </li>
+                ))}
+              </ul>
+              <span className="ms-auto flex gap-1">
+                <button type="button" className="btn btn-ghost btn-xs" onClick={() => setCollapsed(new Set())}>
+                  Expand all
+                </button>
+                <button type="button" className="btn btn-ghost btn-xs" onClick={() => setCollapsed(new Set(wf.rows.filter((r) => r.depth >= 1 && r.children).map((r) => r.span.span_id)))}>
+                  Collapse
+                </button>
+              </span>
+            </div>
+            <Waterfall rows={wf.rows} total={wf.total} collapsed={collapsed} setCollapsed={setCollapsed} selected={selected?.span.span_id ?? null} onSelect={(id) => select(id === spanParam ? null : id)} color={color} logsBySpan={logsBySpan} />
+            <section className="border-t border-base-300" aria-label="Logs in this trace">
+              <h2 className="text-muted flex h-8 items-center gap-2 px-3 text-[11px] font-medium uppercase tracking-wide">
+                Logs in this trace
+                {logs.data && <span className="font-mono normal-case">{logs.data.rows.length}</span>}
+                {logs.data && project && (
+                  <a className="link ms-auto text-[12px] font-normal normal-case tracking-normal" onClick={onLinkClick} href={'/?' + stateToSearch({ ...defaultState('logs'), project, range: logsBody!.timeRange, filters: [{ field: 'trace_id', op: 'eq', value: traceId }] })}>
+                    Open in Explorer
+                  </a>
+                )}
+              </h2>
+              {logs.error ? (
+                <ErrorState error={logs.error} onRetry={logs.reload} />
+              ) : !logs.data ? (
+                <Loading label="Loading logs…" />
+              ) : !logs.data.rows.length ? (
+                <Empty>No logs carry this trace id.</Empty>
+              ) : (
+                <ResultsTable rows={logs.data.rows} columns={logColumns(color)} selected={log} onSelect={(r) => setLog(r === log ? null : r)} label="Logs in this trace" />
+              )}
+            </section>
+          </div>
+          {log ? (
+            <RowDetail row={log} signal="logs" project={project} onFilter={onLogFilter} onClose={() => setLog(null)} />
+          ) : selected ? (
+            <SpanDetail row={selected} traceStart={wf.start} project={project} onFilter={onFilter} onClose={() => select(null)} color={color} logs={logsBySpan.get(selected.span.span_id) ?? 0} />
+          ) : null}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const INDENT = 12
+
+function Waterfall({
+  rows,
+  total,
+  collapsed,
+  setCollapsed,
+  selected,
+  onSelect,
+  color,
+  logsBySpan,
+}: {
+  rows: WaterfallRow<Span>[]
+  total: number
+  collapsed: Set<string>
+  setCollapsed(s: Set<string>): void
+  selected: string | null
+  onSelect(id: string): void
+  color(s: unknown): number | undefined
+  logsBySpan: Map<string, number>
+}) {
+  const shown = visibleRows(rows, collapsed)
+  const ticks = niceTicks(total, 5).filter((t) => t === 0 || t <= total * 0.9)
+  const list = useRef<HTMLUListElement>(null)
+  const toggle = (id: string, open?: boolean) => {
+    const n = new Set(collapsed)
+    if (open ?? n.has(id)) n.delete(id)
+    else n.add(id)
+    setCollapsed(n)
+  }
+  // keep the selected span in view when it changes from outside (a link with &span=)
+  useEffect(() => {
+    if (selected) list.current?.querySelector(`[data-span="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
+  const onKey = (e: React.KeyboardEvent<HTMLLIElement>, r: WaterfallRow<Span>) => {
+    const el = e.currentTarget
+    const move = (to: Element | null) => (to as HTMLElement | null)?.focus()
+    if (e.key === 'ArrowDown') move(el.nextElementSibling)
+    else if (e.key === 'ArrowUp') move(el.previousElementSibling)
+    else if (e.key === 'ArrowRight' && r.children) toggle(r.span.span_id, true)
+    else if (e.key === 'ArrowLeft' && r.children) toggle(r.span.span_id, false)
+    else if (e.key === 'Enter' || e.key === ' ') onSelect(r.span.span_id)
+    else return
+    e.preventDefault()
+  }
+  return (
+    <div className="flex-none" style={{ '--wf-label': 'clamp(15rem, 42%, 30rem)' } as React.CSSProperties}>
+      <div className="wf-row sticky inset-bs-0 z-[1] h-6 cursor-default border-b border-base-300 bg-[var(--surface-inset)]" aria-hidden>
+        <span className="text-muted px-3 text-[11px] font-medium">Span</span>
+        <span className="relative h-full me-16">
+          {ticks.map((t) => (
+            <span key={t} className="chart-tick text-muted absolute inset-bs-0 flex h-full items-center ps-1 font-mono text-[10px] whitespace-nowrap" style={{ insetInlineStart: `${(t / (total || 1)) * 100}%` }}>
+              {t === 0 ? '0' : formatMs(t)}
+            </span>
+          ))}
+        </span>
+      </div>
+      <ul ref={list} role="tree" aria-label="Spans">
+        {shown.map((r) => {
+          const s = r.span
+          const box = barBox(r, total)
+          const err = s.status === 'ERROR'
+          const isCollapsed = collapsed.has(s.span_id) && r.children > 0
+          const nLogs = logsBySpan.get(s.span_id) ?? 0
+          const step = color(s.service)
+          return (
+            <li
+              key={s.span_id}
+              data-span={s.span_id}
+              role="treeitem"
+              aria-level={r.depth + 1}
+              aria-expanded={r.children ? !isCollapsed : undefined}
+              aria-selected={selected === s.span_id}
+              tabIndex={selected === s.span_id || (!selected && r === shown[0]) ? 0 : -1}
+              className="wf-row"
+              onClick={() => onSelect(s.span_id)}
+              onKeyDown={(e) => onKey(e, r)}
+            >
+              <span className="flex min-w-0 items-center gap-1 pe-2" style={{ paddingInlineStart: 6 + r.depth * INDENT }}>
+                {r.children ? (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="text-muted w-4 flex-none text-center text-[10px]"
+                    aria-label={isCollapsed ? 'Expand' : 'Collapse'}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggle(s.span_id)
+                    }}
+                  >
+                    {isCollapsed ? '▸' : '▾'}
+                  </button>
+                ) : (
+                  <span className="w-4 flex-none" />
+                )}
+                <span className="swatch" style={{ background: step ? seriesVar(step) : 'var(--text-muted)' }} aria-hidden />
+                <span className={`truncate font-mono text-[12px] ${err ? 'tone-error font-semibold' : ''}`}>{String(s.name ?? '')}</span>
+                {err && <span className="sr-only">(error)</span>}
+                <span className="text-muted flex-none truncate text-[11px]">{String(s.service ?? '')}</span>
+                {isCollapsed && <span className="text-muted flex-none font-mono text-[11px]">+{r.children}</span>}
+                {r.errorBelow && isCollapsed && (
+                  <span className="tone-error flex-none text-[11px]" title="An error below">
+                    ●
+                  </span>
+                )}
+                {nLogs > 0 && (
+                  <span className="text-muted ms-auto flex-none font-mono text-[10px]" title={`${nLogs} log${nLogs === 1 ? '' : 's'}`}>
+                    {nLogs} log{nLogs === 1 ? '' : 's'}
+                  </span>
+                )}
+                {r.orphan && (
+                  <span className="text-muted flex-none text-[10px]" title="Its parent span isn't in this trace (yet)">
+                    orphan
+                  </span>
+                )}
+              </span>
+              <span className="relative h-full me-16">
+                {ticks.map((t) => (
+                  <span key={t} className="wf-grid" style={{ insetInlineStart: `${(t / (total || 1)) * 100}%` }} aria-hidden />
+                ))}
+                <span className="wf-bar" data-error={err} style={{ insetInlineStart: `${box.left}%`, inlineSize: `${box.width}%`, background: step ? seriesVar(step) : 'var(--text-muted)' }} />
+                <span className="text-muted absolute inset-bs-0 flex h-full items-center ps-1 font-mono text-[11px] whitespace-nowrap" style={{ insetInlineStart: `${box.left + box.width}%` }}>
+                  {formatDuration(Number(s.duration_ns))}
+                </span>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function SpanDetail({ row, traceStart, project, onFilter, onClose, color, logs }: { row: WaterfallRow<Span>; traceStart: number; project: string | null; onFilter: FilterAction; onClose(): void; color(s: unknown): number | undefined; logs: number }) {
+  const s = row.span
+  const events = Array.isArray(s.events) ? (s.events as Record<string, unknown>[]) : []
+  const links = Array.isArray(s.links) ? (s.links as Record<string, unknown>[]) : []
+  const fields: [string, unknown][] = (['service', 'name', 'kind', 'status', 'status_message', 'http_method', 'http_route', 'http_status', 'env', 'host', 'service_version', 'scope', 'span_id', 'parent_span_id'] as const)
+    .filter((k) => s[k] !== null && s[k] !== undefined && s[k] !== '')
+    .map((k) => [k, s[k]])
+  return (
+    <Drawer
+      label="Span details"
+      onClose={onClose}
+      title={
+        <span className="flex min-w-0 items-center gap-2">
+          <Status value={s.status} />
+          <span className="truncate font-mono text-[12px]">{String(s.name)}</span>
+        </span>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-base-300 px-3 py-2 text-[12px]">
+        <Service name={s.service} step={color(s.service)} />
+        <span>
+          <span className="text-muted">duration </span>
+          <span className="font-mono">{formatDuration(Number(s.duration_ns))}</span>
+        </span>
+        <span>
+          <span className="text-muted">starts at </span>
+          <span className="font-mono">+{formatMs(toMs(s.ts) - traceStart)}</span>
+        </span>
+        <span className="text-muted font-mono">{formatTime(toMs(s.ts), { date: true })}</span>
+        {logs > 0 && <span className="text-muted">{logs} log{logs === 1 ? '' : 's'} from this span</span>}
+      </div>
+      {s.status === 'ERROR' && s.status_message != null && <p className="tone-error border-b border-base-300 px-3 py-2 font-mono text-[12px] break-words">{String(s.status_message)}</p>}
+      <Section title="Fields">
+        <KeyValues entries={fields} field={(k) => k} onFilter={onFilter} />
+      </Section>
+      <Section title="Attributes">
+        <KeyValues entries={objectEntries(s.attributes)} field={attrField('attr')} onFilter={onFilter} empty="No attributes." />
+      </Section>
+      <Section title={`Events (${events.length})`}>
+        {!events.length ? (
+          <p className="text-muted px-3 py-1">No events.</p>
+        ) : (
+          <ol className="flex flex-col gap-2 px-3">
+            {events.map((ev, i) => (
+              <li key={i} className="flex flex-col gap-0.5">
+                <span className="flex gap-2 font-mono text-[12px]">
+                  <span className="text-muted">{ev.ts ? `+${formatMs(toMs(ev.ts) - traceStart)}` : ''}</span>
+                  <span className={ev.name === 'exception' ? 'tone-error font-semibold' : ''}>{String(ev.name ?? '')}</span>
+                </span>
+                {objectEntries(ev.attributes).length > 0 && <KeyValues entries={objectEntries(ev.attributes)} />}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Section>
+      <Section title={`Links (${links.length})`}>
+        {!links.length ? (
+          <p className="text-muted px-3 py-1">No links.</p>
+        ) : (
+          <ul className="flex flex-col gap-1 px-3 font-mono text-[12px]">
+            {links.map((l, i) => (
+              <li key={i}>
+                {typeof l.trace_id === 'string' && /^[0-9a-f]{32}$/.test(l.trace_id) ? (
+                  <a className="link" href={traceHref(l.trace_id, s.ts, project, l.span_id)} onClick={onLinkClick}>
+                    {l.trace_id}
+                  </a>
+                ) : (
+                  <span>{JSON.stringify(l)}</span>
+                )}
+                {objectEntries(l.attributes).length > 0 && <KeyValues entries={objectEntries(l.attributes)} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+      <Section title="Resource">
+        <KeyValues entries={objectEntries(s.resource)} field={attrField('res')} onFilter={onFilter} empty="No resource attributes." />
+      </Section>
+      <RawJson value={s} />
+    </Drawer>
+  )
+}

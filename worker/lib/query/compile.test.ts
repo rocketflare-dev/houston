@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { querySchema, type QueryInput } from '../../../shared/query/ast'
-import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, str, TRACE_LIMIT, TRACE_WINDOW_MS } from './compile'
+import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS } from './compile'
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z')
 const ctx = { projectId: 'p1', now: NOW, namespace: 'houston' }
@@ -243,6 +243,39 @@ describe('histogram', () => {
     expect(pickBucket(15 * 60_000)).toBe(15)
     expect(pickBucket(24 * 3600_000)).toBe(1800)
     expect(pickBucket(7 * 86400_000)).toBe(10800)
+    expect(h.topN).toBeNull()
+  })
+
+  it('a high-cardinality series gets a top-N pass so the LIMIT never drops buckets', () => {
+    const h = compileHistogram(q({ signal: 'spans', timeRange: { last: '1h' }, agg: { fn: 'p95', field: 'duration_ns' }, groupBy: ['attr.user.id'], filters: [{ field: 'service', op: 'eq', value: 'api' }] }), ctx)
+    expect(h.topN).toBe(TOP_SERIES)
+    const [cte, main] = h.sql.split('\n)\n')
+    const e = `json_as_text("attributes", 'user.id')`
+    expect(cte).toMatch(new RegExp(`^WITH "top" AS \\(\nSELECT ${e.replace(/[()]/g, '\\$&')} AS "s"\n`))
+    expect(cte).toMatch(new RegExp(`ORDER BY COUNT\\(\\*\\) DESC\nLIMIT ${TOP_SERIES}$`))
+    // both scans are scoped and filtered the same way
+    for (const part of [cte, main]) {
+      expect(clauses(part)[0]).toBe(`"project_id" = 'p1'`)
+      expect(clauses(part)).toContain(`"service" = 'api'`)
+    }
+    expect(clauses(cte)).toContain(`${e} IS NOT NULL`)
+    expect(main).toContain(`LEFT JOIN "top" ON ${e} = "top"."s"`)
+    expect(main).toContain(`"top"."s" AS "attr.user.id", ("top"."s" IS NULL AND ${e} IS NOT NULL) AS "other"`)
+    expect(main).toMatch(/\nGROUP BY 1, 2, 3\nORDER BY 1\nLIMIT (\d+)$/)
+    // every bucket fits: top N, the other series and the absent one
+    const n = Number(/LIMIT (\d+)$/.exec(main)![1])
+    expect(n).toBeGreaterThanOrEqual(60 * (TOP_SERIES + 2))
+    expect(n).toBeLessThanOrEqual(HARD_LIMIT)
+  })
+
+  it('low-cardinality columns stack without the extra scan', () => {
+    for (const g of ['severity', 'status', 'kind']) {
+      const signal = g === 'severity' ? 'logs' : 'spans'
+      const h = compileHistogram(q({ signal, agg: { fn: 'count' }, groupBy: [g] }), ctx)
+      expect(h.topN).toBeNull()
+      expect(h.sql).not.toContain('WITH')
+    }
+    expect(compileHistogram(q({ signal: 'logs', agg: { fn: 'count' }, groupBy: ['service'] }), ctx).topN).toBe(TOP_SERIES)
   })
 })
 
@@ -255,6 +288,29 @@ describe('trace and services', () => {
     expect(clauses(sql)[0]).toBe(`"project_id" = 'p1'`)
     expect(sql).toMatch(new RegExp(`ORDER BY "ts" ASC\\nLIMIT ${TRACE_LIMIT}$`))
     expect(() => compileTrace("x' OR 1=1 --", NOW, ctx)).toThrow(CompileError)
+  })
+
+  it('trace errors: which of the given traces have an ERROR span, scoped, past the window by the pad', () => {
+    const a = '5b8efff798038103d269b633813fc60c'
+    const b = '0af7651916cd43dd8448eb211c80319c'
+    const { sql, from, to } = compileTraceErrors([a, b, a], { from: NOW - 3600_000, to: NOW - 600_000 }, ctx)
+    expect([from, to]).toEqual([NOW - 3600_000, NOW - 600_000 + TRACE_ERRORS_PAD_MS])
+    const w = clauses(sql)
+    expect(w[0]).toBe(`"project_id" = 'p1'`)
+    expect(w).toContain(`"status" = 'ERROR'`)
+    expect(w).toContain(`"trace_id" IN ('${a}', '${b}')`)
+    expect(sql).toMatch(/^SELECT "trace_id"\nFROM "houston"\."spans_v1"\n/)
+    expect(sql).toMatch(/\nGROUP BY 1\nLIMIT 2$/)
+  })
+
+  it('trace errors: refuses bad, empty or too many ids', () => {
+    const r = { from: NOW - 3600_000, to: NOW }
+    expect(() => compileTraceErrors([], r, ctx)).toThrow(CompileError)
+    expect(() => compileTraceErrors(["x' OR 1=1 --"], r, ctx)).toThrow(CompileError)
+    expect(() => compileTraceErrors(['5B8EFFF798038103D269B633813FC60C'], r, ctx)).toThrow(CompileError)
+    const many = Array.from({ length: TRACE_ERRORS_MAX + 1 }, (_, i) => i.toString(16).padStart(32, '0'))
+    expect(() => compileTraceErrors(many, r, ctx)).toThrow(CompileError)
+    expect(() => compileTraceErrors(many.slice(1), r, ctx)).not.toThrow()
   })
 
   it('services: spans and logs per service, scoped', () => {

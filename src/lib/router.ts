@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 export type Route =
   | { name: 'explorer' }
   | { name: 'traces' }
+  | { name: 'trace'; traceId: string }
+  | { name: 'services' }
   | { name: 'tail' }
   | { name: 'monitors' }
   | { name: 'projects' }
@@ -16,6 +18,9 @@ export function parse(path: string): Route {
   path = path.replace(/\/+$/, '') || '/'
   if (path === '/') return { name: 'explorer' }
   if (path === '/traces') return { name: 'traces' }
+  const t = path.match(/^\/traces\/([0-9a-fA-F]{32})$/)
+  if (t) return { name: 'trace', traceId: t[1].toLowerCase() }
+  if (path === '/services') return { name: 'services' }
   if (path === '/tail') return { name: 'tail' }
   if (path === '/monitors') return { name: 'monitors' }
   if (path === '/projects') return { name: 'projects' }
@@ -51,3 +56,11 @@ export function useRoute(): Route {
   }, [])
   return route
 }
+
+const subscribe = (on: () => void) => {
+  window.addEventListener('popstate', on)
+  return () => window.removeEventListener('popstate', on)
+}
+
+/** The current query string (with `?`), re-rendering on navigate() and back/forward. */
+export const useSearch = () => useSyncExternalStore(subscribe, () => location.search)

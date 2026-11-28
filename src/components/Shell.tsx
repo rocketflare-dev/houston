@@ -4,7 +4,8 @@ import { useSession } from '../store/session'
 
 const NAV: { href: string; label: string; match: Route['name'][]; admin?: boolean }[] = [
   { href: '/', label: 'Explorer', match: ['explorer'] },
-  { href: '/traces', label: 'Traces', match: ['traces'] },
+  { href: '/traces', label: 'Traces', match: ['traces', 'trace'] },
+  { href: '/services', label: 'Services', match: ['services'] },
   { href: '/tail', label: 'Tail', match: ['tail'] },
   { href: '/monitors', label: 'Monitors', match: ['monitors'] },
   { href: '/projects', label: 'Projects', match: ['projects', 'project'], admin: true },

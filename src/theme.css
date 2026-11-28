@@ -37,7 +37,7 @@
   --color-info-content: #ffffff;
   --color-success: #15803d;
   --color-success-content: #ffffff;
-  --color-warning: #a16207;
+  --color-warning: #854d0e;
   --color-warning-content: #ffffff;
   --color-error: #be123c;
   --color-error-content: #ffffff;
@@ -111,12 +111,13 @@
   --rail-active-text: oklch(0.99 0.003 35);
   --rail-focus-ring: oklch(0.78 0.08 35);
 
-  /* chart / per-service series: the hue, then its neighbours */
-  --series-1: oklch(0.5 0.104 35);
-  --series-2: oklch(0.6 0.08 345);
-  --series-3: oklch(0.53 0.104 80);
-  --series-4: oklch(0.62 0.048 15);
-  --series-5: oklch(0.42 0.064 50);
+  /* chart / per-service series: the ember first, then hues spread round the wheel (slate, ochre, plum, teal)
+     at mixed lightness, so neighbours differ (ΔEok ≥ 0.1, shared/theme-contrast.test.ts) */
+  --series-1: oklch(0.52 0.13 35);
+  --series-2: oklch(0.5 0.1 265);
+  --series-3: oklch(0.6 0.115 85);
+  --series-4: oklch(0.42 0.1 340);
+  --series-5: oklch(0.55 0.085 180);
 }
 
 [data-theme="houston-dark"] {
@@ -136,9 +137,9 @@
   --rail-active-text: oklch(0.97 0.005 35);
   --rail-focus-ring: oklch(0.75 0.088 35);
 
-  --series-1: oklch(0.74 0.088 35);
-  --series-2: oklch(0.78 0.072 345);
-  --series-3: oklch(0.74 0.088 80);
-  --series-4: oklch(0.66 0.04 15);
-  --series-5: oklch(0.85 0.048 50);
+  --series-1: oklch(0.72 0.12 35);
+  --series-2: oklch(0.72 0.09 265);
+  --series-3: oklch(0.84 0.11 88);
+  --series-4: oklch(0.66 0.11 340);
+  --series-5: oklch(0.8 0.085 180);
 }

@@ -2,9 +2,9 @@
 // ASTs (shared/query/ast.ts), never SQL: worker/lib/query/compile.ts writes all of it.
 import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
-import { canonicalField, DURATION_RE, durationMs, JSON_COLUMNS, parseField, querySchema, SIGNALS, type Query, type Signal } from '../shared/query/ast'
+import { canonicalField, DURATION_RE, durationMs, JSON_COLUMNS, MAX_WINDOW_MS, parseField, querySchema, SIGNALS, type Query, type Signal } from '../shared/query/ast'
 import { basinConfig, basinQuery, BasinError, ERROR_STATUS, recordQuery, type BasinResult, type QueryKind } from './lib/basin'
-import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, TRACE_ID_RE, type Ctx } from './lib/query/compile'
+import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, type Ctx } from './lib/query/compile'
 import { getProject } from './lib/projects'
 import { cachedFacet, storeFacet } from './lib/facets'
 import { createSaved, deleteSaved, listSaved, updateSaved } from './lib/saved-queries'
@@ -77,9 +77,21 @@ query.post('/query', async (c) => {
 query.post('/query/histogram', async (c) => {
   const p = await parseQuery(c)
   if (!p.ok) return p.res
-  const { sql, from, to, bucketSeconds } = compileHistogram(p.q, ctxOf(c))
+  const { sql, from, to, bucketSeconds, topN } = compileHistogram(p.q, ctxOf(c))
   const r = await run(c, 'histogram', sql)
-  return c.json({ buckets: r.rows, bucketSeconds, meta: meta(r, from, to) })
+  return c.json({ buckets: r.rows, bucketSeconds, topN, meta: meta(r, from, to) })
+})
+
+// { traceIds, from, to }: which of these traces (a page of the Traces list) have an ERROR span in the window
+query.post('/traces/errors', async (c) => {
+  const body = await c.req.json<{ traceIds?: unknown; from?: unknown; to?: unknown }>().catch(() => ({}) as { traceIds?: unknown; from?: unknown; to?: unknown })
+  const { traceIds, from, to } = body
+  const ids = Array.isArray(traceIds) ? traceIds : null
+  if (!ids || !ids.length || ids.length > TRACE_ERRORS_MAX || !ids.every((id) => typeof id === 'string' && TRACE_ID_RE.test(id))) return c.json({ error: 'invalid_trace_ids' }, 400)
+  if (!Number.isInteger(from) || !Number.isInteger(to) || (to as number) <= (from as number) || (to as number) - (from as number) > MAX_WINDOW_MS) return c.json({ error: 'invalid_window' }, 400)
+  const q = compileTraceErrors(ids as string[], { from: from as number, to: to as number }, ctxOf(c))
+  const r = await run(c, 'trace_errors', q.sql)
+  return c.json({ traceIds: r.rows.map((x) => String(x.trace_id)), meta: meta(r, q.from, q.to) })
 })
 
 // ?ts= a time hint (epoch ms or RFC3339): a span's or log's ts. Searches ± 1 h around it; now when absent.

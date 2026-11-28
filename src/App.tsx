@@ -8,6 +8,10 @@ import { Placeholder } from './pages/Placeholder'
 import { Projects } from './pages/Projects'
 import { ProjectSettings } from './pages/ProjectSettings'
 import { Verify } from './pages/Verify'
+import { Explorer } from './pages/Explorer'
+import { Traces } from './pages/Traces'
+import { Trace } from './pages/Trace'
+import { Services } from './pages/Services'
 
 /** Settings pages: admins only; anyone else is sent to the Explorer. */
 const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers']
@@ -15,9 +19,13 @@ const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers']
 function Page({ route }: { route: Route }) {
   switch (route.name) {
     case 'explorer':
-      return <Placeholder title="Explorer" />
+      return <Explorer />
     case 'traces':
-      return <Placeholder title="Traces" />
+      return <Traces />
+    case 'trace':
+      return <Trace key={route.traceId} traceId={route.traceId} />
+    case 'services':
+      return <Services />
     case 'tail':
       return <Placeholder title="Tail" />
     case 'monitors':

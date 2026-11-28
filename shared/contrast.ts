@@ -29,6 +29,18 @@ function fromOklch(s: string): Rgb | null {
   return rgb.map((c) => Math.min(1, Math.max(0, c))) as Rgb
 }
 
+/** OKLab distance (ΔEok) between two oklch() colours: about 0.02 is just noticeable. */
+export function deltaEok(x: string, y: string): number {
+  const lab = (s: string) => {
+    const m = s.trim().match(/^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/i)
+    if (!m) throw new Error(`deltaEok takes oklch(): ${s}`)
+    const h = (Number(m[4]) * Math.PI) / 180
+    return [Number(m[1]) / (m[2] ? 100 : 1), Number(m[3]) * Math.cos(h), Number(m[3]) * Math.sin(h)]
+  }
+  const [a, b] = [lab(x), lab(y)]
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+}
+
 export function luminance(colour: string): number {
   const rgb = fromHex(colour.trim()) ?? fromOklch(colour.trim())
   if (!rgb) throw new Error(`unsupported colour: ${colour}`)
