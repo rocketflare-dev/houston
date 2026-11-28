@@ -138,7 +138,7 @@ export function Channels() {
             </div>
           </form>
         )}
-        <section className="panel overflow-hidden">
+        <section className="panel overflow-x-auto">
           {list.error ? (
             <ErrorState error={list.error} onRetry={list.reload} />
           ) : !list.data ? (
@@ -170,7 +170,7 @@ export function Channels() {
                     <td className="max-w-[32rem] truncate font-mono text-[12px]">{c.config.kind === 'email' ? c.config.to.join(', ') : c.config.hint}</td>
                     {admin && <td className="text-end font-mono">{c.monitors}</td>}
                     {admin && (
-                      <td className="text-end">
+                      <td className="whitespace-nowrap text-end">
                         <button type="button" className="btn btn-ghost btn-xs" onClick={() => test(c)}>
                           Send test
                         </button>

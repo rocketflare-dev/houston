@@ -76,7 +76,7 @@ export function ProjectSettings({ slug }: { slug: string }) {
           </dl>
         </section>
 
-        <section className="panel overflow-hidden">
+        <section className="panel overflow-x-auto">
           <div className="flex h-10 items-center gap-2 border-b border-base-300 px-3">
             <h2 className="font-semibold">API keys</h2>
             <form onSubmit={createKey} className="ml-auto flex items-center gap-2">
@@ -108,11 +108,11 @@ export function ProjectSettings({ slug }: { slug: string }) {
           <table className="table-dense">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Key</th>
-                <th>Created</th>
-                <th>Last used</th>
-                <th>Status</th>
+                <th scope="col">Name</th>
+                <th scope="col">Key</th>
+                <th scope="col">Created</th>
+                <th scope="col">Last used</th>
+                <th scope="col">Status</th>
                 <th />
               </tr>
             </thead>
@@ -124,7 +124,7 @@ export function ProjectSettings({ slug }: { slug: string }) {
                   <td className="font-mono">{when(k.createdAt)}</td>
                   <td className="font-mono">{when(k.lastUsedAt)}</td>
                   <td>{k.revokedAt ? `Revoked ${when(k.revokedAt)}` : 'Active'}</td>
-                  <td className="text-right">
+                  <td className="text-end">
                     {!k.revokedAt && (
                       <button type="button" className="btn btn-ghost btn-xs text-error" onClick={() => revoke(k)}>
                         Revoke

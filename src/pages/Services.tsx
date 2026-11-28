@@ -48,7 +48,7 @@ export function Services() {
           Refresh
         </button>
       </PageHeader>
-      <div className="text-muted flex h-7 flex-none items-center gap-3 border-b border-base-300 px-3 text-[12px]">
+      <div className="text-muted flex min-h-7 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 py-1 border-b border-base-300 bg-base-200 px-3 text-[12px]">
         {r.loading && <span className="loading loading-spinner loading-xs" aria-label="Loading" />}
         {r.data && (
           <span>

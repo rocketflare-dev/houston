@@ -53,7 +53,7 @@ export function Monitors() {
         </a>
       </PageHeader>
       {list.data && monitors.length > 0 && (
-        <div className="text-muted flex h-7 flex-none items-center gap-3 border-b border-base-300 bg-base-200 px-3 text-[12px]">
+        <div className="text-muted flex min-h-7 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 py-1 border-b border-base-300 bg-base-200 px-3 text-[12px]">
           <span>
             <span className="text-base-content font-mono">{monitors.length}</span> monitor{monitors.length === 1 ? '' : 's'}
           </span>

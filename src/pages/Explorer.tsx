@@ -163,7 +163,7 @@ export function Explorer() {
 export function StatusLine({ rows, loading, limit, unit }: { rows?: RowsResult; loading: boolean; limit: number; unit: string }) {
   const n = rows?.rows.length ?? 0
   return (
-    <div className="text-muted flex h-7 flex-none items-center gap-3 border-b border-base-300 bg-base-200 px-3 text-[12px]">
+    <div className="text-muted flex min-h-7 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 py-1 border-b border-base-300 bg-base-200 px-3 text-[12px]">
       {loading && <span className="loading loading-spinner loading-xs" aria-label="Loading" />}
       {rows && (
         <span>

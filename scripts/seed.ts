@@ -27,8 +27,16 @@ const { values: args } = parseArgs({
     rate: { type: 'string', default: '20' },
     setup: { type: 'boolean', default: false },
     project: { type: 'string', default: 'demo' },
+    help: { type: 'boolean', short: 'h', default: false },
   },
 })
+
+if (args.help) {
+  // the usage is the header comment above
+  const head = readFileSync(new URL(import.meta.url), 'utf8').split('\n')
+  console.log(head.slice(0, head.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'))
+  process.exit(0)
+}
 
 // --- setup: project + key straight into the local D1 (what /api/admin/projects would do) ---
 if (args.setup) {

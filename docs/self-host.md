@@ -1,10 +1,13 @@
 # Self-hosting houston
 
-A stub: later steps fill in each section as the features land.
+Everything runs in your own Cloudflare account: one Worker, a D1 database, an R2 bucket with Basin streams, and a
+Resend account for email.
 
 ## What you need
 - A Cloudflare account with Workers, D1, R2 and Basin.
-- A Resend account for sign-in emails (or another sender, with a small change to `worker/email.ts`).
+- A Resend account for sign-in links and monitor emails (or another sender, with a small change to `worker/email.ts`).
+  Without `RESEND_API_KEY`, production refuses sign-in requests (503 `email_disabled`) and counts every monitor email as
+  a failed delivery (logged as `email_disabled`); Slack channels still work.
 
 ## D1
 Create a database and put its id in `wrangler.jsonc` (`d1_databases[0].database_id`), then
@@ -57,10 +60,9 @@ Keep seeded ranges to 60 minutes or less: rows are ingested now, and queries onl
 for late rows, so older backfilled rows only show up in windows that reach to within an hour of the seeding.
 
 ## Sending data
-Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at your origin:
-- endpoint `https://<your-origin>` (the exporter adds `/v1/logs`, `/v1/traces`, `/v1/metrics`)
-- header `Authorization: Bearer <key>` (or `x-api-key: <key>`)
-- protobuf or JSON, gzip or not.
+Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at your origin with the header
+`Authorization: Bearer <key>`. [sending-data.md](sending-data.md) has the exporter settings, a Workers setup and some
+first monitors.
 
 ## Vars and secrets
 - Vars (`wrangler.jsonc`): `APP_URL` (your public origin), `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per

@@ -6,10 +6,24 @@ from your services; houston stores it as Iceberg tables on R2 (via Basin) and le
 One Worker serves everything: a Hono API under `/api` and a React single-page app. Sign-in is by emailed
 link, invite only.
 
-**Status:** early. The scaffold (sign-in, users, projects, API keys) is in; ingest, search, live tail, monitors
-and natural-language queries are being built.
+**Status:** early, but usable end to end. Not yet run in production for long.
 
-## Quick start
+## What it does
+
+- **Ingest:** OTLP/HTTP logs, traces and metrics (protobuf or JSON, gzip) at `/v1/*`, one API key per project.
+- **Explorer:** search and filter logs and spans, a histogram you can drag to zoom, aggregates (count, percentiles,
+  error rate) grouped by any field, a detail drawer, and saved queries.
+- **Questions:** describe what you want to see in plain words and get an editable query back (Workers AI).
+- **Traces:** recent traces, a waterfall per trace with each span's logs alongside.
+- **Services:** spans, error rate, p50 and p95 latency and error logs per service, linked to Explorer and Traces.
+- **Live tail:** logs and spans as they arrive, with the same filters as the Explorer.
+- **Monitors:** thresholds on any aggregate, per group, checked every minute; alerts by email or Slack, with history
+  and mute.
+- **Team:** sign-in by emailed link, invite only, admins and members, projects shared by everyone.
+
+Metrics are stored but not yet charted.
+
+## Run it locally
 
 Needs Node 24+.
 
@@ -29,7 +43,14 @@ npx tsc -b      # typecheck
 npm run build
 ```
 
-Running your own: [docs/self-host.md](docs/self-host.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+For data, see "Real data in local dev" in [docs/self-host.md](docs/self-host.md): it points dev ingest at streams in a
+bucket of your own and seeds them (`scripts/seed.ts`).
+
+## More
+
+- Running your own: [docs/self-host.md](docs/self-host.md)
+- Sending data from your apps, and first monitors: [docs/sending-data.md](docs/sending-data.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Licence
 

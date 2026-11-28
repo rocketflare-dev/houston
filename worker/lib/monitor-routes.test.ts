@@ -204,6 +204,20 @@ describe('the cron', () => {
     expect(JSON.stringify(slack[0].body)).toContain('*FIRING* 20%')
   })
 
+  it('production without a Resend key fails the email: logged as an error, not as sent', async () => {
+    const errors: string[] = []
+    vi.spyOn(console, 'error').mockImplementation((...a) => void errors.push(a.join(' ')))
+    const email = await newChannel()
+    const id = await newMonitor({ channelIds: [email] })
+    t.env.APP_URL = 'https://houston.example.com'
+    rows = [{ value: 0.2 }]
+    await cron()
+    expect(state(id).state).toBe('firing')
+    expect(resend).toEqual([])
+    expect(logs.some((l) => l.includes('monitor email'))).toBe(false)
+    expect(errors.some((l) => l.includes('notify') && l.includes('email_disabled'))).toBe(true)
+  })
+
   it('a muted monitor changes state but sends nothing', async () => {
     const ch = await newChannel()
     const id = await newMonitor({ channelIds: [ch] })

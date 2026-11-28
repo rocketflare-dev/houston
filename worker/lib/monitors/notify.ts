@@ -2,6 +2,7 @@
 // value against threshold, window and links, never a secret (no webhook URLs, no keys).
 import { conditionText, explorerPath, formatValue, COMPARISON_LABEL, type MonitorSpec, type NoticeKind, type Transition } from '../../../shared/monitors'
 import { sendEmail, type Email } from '../../email'
+import { isDevMode } from '../auth-utils'
 import type { Channel } from './store'
 
 export type NoticeCtx = {
@@ -97,11 +98,13 @@ export function testMessage(channel: Pick<Channel, 'name'>, origin: string): Mes
 
 export const SLACK_TIMEOUT_MS = 10_000
 
-/** Sends to one channel. Without a Resend key, email is logged instead (dev), like sign-in links. Throws on failure. */
+/** Sends to one channel. Throws on failure. Without a Resend key, dev logs the email (like sign-in links) and
+ * production fails: nothing was sent. */
 export async function deliver(env: Env, channel: Channel, msg: Message): Promise<'sent' | 'logged'> {
   if (channel.config.kind === 'email') {
     const email: Email = { to: channel.config.to, subject: msg.subject, html: msg.html, text: msg.text }
     if (!env.RESEND_API_KEY) {
+      if (!isDevMode(env.APP_URL)) throw new Error('email_disabled: RESEND_API_KEY is not set, nothing was sent')
       console.log(`[dev] monitor email to ${channel.config.to.join(', ')}: ${msg.subject}\n${msg.text}`)
       return 'logged'
     }

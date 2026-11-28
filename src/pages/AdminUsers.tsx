@@ -54,15 +54,15 @@ export function AdminUsers() {
             {note.text}
           </p>
         )}
-        <div className="panel overflow-hidden">
+        <div className="panel overflow-x-auto">
           <table className="table-dense">
             <thead>
               <tr>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th>Created</th>
-                <th>Last seen</th>
+                <th scope="col">Email</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col">Created</th>
+                <th scope="col">Last seen</th>
                 <th />
               </tr>
             </thead>
@@ -75,9 +75,9 @@ export function AdminUsers() {
                   </td>
                   <td>{u.isAdmin ? 'Admin' : 'Member'}</td>
                   <td>{u.disabledAt ? `Disabled ${when(u.disabledAt)}` : 'Active'}</td>
-                  <td className="font-mono">{when(u.createdAt)}</td>
-                  <td className="font-mono">{when(u.lastSeenAt)}</td>
-                  <td className="whitespace-nowrap text-right">
+                  <td className="whitespace-nowrap font-mono">{when(u.createdAt)}</td>
+                  <td className="whitespace-nowrap font-mono">{when(u.lastSeenAt)}</td>
+                  <td className="whitespace-nowrap text-end">
                     <button type="button" className="btn btn-ghost btn-xs" onClick={() => act(() => api(`/admin/users/${u.id}/admin`, { body: { admin: !u.isAdmin } }))}>
                       {u.isAdmin ? 'Remove admin' : 'Make admin'}
                     </button>

@@ -184,7 +184,7 @@ export function Monitor({ id }: { id: string }) {
         </section>
 
         {m.groupBy && (
-          <section className="panel overflow-hidden" aria-labelledby="mg">
+          <section className="panel overflow-x-auto" aria-labelledby="mg">
             <h2 id="mg" className="flex h-9 items-center border-b border-base-300 px-3 font-semibold">
               Per {m.groupBy}
             </h2>
@@ -229,7 +229,7 @@ export function Monitor({ id }: { id: string }) {
           </section>
         )}
 
-        <section className="panel overflow-hidden" aria-labelledby="me">
+        <section className="panel overflow-x-auto" aria-labelledby="me">
           <h2 id="me" className="flex h-9 items-center border-b border-base-300 px-3 font-semibold">
             Events
           </h2>

@@ -46,13 +46,13 @@ export function Projects() {
             {error}
           </p>
         )}
-        <div className="panel overflow-hidden">
+        <div className="panel overflow-x-auto">
           <table className="table-dense">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Slug</th>
-                <th>Created</th>
+                <th scope="col">Name</th>
+                <th scope="col">Slug</th>
+                <th scope="col">Created</th>
               </tr>
             </thead>
             <tbody>

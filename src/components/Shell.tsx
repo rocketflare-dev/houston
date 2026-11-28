@@ -64,9 +64,9 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
 
 export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex h-11 items-center gap-3 border-b border-base-300 bg-base-100 px-4">
+    <header className="flex min-h-11 flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-base-300 bg-base-100 px-4 py-1.5">
       <h1 className="text-[14px] font-semibold">{title}</h1>
-      <div className="ml-auto flex items-center gap-2">{children}</div>
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">{children}</div>
     </header>
   )
 }
