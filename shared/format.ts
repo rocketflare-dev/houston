@@ -78,3 +78,12 @@ export function toMs(v: unknown): number {
   if (typeof v === 'string') return Date.parse(v)
   return NaN
 }
+
+/** How long ago (or, for a future time, how soon): `just now`, `42s ago`, `5m ago`, `3h ago`, `2d ago`, `in 40s`. */
+export function formatAgo(ms: number, now = Date.now()): string {
+  const d = now - ms
+  const a = Math.abs(d)
+  const n = a < 60_000 ? `${Math.round(a / 1000)}s` : a < 3_600_000 ? `${Math.floor(a / 60_000)}m` : a < 86_400_000 ? `${Math.floor(a / 3_600_000)}h` : `${Math.floor(a / 86_400_000)}d`
+  if (a < 5000) return d >= 0 ? 'just now' : 'in a moment'
+  return d >= 0 ? `${n} ago` : `in ${n}`
+}

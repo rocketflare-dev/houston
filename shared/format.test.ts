@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, formatCount, formatDuration, formatPercent, formatTime, fromLocalInput, toLocalInput, toMs } from './format.ts'
+import { formatAgo, formatBytes, formatCount, formatDuration, formatPercent, formatTime, fromLocalInput, toLocalInput, toMs } from './format.ts'
 
 describe('format', () => {
   it('durations pick a readable unit', () => {
@@ -30,5 +30,17 @@ describe('format', () => {
     expect(fromLocalInput('2026-11-28T09:05')).toBe(new Date(2026, 10, 28, 9, 5).getTime())
     expect(fromLocalInput('nope')).toBeNaN()
     expect(toMs('2026-11-28T10:00:01.123Z')).toBe(Date.UTC(2026, 10, 28, 10, 0, 1, 123))
+  })
+})
+
+describe('formatAgo', () => {
+  it('reads the past and the future in the largest whole unit', () => {
+    const now = 1_000_000_000_000
+    expect(formatAgo(now - 1000, now)).toBe('just now')
+    expect(formatAgo(now - 42_000, now)).toBe('42s ago')
+    expect(formatAgo(now - 5 * 60_000 - 10, now)).toBe('5m ago')
+    expect(formatAgo(now - 3 * 3_600_000, now)).toBe('3h ago')
+    expect(formatAgo(now - 2 * 86_400_000, now)).toBe('2d ago')
+    expect(formatAgo(now + 40_000, now)).toBe('in 40s')
   })
 })

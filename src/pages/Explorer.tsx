@@ -91,6 +91,9 @@ export function Explorer() {
         <a className="btn btn-sm" href={tailHref({ ...st, project: project ?? undefined })} onClick={onLinkClick} title="These filters, live">
           Tail this query
         </a>
+        <a className="btn btn-sm" href={'/monitors/new?' + stateToSearch({ ...st, project: project ?? undefined })} onClick={onLinkClick} title="Alert on this query">
+          Create monitor
+        </a>
         <SavedQueries project={project} current={savedQuery} onOpen={(q) => (setSelected(null), navigate('/?' + stateToSearch(stateFromQuery(q, project ?? undefined))))} />
       </PageHeader>
       <FilterBar

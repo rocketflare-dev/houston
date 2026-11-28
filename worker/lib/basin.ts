@@ -93,7 +93,7 @@ export function parseRow(row: Record<string, unknown>, json: string[], timestamp
   return out
 }
 
-export type QueryKind = 'events' | 'aggregate' | 'histogram' | 'facet' | 'trace' | 'trace_errors' | 'services'
+export type QueryKind = 'events' | 'aggregate' | 'histogram' | 'facet' | 'trace' | 'trace_errors' | 'services' | 'monitor' | 'monitor_series'
 
 /** One row per query: cost (bytes scanned) and latency, ok or the error kind. */
 export async function recordQuery(db: D1Database, s: { projectId: string; kind: QueryKind; ms: number; bytesScanned: number; filesScanned: number; rows: number; error: string | null }, now = Date.now()) {

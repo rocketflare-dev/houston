@@ -7,6 +7,10 @@ export type Route =
   | { name: 'services' }
   | { name: 'tail' }
   | { name: 'monitors' }
+  | { name: 'monitorNew' }
+  | { name: 'monitor'; id: string }
+  | { name: 'monitorEdit'; id: string }
+  | { name: 'channels' }
   | { name: 'projects' }
   | { name: 'project'; slug: string }
   | { name: 'adminUsers' }
@@ -23,6 +27,10 @@ export function parse(path: string): Route {
   if (path === '/services') return { name: 'services' }
   if (path === '/tail') return { name: 'tail' }
   if (path === '/monitors') return { name: 'monitors' }
+  if (path === '/monitors/new') return { name: 'monitorNew' }
+  if (path === '/monitors/channels') return { name: 'channels' }
+  const mon = path.match(/^\/monitors\/([0-9a-f-]{36})(\/edit)?$/)
+  if (mon) return mon[2] ? { name: 'monitorEdit', id: mon[1] } : { name: 'monitor', id: mon[1] }
   if (path === '/projects') return { name: 'projects' }
   const m = path.match(/^\/projects\/([a-z0-9-]+)$/)
   if (m) return { name: 'project', slug: m[1] }

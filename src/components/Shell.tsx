@@ -7,7 +7,7 @@ const NAV: { href: string; label: string; match: Route['name'][]; admin?: boolea
   { href: '/traces', label: 'Traces', match: ['traces', 'trace'] },
   { href: '/services', label: 'Services', match: ['services'] },
   { href: '/tail', label: 'Tail', match: ['tail'] },
-  { href: '/monitors', label: 'Monitors', match: ['monitors'] },
+  { href: '/monitors', label: 'Monitors', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit', 'channels'] },
   { href: '/projects', label: 'Projects', match: ['projects', 'project'], admin: true },
   { href: '/admin/users', label: 'Admin', match: ['adminUsers'], admin: true },
 ]

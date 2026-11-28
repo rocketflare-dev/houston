@@ -13,8 +13,8 @@ One Cloudflare Worker serves everything: Hono API under `/api` (`worker/`), OTLP
 D1 (SQLite) via plain prepared statements, no ORM. Tailwind v4 + daisyUI 5 (themes in `src/theme.css`). State is
 zustand (`src/store/`). Vite 8 + `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
 Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`, Basin streams `LOGS`, `SPANS`, `METRICS`, the `TAIL` Durable Object
-(class `Tail` exported from `worker/index.ts`, SQLite-backed, migration tag `v1`); cron `* * * * *` (no-op `scheduled`
-until monitors).
+(class `Tail` exported from `worker/index.ts`, SQLite-backed, migration tag `v1`); cron `* * * * *` (`scheduled` runs
+the monitors, see Monitors).
 
 ## Commands
 - `npm run dev` (= `npx vite --port 5299`). Sign-in links follow the request's port and are logged to the console.
@@ -35,7 +35,8 @@ until monitors).
 - SPA, hand-rolled router (`src/lib/router.ts`, `navigate()`, `onLinkClick` for `<a>`, `useSearch()` for the query
   string): `/` Explorer, `/traces`, `/traces/:traceId` (waterfall), `/services`, `/tail`, `/monitors`, `/projects`,
   `/projects/:slug` (settings and keys; admin only, like `/admin/users`, others are sent to `/`), `/admin/users`, `/login`,
-  `/auth/verify`. Monitors is a placeholder until its step. Tail's query string: `project`, `signal`, `f`, `q` only.
+  `/auth/verify`, `/monitors`, `/monitors/new` (takes the Explorer's query string), `/monitors/:id`, `/monitors/:id/edit`,
+  `/monitors/channels`. Tail's query string: `project`, `signal`, `f`, `q` only.
 - Query pages keep their state in the query string (`shared/query/url.ts`): `project`, `signal` (default per page),
   `last` or `from`+`to` (epoch ms), repeated `f=field~op~<JSON value>`, `q` (free text), `agg=fn[:field]`, `by=a,b`,
   `all=1` (Traces: every span). Trace pages: `?project=&ts=<hint ms>&span=<selected id>`; Services: `?window=`.
@@ -47,7 +48,13 @@ Times are epoch ms. `users` (id, email unique lowercased, is_admin, disabled_at,
 `magic_links` (token_hash, email, return_to, expires_at, used_at), `sessions` (id = SHA-256 of the cookie token),
 `projects` (id, name, slug unique), `api_keys` (project_id, name, prefix, key_hash SHA-256, last_used_at, revoked_at).
 Projects are shared by every signed-in user (one team). `query_stats`, `facet_cache`, `saved_queries` (`0005_query.sql`, see Query). `ingest_stats` (project_id, day = UTC midnight ms, signal;
-requests, accepted, rejected, failed, bytes, sent_bytes): one upsert per ingest request.
+requests, accepted, rejected, failed, bytes, sent_bytes): one upsert per ingest request. Monitors (`0007_monitors.sql`):
+`channels` (name, kind email|slack, config_json; shared by all projects), `monitors` (project, name, query_json
+{signal, filters, search}, agg_fn/agg_field, group_by, op, threshold, recovery, window_ms, interval_ms, renotify_ms,
+enabled, muted_until), `monitor_channels`, `monitor_state` (one per monitor: summary state, since, last_value, last
+eval and window, next_eval_at, errors in a row, last_error), `monitor_groups` (per group, `''` when ungrouped: state,
+since, value, open, notified_at, seen_at), `alert_events` (state changes per group, group null = the monitor's own
+error; value, threshold, window, notice sent; kept 90 days).
 
 ## Auth (`worker/auth/`, `worker/lib/magic-links.ts`, `worker/lib/users.ts`)
 Magic links only, via Resend: single use, 15 min, confirmed by a POST from the verify page (a button) so link scanners
@@ -176,6 +183,36 @@ shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenti
   keeps 1000; status line with connection state, reconnect countdown (1 s doubling to 30 s, jittered), rate, dropped.
   After a reconnect the replay is de-duplicated against rows on the page. Explorer "Tail this query" ⇄ Tail "Open in
   Explorer" (`tailHref` / `explorerHref` in `shared/query/url.ts`).
+
+## Monitors (`shared/monitors.ts`, `worker/lib/monitors/`, `worker/monitors.ts`, `src/pages/Monitor*.tsx`, `Channels.tsx`)
+- Spec (`monitorSpecSchema`): logs or spans, filters, search, agg (any AST fn), optional single `groupBy` (each value
+  alerts on its own; the worst `MAX_GROUPS` 20 by value are checked), op gt|gte|lt|lte, threshold, optional `recovery`
+  (hysteresis), `windowMs` from `WINDOWS` (histogram bucket sizes 1m–24h), `intervalMs` from `INTERVALS`, optional
+  `renotifyMs`, enabled, channelIds. Validated through `querySchema`, fields canonicalised.
+- Per group: ok → firing (one alert) → resolved (notice) → ok after `RESOLVED_HOLD_MS`; no value → `no_data` (a notice
+  only if an alert is open; the alert stays open). An open alert holds until the value passes `recovery ?? threshold`.
+  Counts and sums over nothing are 0; other fns are no data. A known group missing from a result steps with 0/no data
+  unless the result was cut at 20; groups that would be ok are forgotten. First seen ok is not an event. Muted: states
+  and events move, nothing is sent. A failed query sets the monitor (not its groups) to `error`: nothing flaps or
+  re-alerts, and recovery is silent unless a group changes. Editing what a monitor measures resets its groups.
+- Cron (`worker/lib/monitors/run.ts`): due = enabled and `next_eval_at <= now`, oldest first, ≤ 50 per run, 5 at a
+  time, no new start after 40 s; each is claimed (`next_eval_at` moved to the next interval boundary) before it runs.
+  Window `[to − window, to)`, `to` = the minute − `EVAL_LAG_MS` (3 min, the one constant). Basin cost in `query_stats`
+  (`monitor`, `monitor_series`). Notices of one evaluation go out as one message per channel in `waitUntil`; email via
+  Resend (no key: logged as `[dev] monitor email …`), Slack via the incoming webhook (`formatNotices`; links to the
+  Explorer with the query over the window, and the monitor; no secrets). New and edited monitors are due at once.
+- API (session; any signed-in user edits monitors, like saved queries; `?project=` on each): `GET|POST /api/monitors`,
+  `GET|PUT|DELETE /api/monitors/:id`, `POST /:id/mute` `{forMs?}` (absent = until unmuted) and `/:id/unmute`,
+  `POST /:id/test` (evaluates against the current state, saves nothing), `GET /:id/events?limit=&before=`,
+  `GET /:id/series?hours=1|3|6|12|24` (buckets = the window, ≤ 360), and for unsaved specs `POST /api/monitors/test`
+  and `/series` `{spec, hours}`. Channels: `GET /api/channels` for everyone (name, kind, a summary); admin only
+  `/api/admin/channels[/:id[/test]]` (CRUD, send test). Slack URLs must be `https://hooks.slack.com/services/…`; they are
+  write-only (reads show `hooks.slack.com/…/••••abcd`; a PUT without a url keeps it).
+- UI: list (state, condition, last value, checked, mute), detail (status, value chart with the threshold and recovery
+  as dashed lines, per-group table, events), editor (the Explorer's FilterBar and AggControls with one "per" field,
+  condition, live preview chart and Test now, channel picker), Channels (admins edit). Explorer "Create monitor".
+- Dev: Vite doesn't run crons; trigger one with
+  `curl -X POST 'http://localhost:5299/cdn-cgi/local/explorer/api/local/scheduled?worker=houston' -H 'content-type: application/json' -d '{"cron":"* * * * *"}'`.
 
 ## Look (`src/theme.css`, `src/index.css`)
 daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35; `index.html` picks by

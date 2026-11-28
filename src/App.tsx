@@ -13,6 +13,10 @@ import { Traces } from './pages/Traces'
 import { Trace } from './pages/Trace'
 import { Services } from './pages/Services'
 import { Tail } from './pages/Tail'
+import { Monitors } from './pages/Monitors'
+import { Monitor } from './pages/Monitor'
+import { MonitorEdit } from './pages/MonitorEdit'
+import { Channels } from './pages/Channels'
 
 /** Settings pages: admins only; anyone else is sent to the Explorer. */
 const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers']
@@ -30,7 +34,15 @@ function Page({ route }: { route: Route }) {
     case 'tail':
       return <Tail />
     case 'monitors':
-      return <Placeholder title="Monitors" />
+      return <Monitors />
+    case 'monitorNew':
+      return <MonitorEdit />
+    case 'monitor':
+      return <Monitor key={route.id} id={route.id} />
+    case 'monitorEdit':
+      return <MonitorEdit key={route.id} id={route.id} />
+    case 'channels':
+      return <Channels />
     case 'projects':
       return <Projects />
     case 'project':

@@ -66,7 +66,11 @@ export function AggControls({
   groupBy,
   rows,
   onChange,
+  maxGroups = 3,
+  byLabel = 'by',
 }: {
+  maxGroups?: number
+  byLabel?: string
   signal: Signal
   agg: { fn: AggFn; field?: string }
   groupBy: string[]
@@ -103,7 +107,7 @@ export function AggControls({
           <FieldInput signal={signal} label="Aggregate field" value={agg.field ?? ''} options={aggFields(signal, rows, numeric)} onCommit={(f) => f && onChange({ fn: agg.fn, field: f }, groupBy)} />
         </>
       )}
-      <span className="text-muted ms-2">by</span>
+      <span className="text-muted ms-2">{byLabel}</span>
       {groupBy.map((g, i) => (
         <span key={i} className="flex items-center">
           <FieldInput signal={signal} label={`Group by ${i + 1}`} value={g} options={groupOptions} onCommit={(f) => onChange(agg, f ? groupBy.map((x, j) => (j === i ? f : x)) : groupBy.filter((_, j) => j !== i))} />
@@ -112,7 +116,7 @@ export function AggControls({
           </button>
         </span>
       ))}
-      {groupBy.length < 3 && <FieldInput key={groupBy.length} signal={signal} label="Add a group by field" value="" placeholder={groupBy.length ? '+ field' : 'service, attr.…'} options={groupOptions} onCommit={(f) => f && onChange(agg, [...groupBy, f])} />}
+      {groupBy.length < maxGroups && <FieldInput key={groupBy.length} signal={signal} label="Add a group by field" value="" placeholder={groupBy.length ? '+ field' : maxGroups === 1 ? 'optional: service, attr.…' : 'service, attr.…'} options={groupOptions} onCommit={(f) => f && onChange(agg, [...groupBy, f])} />}
     </div>
   )
 }

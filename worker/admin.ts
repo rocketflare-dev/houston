@@ -4,6 +4,7 @@ import { deliverLink, emailEnabled } from './auth/magic-link'
 import { isValidEmail } from './lib/auth-utils'
 import { issueLink } from './lib/magic-links'
 import { projectAdmin } from './projects'
+import { channelAdmin } from './monitors'
 import { deleteUser, disableUser, enableUser, inviteUser, listUsers, setAdmin, type UserError } from './lib/users'
 
 export const admin = new Hono<AppEnv>()
@@ -13,6 +14,7 @@ admin.use('*', requireAdmin)
 const fail = (e: UserError) => ({ body: { error: e }, status: e === 'not_found' ? 404 : 409 } as const)
 
 admin.route('/projects', projectAdmin) // settings and API keys
+admin.route('/channels', channelAdmin) // notification channels (webhook secrets, addresses)
 
 admin.get('/users', async (c) => c.json({ users: await listUsers(c.env.DB) }))
 

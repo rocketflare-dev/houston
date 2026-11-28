@@ -33,6 +33,7 @@ export function TimeChart({
   label,
   format = formatCount,
   busy,
+  marks = [],
 }: {
   buckets: Buckets
   from: number
@@ -44,12 +45,14 @@ export function TimeChart({
   label: string
   format?: (n: number) => string
   busy?: boolean
+  /** Horizontal reference lines (a monitor's threshold and recovery), kept inside the y range. */
+  marks?: { value: number; label: string; kind: 'threshold' | 'recovery' }[]
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
   const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null)
   const ph = height - M.top - M.bottom
-  const max0 = mode === 'stacked' ? Math.max(0, ...stackTotals(buckets)) : seriesMax(buckets)
+  const max0 = Math.max(mode === 'stacked' ? Math.max(0, ...stackTotals(buckets)) : seriesMax(buckets), ...marks.map((m) => m.value * 1.1))
   const yTicks = niceTicks(max0, ph < 80 ? 2 : 4)
   const yLabel = (v: number) => (v === 0 ? '0' : format(v))
   // room for the widest y label (10px mono ≈ 6px a character)
@@ -138,6 +141,14 @@ export function TimeChart({
               <text key={t} className="chart-axis" x={x(t)} y={ph + 12} textAnchor="middle">
                 {formatTime(t, { millis: false, date: false }).slice(0, dateTicks ? 5 : t % 60_000 ? 8 : 5)}
               </text>
+            ))}
+            {marks.map((m) => (
+              <g key={m.kind}>
+                <line className={`chart-mark chart-mark-${m.kind}`} x1={0} x2={pw} y1={y(m.value) + 0.5} y2={y(m.value) + 0.5} />
+                <text className="chart-axis" x={pw - 4} y={y(m.value) - 3} textAnchor="end">
+                  {m.label}
+                </text>
+              </g>
             ))}
             {h !== null && <rect className="chart-hover" x={Math.max(0, x(buckets.starts[h]))} width={barW} y={0} height={ph} />}
             {mode === 'stacked'
