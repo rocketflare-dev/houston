@@ -61,6 +61,20 @@ a deep hue-35 tone. Colour carries meaning only: state colours for severity, `--
 actions and selection. Colour literals live only in `src/theme.css`; `shared/theme-contrast.test.ts` holds both themes
 to WCAG AA (4.5:1 text, 3:1 controls, focus rings and series). Copy is English, inline (internal tool).
 
+## Basin facts (`docs/basin-spike.md`)
+- Ingest says `committed: N` even when it drops rows (missing required field, bad `ts`) or coerces them (string
+  numbers, zone-less times, a JSON string in a `json` column is stored double-encoded). Validate strictly before
+  `send()`: `ts` RFC3339 with `Z`, numbers as numbers, `json` fields as objects, no unknown keys; count rejects ourselves.
+- The catalog sink can't partition by `project_id` (only Basin's day partition on `__ingest_ts`); one shared table per
+  signal. Compaction is catalog-level, 128 MB target.
+- Queries: ~2 s p50 / ~5 s p95 (mostly fixed round trip). Always `project_id`, the `ts` window and
+  `__ingest_ts >= from − 10 min` (upper bound `to + 60 min`, dropped when `to` is near now); one constant for the margin.
+  A margin that's too tight returns nothing, silently. No unwindowed searches (trace lookup ±1 h), prefer `approx_*`.
+- `metrics.files_scanned` doesn't count data files; check pruning with `EXPLAIN` (free, shows files and MB).
+- Freshness: ~70 s p50 / ~95 s p95 at the 60 s roll; monitor windows end at `now − 3 min`.
+- Dev resources: bucket `houston-dev`, stream `logs_v1`, sink `logs_v1_sink` → `houston.logs_v1`. The token is
+  `BASIN_SQL_TOKEN` in `.dev.vars` (`CF_ACCOUNT_ID` there too).
+
 ## Conventions
 - Style: no semicolons, single quotes, 2-space indent, terse comments, daisyUI classes.
 - Relative imports in `shared/` and `scripts/` end in `.ts`.

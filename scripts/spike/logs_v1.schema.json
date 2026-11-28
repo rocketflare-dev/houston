@@ -1,0 +1,17 @@
+{
+  "fields": [
+    { "name": "project_id", "type": "string", "required": true },
+    { "name": "ts", "type": "timestamp", "required": true },
+    { "name": "service", "type": "string", "required": true },
+    { "name": "severity", "type": "string", "required": true },
+    { "name": "body", "type": "string", "required": false },
+    { "name": "trace_id", "type": "string", "required": false },
+    { "name": "span_id", "type": "string", "required": false },
+    { "name": "http_method", "type": "string", "required": false },
+    { "name": "http_route", "type": "string", "required": false },
+    { "name": "http_status", "type": "int32", "required": false },
+    { "name": "env", "type": "string", "required": false },
+    { "name": "resource", "type": "json", "required": false },
+    { "name": "attributes", "type": "json", "required": false }
+  ]
+}
