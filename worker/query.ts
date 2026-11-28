@@ -8,6 +8,7 @@ import { compileFacet, compileHistogram, compileQuery, compileServices, compileT
 import { getProject } from './lib/projects'
 import { cachedFacet, storeFacet } from './lib/facets'
 import { createSaved, deleteSaved, listSaved, updateSaved } from './lib/saved-queries'
+import { askRoute } from './ask'
 
 type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
 
@@ -64,6 +65,9 @@ query.onError((e, c) => {
   console.error('query', e)
   return c.json({ error: 'internal' }, 500)
 })
+
+// { question, signal?, timeRange?, current?, timeZone? } → { query, explanation? }: a proposal, not run here
+query.post('/query/ask', (c) => askRoute(c, ctxOf(c)))
 
 // rows, or an aggregate table when the AST has agg
 query.post('/query', async (c) => {

@@ -65,7 +65,9 @@ Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at 
 ## Vars and secrets
 - Vars (`wrangler.jsonc`): `APP_URL` (your public origin), `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per
   database), `INGEST_MODE` (`fire-and-forget`, the default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with
-  the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries.
+  the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns
+  "Describe what you want to see" into a query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding,
+  no other keys), `ASK_RATE_PER_MIN` (questions per user per minute, default 20).
 - Secrets (`wrangler secret put`): `RESEND_API_KEY`, `BASIN_SQL_TOKEN` (an account API token with SQL Read and R2 read;
   queries answer 503 `not_configured` without it).
 - Setup only (`.dev.vars` or the shell, never deployed): `BASIN_TOKEN`, optionally `BASIN_BUCKET`. They are left out of `.dev.vars.example`, which `cf-typegen` reads for the Worker's `Env`.

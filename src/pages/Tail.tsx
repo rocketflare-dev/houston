@@ -4,6 +4,7 @@ import { formatCount } from '../../shared/format'
 import { parseField, type QueryInput } from '../../shared/query/ast'
 import { addFilter, explorerHref, parseState, tailSearch, valueFilter, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
 import { PAGE_ROWS } from '../../shared/tail'
+import { AskBar } from '../components/AskBar'
 import { FilterBar } from '../components/FilterBar'
 import { logColumns, ResultsTable, spanColumns, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
@@ -82,6 +83,7 @@ export function Tail() {
           Open in Explorer
         </a>
       </PageHeader>
+      <AskBar project={project} st={st} page="tail" rows={rows} onApply={(next) => (setPicked(null), set({ signal: next.signal, filters: next.filters, search: next.search }))} />
       <FilterBar
         ref={searchRef}
         project={project}

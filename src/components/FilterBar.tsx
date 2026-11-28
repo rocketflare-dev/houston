@@ -16,8 +16,8 @@ type Ctx = { project: string | null; signal: Signal; facetWindow: string; rows: 
 /** The chips (click to edit, × to remove), an "Add filter" button and the free-text search box. */
 export const FilterBar = forwardRef<
   HTMLInputElement,
-  Ctx & { filters: Filter[]; onFilters(f: Filter[]): void; search: string; onSearch(s: string): void; searchLabel: string }
->(function FilterBar({ filters, onFilters, search, onSearch, searchLabel, ...ctx }, ref) {
+  Ctx & { filters: Filter[]; onFilters(f: Filter[]): void; search: string; onSearch(s: string): void; searchLabel: string; slashHint?: boolean }
+>(function FilterBar({ filters, onFilters, search, onSearch, searchLabel, slashHint = true, ...ctx }, ref) {
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const [text, setText] = useState(search)
   const [prev, setPrev] = useState(search)
@@ -41,7 +41,7 @@ export const FilterBar = forwardRef<
             <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.6" />
             <path d="M11 11l3.5 3.5" stroke="currentColor" strokeWidth="1.6" />
           </svg>
-          <input ref={ref} type="search" placeholder={`${searchLabel}  ( / )`} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text.trim() !== search && onSearch(text.trim())} maxLength={256} />
+          <input ref={ref} type="search" placeholder={slashHint ? `${searchLabel}  ( / )` : searchLabel} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text.trim() !== search && onSearch(text.trim())} maxLength={256} />
         </label>
       </form>
       <ul className="contents" aria-label="Filters">

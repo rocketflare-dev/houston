@@ -30,6 +30,9 @@ the monitors, see Monitors).
   metrics over the last 60 min; keep ranges ≤ 60 min), `--follow` (a trickle). `scripts/explain.ts` EXPLAINs the
   compiled queries against the dev tables (files planned vs project only); `scripts/match-parity.ts` runs the matcher
   fixtures through Basin SQL. Run scripts with `node --experimental-strip-types`.
+- `scripts/ask-bench.ts --models @cf/a,@cf/b [--only 3,7] [--runs 2] [--verbose]`: 28 questions over the demo data
+  scored against expected query shapes (one off-topic, which should be refused), through the dev server (dev lets the
+  body pick `model`) as a user it creates in local D1 and deletes when done; results in `docs/ask-bench.md`.
 - Dev noise, not a bug: with remote `DEV_STREAM_*` bindings, dev prints bursts of `Error: internal error; reference = …`
   (groups of 3) starting ~2.5 min after the first ingest, even with no traffic. They come from the dev remote-binding
   proxy (each stream call opens an RPC WebSocket session that is never disposed; when it's reaped, outside any
@@ -60,7 +63,8 @@ requests, accepted, rejected, failed, bytes, sent_bytes): one upsert per ingest 
 enabled, muted_until), `monitor_channels`, `monitor_state` (one per monitor: summary state, since, last_value, last
 eval and window, next_eval_at, errors in a row, last_error), `monitor_groups` (per group, `''` when ungrouped: state,
 since, value, open, notified_at, seen_at), `alert_events` (state changes per group, group null = the monitor's own
-error; value, threshold, window, notice sent; kept 90 days).
+error; value, threshold, window, notice sent; kept 90 days). `ask_calls` (`0008_ask.sql`: user, project, at, model, ms, outcome
+pending|ok|repaired|failed|refused|error, error or the refusal reason; the rate limit; kept 30 days).
 
 ## Auth (`worker/auth/`, `worker/lib/magic-links.ts`, `worker/lib/users.ts`)
 Magic links only, via Resend: single use, 15 min, confirmed by a POST from the verify page (a button) so link scanners
@@ -219,6 +223,31 @@ shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenti
   condition, live preview chart and Test now, channel picker), Channels (admins edit). Explorer "Create monitor".
 - Dev: Vite doesn't run crons; trigger one with
   `curl -X POST 'http://localhost:5299/cdn-cgi/local/explorer/api/local/scheduled?worker=houston' -H 'content-type: application/json' -d '{"cron":"* * * * *"}'`.
+
+## Ask (`worker/ask.ts`, `worker/lib/ask/`, `worker/lib/model.ts`, `src/components/AskBar.tsx`, `shared/ask.ts`)
+- `runModel(env, { model, messages, tools, toolChoice })` is the only way to call a model: dispatches on the id prefix
+  (`@cf/` → the `AI` binding; anything else `ModelError('unsupported_model')`), returns `{ text, toolCalls: [{ name,
+  arguments (parsed) }], ms }` from either Workers AI shape (OpenAI-style `choices`, or `{response, tool_calls}`; also
+  `<arg_key>/<arg_value>` text some models leak). `AI_MODEL` var picks the model (default in `worker/ask.ts`; see
+  `docs/ask-bench.md`).
+- `POST /api/query/ask?project=` (session) `{ question ≤ 500, signal?, timeRange?, current?, timeZone? }` →
+  `{ query, explanation?, meta }`; the query is not run. 400 bad input, 422 `unanswerable` (`message` is the plain
+  reason: the model's own when it refuses, else why validation failed), 429 `rate_limited` (`ASK_RATE_PER_MIN` var,
+  default 20 per user, `Retry-After`), 503 `model_unavailable|model_unsupported`.
+  Dev mode (`APP_URL` localhost) only: the body may pick `model` (the benchmark).
+- Prompt (`worker/lib/ask/prompt.ts`): fields per signal with types and notes, promoted aliases, top values of
+  `FACET_FIELDS` and attr/res keys from the newest 100 rows (`context.ts`: `facet_cache` window `24h`, keys under field
+  `@keys` window `1h`, fresh from Basin when cold; 5 s budget, whatever isn't ready is left out), now in UTC and the
+  user's zone, the current query, two examples. Nothing about the project, user or server.
+- `build_query` tool: JSON Schema from zod (`buildQueryArgs`: `queryObject`'s fields, logs|spans, absolute times as ISO
+  strings, every property required with explicit nones, `unanswerable`: null or a reason for an off-topic question).
+  A reason means 422 at once (no repair). `tidyArgs` drops nones, converts ISO → ms, fixes numeric strings on number
+  columns, eq+list → in; then `querySchema`. Invalid: one repair turn with the issues, then 422.
+  The model never writes SQL.
+- UI: a "Describe what you want to see" box (⌘K / Ctrl K) on the Explorer and Tail. The page's query goes as `current`
+  unless nothing is narrowed (then only its range). The answer is a proposal (signal, range, the FilterBar's chips,
+  AggControls) edited in place, then Apply (navigates) or Discard / Esc. On the Tail the aggregate is dropped, with a
+  note. No "AI" wording.
 
 ## Look (`src/theme.css`, `src/index.css`)
 daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35; `index.html` picks by

@@ -105,7 +105,8 @@ export const NUMERIC_AGGS: readonly AggFn[] = ['avg', 'min', 'max', 'sum', 'p50'
 export const MAX_LIMIT = 1000
 export const DEFAULT_LIMIT = 100
 
-export const querySchema = z
+/** The AST's fields before the cross-field checks (the model's build_query tool is derived from it). */
+export const queryObject = z
   .object({
     signal: z.enum(SIGNALS),
     timeRange: timeRangeSchema,
@@ -118,6 +119,8 @@ export const querySchema = z
     limit: z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
   })
   .strict()
+
+export const querySchema = queryObject
   .superRefine((q, ctx) => {
     const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
     q.filters.forEach((f, i) => {

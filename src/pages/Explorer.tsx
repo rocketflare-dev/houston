@@ -5,6 +5,7 @@ import { parseField, type AggFn, type QueryInput } from '../../shared/query/ast'
 import { facetWindow } from '../../shared/query/fields'
 import { addFilter, aggQuery, histogramQuery, rowsQuery, stateFromQuery, stateToSearch, tailHref, valueFilter, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
 import { AggControls, aggLabel } from '../components/AggControls'
+import { AskBar } from '../components/AskBar'
 import { FilterBar } from '../components/FilterBar'
 import { aggFormat, HistogramPanel, type HistogramResult } from '../components/HistogramPanel'
 import { logColumns, ResultsTable, spanColumns, type Row } from '../components/Results'
@@ -96,6 +97,7 @@ export function Explorer() {
         </a>
         <SavedQueries project={project} current={savedQuery} onOpen={(q) => (setSelected(null), navigate('/?' + stateToSearch(stateFromQuery(q, project ?? undefined))))} />
       </PageHeader>
+      <AskBar project={project} st={st} rows={seen[st.signal]} onApply={(next) => (setSelected(null), set(next))} />
       <FilterBar
         ref={searchRef}
         project={project}
