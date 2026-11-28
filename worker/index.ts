@@ -4,6 +4,7 @@ import { admin } from './admin'
 import { projectRefs } from './projects'
 import { crossOriginWrite } from './lib/auth-utils'
 import { ingest } from './ingest'
+import { query } from './query'
 
 export const app = new Hono<AppEnv>().basePath('/api')
 
@@ -20,6 +21,7 @@ app.route('/auth', auth)
 app.use('*', requireUser)
 app.route('/projects', projectRefs) // id, name, slug only
 app.route('/admin', admin) // 404 unless users.is_admin
+app.route('/', query) // ?project= on every route: /query, /query/histogram, /traces/:id, /facets/:field, /services, /saved-queries
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404))
 

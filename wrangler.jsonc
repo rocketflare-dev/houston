@@ -17,7 +17,8 @@
   // Placeholders: create your own and put the names/ids here (docs/self-host.md).
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "houston-data" }],
   // Basin streams, one per signal (basin/*.schema.json). Placeholders: run scripts/basin-setup.ts and put the stream
-  // ids it prints here (docs/self-host.md). In local dev the binding is a stand-in that accepts and discards rows.
+  // ids it prints here (docs/self-host.md). In local dev the binding is a stand-in that discards rows, unless .dev.vars
+  // names a real dev stream (DEV_STREAM_LOGS etc.; vite.config.ts makes it a remote binding).
   "pipelines": [
     { "binding": "LOGS", "stream": "00000000000000000000000000000001" },
     { "binding": "SPANS", "stream": "00000000000000000000000000000002" },
@@ -36,7 +37,14 @@
     "APP_URL": "https://houston.example.com",
     "EMAIL_FROM": "houston <houston@example.com>",
     // the first admin: the first time this address asks for a link it is made an admin; after that it means nothing
-    "ADMIN_EMAIL": ""
+    "ADMIN_EMAIL": "",
+    // how ingest acks: "fire-and-forget" (default; unknown or missing too) answers 200 at once and sends in waitUntil,
+    // failures are logged and counted as failed. "await" sends first and answers 503 (code 14, Retry-After) if one fails.
+    "INGEST_MODE": "fire-and-forget",
+    // Basin SQL (queries): your account id, the bucket with the Basin Catalog, and the namespace basin-setup used
+    "CF_ACCOUNT_ID": "",
+    "BASIN_BUCKET": "houston-data",
+    "BASIN_NAMESPACE": "houston"
   }
-  // Secrets (wrangler secret put): RESEND_API_KEY
+  // Secrets (wrangler secret put): RESEND_API_KEY, BASIN_SQL_TOKEN (account API token with SQL Read and R2 read)
 }

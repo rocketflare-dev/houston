@@ -6,3 +6,10 @@ ADMIN_EMAIL=admin@example.com
 EMAIL_FROM=houston <houston@example.com>
 # Resend API key. Blank in dev = links are logged, not emailed
 RESEND_API_KEY=
+# ingest ack: fire-and-forget (default: answer at once, send after) or await (send first, 503 on failure)
+INGEST_MODE=fire-and-forget
+# Basin SQL for queries: account id, catalog bucket, namespace, and an account API token with SQL Read (+ R2 read)
+CF_ACCOUNT_ID=
+BASIN_BUCKET=houston-dev
+BASIN_NAMESPACE=houston
+BASIN_SQL_TOKEN=

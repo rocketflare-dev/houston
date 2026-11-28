@@ -1,0 +1,274 @@
+import { describe, expect, it } from 'vitest'
+import { querySchema, type QueryInput } from '../../../shared/query/ast'
+import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, str, TRACE_LIMIT, TRACE_WINDOW_MS } from './compile'
+
+const NOW = Date.parse('2026-11-28T12:00:00.000Z')
+const ctx = { projectId: 'p1', now: NOW, namespace: 'houston' }
+const q = (input: Partial<QueryInput> & Pick<QueryInput, 'signal'>) => querySchema.parse({ timeRange: { last: '1h' }, ...input })
+const parse = (input: unknown) => querySchema.safeParse(input)
+
+/** Splits WHERE clauses so tests can check them one by one. */
+const clauses = (sql: string) => sql.split('\n').filter((l) => l.startsWith('WHERE ') || l.startsWith('  AND ')).map((l) => l.replace(/^(WHERE|  AND) /, ''))
+
+describe('compileQuery', () => {
+  it('rows: every column but project_id, newest first, scoped to the project and window', () => {
+    const { sql, from, to } = compileQuery(q({ signal: 'logs' }), ctx)
+    expect(sql).toMatchInlineSnapshot(`
+      "SELECT "ts", "service", "severity", "severity_number", "severity_text", "body", "event_name", "trace_id", "span_id", "http_method", "http_route", "http_status", "env", "host", "service_version", "scope", "resource", "attributes"
+      FROM "houston"."logs_v1"
+      WHERE "project_id" = 'p1'
+        AND "ts" >= TIMESTAMP '2026-11-28T11:00:00.000Z'
+        AND "ts" < TIMESTAMP '2026-11-28T12:00:00.000Z'
+        AND "__ingest_ts" >= TIMESTAMP '2026-11-28T10:50:00.000Z'
+      ORDER BY "ts" DESC
+      LIMIT 100"
+    `)
+    expect([from, to]).toEqual([NOW - 3600_000, NOW])
+  })
+
+  it('always has the project, the ts window and the ingest margin, whatever the query', () => {
+    const shapes: QueryInput[] = [
+      { signal: 'logs', timeRange: { last: '5m' } },
+      { signal: 'spans', timeRange: { last: '7d' }, agg: { fn: 'p95', field: 'duration_ns' }, groupBy: ['service'] },
+      { signal: 'metrics', timeRange: { from: NOW - 7200_000, to: NOW - 3600_000 }, filters: [{ field: 'name', op: 'eq', value: 'x' }] },
+    ]
+    for (const s of shapes) {
+      const parsed = querySchema.parse(s)
+      for (const sql of [compileQuery(parsed, ctx).sql, compileHistogram(parsed, ctx).sql, compileFacet(parsed, 'service', ctx).sql]) {
+        const w = clauses(sql)
+        expect(w[0]).toBe(`"project_id" = 'p1'`)
+        expect(w.some((c) => c.startsWith('"ts" >= TIMESTAMP '))).toBe(true)
+        expect(w.some((c) => c.startsWith('"ts" < TIMESTAMP '))).toBe(true)
+        expect(w.some((c) => c.startsWith('"__ingest_ts" >= TIMESTAMP '))).toBe(true)
+        expect(sql).toMatch(/\nLIMIT \d+$/)
+      }
+    }
+  })
+
+  it('the ingest window: from − margin, and to + margin only when that is in the past', () => {
+    const recent = clauses(compileQuery(q({ signal: 'logs', timeRange: { from: NOW - 600_000, to: NOW - 60_000 } }), ctx).sql)
+    expect(recent.filter((c) => c.startsWith('"__ingest_ts"'))).toEqual([`"__ingest_ts" >= TIMESTAMP '${new Date(NOW - 600_000 - INGEST_MARGIN.beforeMs).toISOString()}'`])
+    const old = clauses(compileQuery(q({ signal: 'logs', timeRange: { from: NOW - 86400_000, to: NOW - 82800_000 } }), ctx).sql)
+    expect(old.filter((c) => c.startsWith('"__ingest_ts"'))).toEqual([
+      `"__ingest_ts" >= TIMESTAMP '${new Date(NOW - 86400_000 - INGEST_MARGIN.beforeMs).toISOString()}'`,
+      `"__ingest_ts" < TIMESTAMP '${new Date(NOW - 82800_000 + INGEST_MARGIN.afterMs).toISOString()}'`,
+    ])
+  })
+
+  it('no project, no query', () => {
+    expect(() => compileQuery(q({ signal: 'logs' }), { ...ctx, projectId: '' })).toThrow(CompileError)
+  })
+
+  it('filters by kind: columns, attributes by value type, absent counts as not equal', () => {
+    const { sql } = compileQuery(
+      q({
+        signal: 'logs',
+        filters: [
+          { field: 'service', op: 'in', value: ['api', 'web'] },
+          { field: 'severity_number', op: 'gte', value: 17 },
+          { field: 'attr.url.path', op: 'eq', value: '/orders/:id' },
+          { field: 'attr.duration_ms', op: 'gt', value: 250.5 },
+          { field: 'attr.retryable', op: 'eq', value: true },
+          { field: 'res.cloud.region', op: 'neq', value: 'eu-west-1' },
+          { field: 'attr.error.type', op: 'exists' },
+          { field: 'trace_id', op: 'exists', value: false },
+          { field: 'body', op: 'contains', value: 'Timed Out' },
+          { field: 'host', op: 'starts_with', value: 'gw-' },
+          { field: 'env', op: 'not_in', value: ['dev'] },
+        ],
+        search: 'ECONN',
+      }),
+      ctx,
+    )
+    expect(clauses(sql).slice(4)).toEqual([
+      `"service" IN ('api', 'web')`,
+      `"severity_number" >= 17`,
+      `json_get_str("attributes", 'url.path') = '/orders/:id'`,
+      `json_get_float("attributes", 'duration_ms') > 250.5`,
+      `json_get_bool("attributes", 'retryable') = TRUE`,
+      `(json_get_str("resource", 'cloud.region') IS NULL OR json_get_str("resource", 'cloud.region') <> 'eu-west-1')`,
+      `json_contains("attributes", 'error.type')`,
+      `"trace_id" IS NULL`,
+      `strpos(lower("body"), 'timed out') > 0`,
+      `starts_with("host", 'gw-')`,
+      `("env" IS NULL OR "env" NOT IN ('dev'))`,
+      `strpos(lower("body"), 'econn') > 0`,
+    ])
+  })
+
+  it('aggregates: count by, percentiles, error ratio, distinct', () => {
+    expect(compileQuery(q({ signal: 'logs', agg: { fn: 'count' }, groupBy: ['service', 'attr.url.path'] }), ctx).sql).toMatch(
+      /^SELECT "service" AS "service", json_as_text\("attributes", 'url\.path'\) AS "attr\.url\.path", COUNT\(\*\) AS "value"\n[\s\S]*\nGROUP BY 1, 2\nORDER BY "value" DESC\nLIMIT 100$/,
+    )
+    expect(compileQuery(q({ signal: 'spans', agg: { fn: 'p99', field: 'duration_ns' } }), ctx).sql).toMatch(/^SELECT approx_percentile_cont\("duration_ns", 0\.99\) AS "value"\n/)
+    expect(compileQuery(q({ signal: 'spans', agg: { fn: 'error_ratio' }, groupBy: ['service'] }), ctx).sql).toContain(`AVG(CASE WHEN "status" = 'ERROR' THEN 1.0 ELSE 0.0 END) AS "value"`)
+    expect(compileQuery(q({ signal: 'logs', agg: { fn: 'error_ratio' } }), ctx).sql).toContain(`AVG(CASE WHEN "severity_number" >= 17 THEN 1.0 ELSE 0.0 END)`)
+    expect(compileQuery(q({ signal: 'logs', agg: { fn: 'count_distinct', field: 'attr.user.id' } }), ctx).sql).toContain(`approx_distinct(json_as_text("attributes", 'user.id'))`)
+    expect(compileQuery(q({ signal: 'metrics', agg: { fn: 'avg', field: 'value' }, groupBy: ['host'], orderBy: { field: 'host', dir: 'asc' } }), ctx).sql).toMatch(/AVG\("value"\) AS "value"[\s\S]*ORDER BY "host" ASC/)
+  })
+
+  it('metrics columns named like SQL keywords are quoted', () => {
+    const { sql } = compileQuery(q({ signal: 'metrics', filters: [{ field: 'type', op: 'eq', value: 'sum' }, { field: 'count', op: 'gt', value: 0 }] }), ctx)
+    expect(sql).toContain(`"type" = 'sum'`)
+    expect(sql).toContain(`"count" > 0`)
+    expect(sql).toMatch(/"value", "count", "sum", "min", "max"/)
+  })
+})
+
+describe('promoted keys', () => {
+  it('attr./res. names of promoted keys become their columns, old and new spellings', () => {
+    const parsed = q({
+      signal: 'spans',
+      filters: [
+        { field: 'attr.http.route', op: 'eq', value: '/orders/:id' },
+        { field: 'attr.http.method', op: 'in', value: ['GET', 'POST'] },
+        { field: 'attr.http.response.status_code', op: 'gte', value: 500 },
+        { field: 'res.service.name', op: 'eq', value: 'api' },
+        { field: 'res.deployment.environment', op: 'eq', value: 'prod' },
+      ],
+      agg: { fn: 'count_distinct', field: 'res.host.name' },
+      groupBy: ['attr.http.status_code', 'res.service.version'],
+      orderBy: { field: 'res.service.version', dir: 'asc' },
+    })
+    expect(parsed.filters.map((f) => f.field)).toEqual(['http_route', 'http_method', 'http_status', 'service', 'env'])
+    expect(parsed.groupBy).toEqual(['http_status', 'service_version'])
+    expect(parsed.agg).toEqual({ fn: 'count_distinct', field: 'host' })
+    expect(parsed.orderBy).toEqual({ field: 'service_version', dir: 'asc' })
+    const { sql } = compileQuery(parsed, ctx)
+    expect(sql).toContain(`"http_route" = '/orders/:id'`)
+    expect(sql).toContain(`"http_status" >= 500`)
+    expect(sql).not.toMatch(/json_get_\w+\("(attributes|resource)", '(http|service|deployment|host)\./)
+  })
+
+  it('the column’s type applies: a promoted status code takes a number', () => {
+    expect(parse({ signal: 'logs', timeRange: { last: '1h' }, filters: [{ field: 'attr.http.status_code', op: 'eq', value: '500' }] }).success).toBe(false)
+  })
+
+  it('only where the signal has the column, and only from the json column ingest takes it from', () => {
+    // metrics have no http_* columns: http.route stays an attribute there
+    expect(q({ signal: 'metrics', filters: [{ field: 'attr.http.route', op: 'eq', value: '/x' }] }).filters[0].field).toBe('attr.http.route')
+    // http.route is promoted from attributes, not the resource; service.name from the resource, not attributes
+    expect(q({ signal: 'logs', filters: [{ field: 'res.http.route', op: 'exists' }] }).filters[0].field).toBe('res.http.route')
+    expect(q({ signal: 'logs', filters: [{ field: 'attr.service.name', op: 'exists' }] }).filters[0].field).toBe('attr.service.name')
+    // env from attributes is only a fallback, so it may still be in attributes
+    expect(q({ signal: 'logs', filters: [{ field: 'attr.deployment.environment.name', op: 'exists' }] }).filters[0].field).toBe('attr.deployment.environment.name')
+  })
+
+  it('facets resolve the alias too', () => {
+    expect(compileFacet({ signal: 'spans', timeRange: { last: '1h' }, filters: [] }, 'attr.http.route', ctx).sql).toMatch(/^SELECT "http_route" AS "value"/)
+  })
+})
+
+describe('injection', () => {
+  const evil = ["'; DROP TABLE x; --", "a' OR '1'='1", 'back\\slash\\', "it''s", '/* c */ x -- y', 'üñí©ødé ✓ 🚀', '"quoted"', "\\'", 'x y']
+
+  it('string values stay inside one quoted literal', () => {
+    for (const v of evil) {
+      const { sql } = compileQuery(q({ signal: 'logs', filters: [{ field: 'service', op: 'eq', value: v }, { field: 'attr.k', op: 'contains', value: v }], search: v }), ctx)
+      const lit = str(v)
+      expect(sql).toContain(`"service" = ${lit}`)
+      // removing every well-formed literal leaves no stray quote, comment or semicolon
+      const rest = sql.replace(/'(?:[^']|'')*'/g, "''")
+      expect(rest).not.toMatch(/--|\/\*|;/)
+      expect((rest.match(/'/g) ?? []).length % 2).toBe(0)
+    }
+    expect(str("a'b")).toBe("'a''b'")
+    expect(str('a\\')).toBe("'a\\'")
+  })
+
+  it('refuses control characters and NUL', () => {
+    expect(parse({ signal: 'logs', timeRange: { last: '1h' }, filters: [{ field: 'service', op: 'eq', value: 'a\u0000b' }] }).success).toBe(false)
+    expect(parse({ signal: 'logs', timeRange: { last: '1h' }, search: 'a\nb' }).success).toBe(false)
+    expect(() => str('a\u0000')).toThrow(CompileError)
+  })
+
+  it('refuses unknown fields and bad attribute keys', () => {
+    const bad = ['project_id', 'nope', 'attributes', 'attr.', "attr.a'b", 'attr.a b', 'attr."x"', 'res.a;b', 'attr.' + 'k'.repeat(200), '__ingest_ts', 'ts; DROP', 'attr.é']
+    for (const field of bad) {
+      expect(parse({ signal: 'logs', timeRange: { last: '1h' }, filters: [{ field, op: 'exists' }] }).success, field).toBe(false)
+      expect(parse({ signal: 'logs', timeRange: { last: '1h' }, agg: { fn: 'count' }, groupBy: [field] }).success, field).toBe(false)
+    }
+    expect(() => compileFacet({ signal: 'logs', timeRange: { last: '1h' }, filters: [] }, "x' OR 1=1", ctx)).toThrow(CompileError)
+  })
+
+  it('refuses values that do not fit the field and op', () => {
+    const f = (field: string, op: string, value?: unknown) => parse({ signal: 'logs', timeRange: { last: '1h' }, filters: [{ field, op, value }] }).success
+    expect(f('http_status', 'eq', '200')).toBe(false)
+    expect(f('http_status', 'contains', 2)).toBe(false)
+    expect(f('service', 'gt', 3)).toBe(false)
+    expect(f('service', 'in', 'api')).toBe(false)
+    expect(f('service', 'eq', ['api'])).toBe(false)
+    expect(f('attr.x', 'in', ['a', 1])).toBe(false)
+    expect(f('attr.x', 'gt', true)).toBe(false)
+    expect(f('ts', 'gt', '2026-11-28')).toBe(false)
+    expect(f('ts', 'gt', '2026-11-28T00:00:00Z')).toBe(true)
+    expect(f('http_status', 'eq', Infinity)).toBe(false)
+    expect(f('service', 'exists', 'yes')).toBe(false)
+  })
+
+  it('a bad namespace is refused', () => {
+    expect(() => compileQuery(q({ signal: 'logs' }), { ...ctx, namespace: 'x"; --' })).toThrow(CompileError)
+  })
+})
+
+describe('limits', () => {
+  it('the schema caps limit; the compiler caps it again', () => {
+    expect(parse({ signal: 'logs', timeRange: { last: '1h' }, limit: 1001 }).success).toBe(false)
+    expect(parse({ signal: 'logs', timeRange: { last: '1h' }, limit: 0 }).success).toBe(false)
+    const forged = { ...q({ signal: 'logs' }), limit: 1e9 }
+    expect(compileQuery(forged, ctx).sql).toMatch(/\nLIMIT 1000$/)
+  })
+
+  it('windows: positive, at most 30 days', () => {
+    expect(parse({ signal: 'logs', timeRange: { from: NOW, to: NOW } }).success).toBe(false)
+    expect(parse({ signal: 'logs', timeRange: { from: 0, to: 31 * 86400_000 } }).success).toBe(false)
+    expect(parse({ signal: 'logs', timeRange: { last: '31d' } }).success).toBe(false)
+    expect(parse({ signal: 'logs', timeRange: { last: '0m' } }).success).toBe(false)
+    expect(parse({ signal: 'logs' }).success).toBe(false)
+  })
+
+  it('histogram rows are capped at Basin’s maximum', () => {
+    const { sql } = compileHistogram(q({ signal: 'logs', timeRange: { last: '30d' }, agg: { fn: 'count' }, groupBy: ['service'] }), ctx)
+    const n = Number(/LIMIT (\d+)$/.exec(sql)![1])
+    expect(n).toBeLessThanOrEqual(HARD_LIMIT)
+  })
+})
+
+describe('histogram', () => {
+  it('date_bin with a bucket picked from the window', () => {
+    const h = compileHistogram(q({ signal: 'logs', timeRange: { last: '1h' }, agg: { fn: 'count' }, groupBy: ['severity'] }), ctx)
+    expect(h.bucketSeconds).toBe(60)
+    expect(h.sql).toMatch(/^SELECT date_bin\(INTERVAL '60 seconds', "ts", TIMESTAMP '1970-01-01T00:00:00\.000Z'\) AS "bucket", "severity" AS "severity", COUNT\(\*\) AS "value"\n/)
+    expect(h.sql).toMatch(/\nGROUP BY 1, 2\nORDER BY 1\nLIMIT \d+$/)
+    expect(pickBucket(15 * 60_000)).toBe(15)
+    expect(pickBucket(24 * 3600_000)).toBe(1800)
+    expect(pickBucket(7 * 86400_000)).toBe(10800)
+  })
+})
+
+describe('trace and services', () => {
+  it('trace: by id within ± the window around the hint, oldest first', () => {
+    const id = '5b8efff798038103d269b633813fc60c'
+    const { sql, from, to } = compileTrace(id, NOW - 86400_000, ctx)
+    expect([from, to]).toEqual([NOW - 86400_000 - TRACE_WINDOW_MS, NOW - 86400_000 + TRACE_WINDOW_MS])
+    expect(clauses(sql)).toContain(`"trace_id" = '${id}'`)
+    expect(clauses(sql)[0]).toBe(`"project_id" = 'p1'`)
+    expect(sql).toMatch(new RegExp(`ORDER BY "ts" ASC\\nLIMIT ${TRACE_LIMIT}$`))
+    expect(() => compileTrace("x' OR 1=1 --", NOW, ctx)).toThrow(CompileError)
+  })
+
+  it('services: spans and logs per service, scoped', () => {
+    const s = compileServices({ from: NOW - 3600_000, to: NOW }, ctx)
+    expect(s.spans).toContain('FROM "houston"."spans_v1"')
+    expect(s.spans).toContain('approx_percentile_cont("duration_ns", 0.95)')
+    expect(s.logs).toContain('FROM "houston"."logs_v1"')
+    for (const sql of [s.spans, s.logs]) expect(clauses(sql)[0]).toBe(`"project_id" = 'p1'`)
+  })
+
+  it('facet: top values, nulls left out', () => {
+    const { sql } = compileFacet({ signal: 'spans', timeRange: { last: '1h' }, filters: [] }, 'attr.db.system.name', ctx)
+    expect(sql).toMatch(/^SELECT json_as_text\("attributes", 'db\.system\.name'\) AS "value", COUNT\(\*\) AS "count"\nFROM "houston"\."spans_v1"\n/)
+    expect(sql).toContain(`AND json_as_text("attributes", 'db.system.name') IS NOT NULL`)
+    expect(sql).toMatch(/GROUP BY 1\nORDER BY 2 DESC\nLIMIT 20$/)
+  })
+})

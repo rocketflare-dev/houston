@@ -5,6 +5,7 @@ import type { Resource } from './gen/opentelemetry/proto/resource/v1/resource_pb
 import type { InstrumentationScope } from './gen/opentelemetry/proto/common/v1/common_pb.ts'
 import type { Requests } from './decode.ts'
 import type { Row } from './validate.ts'
+import { ATTRIBUTE_PROMOTED as AP, ENV_FALLBACK, RESOURCE_PROMOTED as RP } from './semconv.ts'
 
 /** Log bodies longer than this (UTF-16 units) are cut; the full length goes in attributes['houston.body_length']. */
 export const BODY_MAX = 32_768
@@ -87,27 +88,26 @@ function take<T>(o: Attrs, keys: string[], parse: (v: unknown) => T | undefined)
   return undefined
 }
 
-const ENV = ['deployment.environment.name', 'deployment.environment']
-const METHOD = ['http.request.method', 'http.method']
-const STATUS = ['http.response.status_code', 'http.status_code']
+// the key lists live in semconv.ts (the query AST aliases the same keys to these columns)
+const ENV = [...ENV_FALLBACK]
 
 type ResourceCols = { service: string; env?: string; host?: string; service_version?: string; resource?: Attrs }
 
 function resourceCols(r: Resource | undefined): ResourceCols {
   const o = attrs(r?.attributes ?? [])
-  const service = take(o, ['service.name'], str) ?? UNKNOWN_SERVICE
-  const env = take(o, ENV, str)
-  const host = take(o, ['host.name'], str)
-  const service_version = take(o, ['service.version'], str)
+  const service = take(o, [...RP.service], str) ?? UNKNOWN_SERVICE
+  const env = take(o, [...RP.env], str)
+  const host = take(o, [...RP.host], str)
+  const service_version = take(o, [...RP.service_version], str)
   return { service, env, host, service_version, resource: nonEmpty(o) }
 }
 
 /** HTTP columns from record attributes; env too, when the resource doesn't have it. */
 function httpCols(o: Attrs, env: string | undefined) {
   return {
-    http_method: take(o, METHOD, str),
-    http_route: take(o, ['http.route'], str),
-    http_status: take(o, STATUS, status),
+    http_method: take(o, [...AP.http_method], str),
+    http_route: take(o, [...AP.http_route], str),
+    http_status: take(o, [...AP.http_status], status),
     env: env ?? take(o, ENV, str),
   }
 }

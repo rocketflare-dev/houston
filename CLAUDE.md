@@ -23,6 +23,11 @@ Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`, Basin streams `LOGS`, `SPANS`,
 - `node --experimental-strip-types scripts/gen-otlp.ts` regenerates `shared/otlp/gen/` (committed) from a pinned
   opentelemetry-proto tag; `scripts/basin-setup.ts` creates the Basin resources (`docs/self-host.md`).
 - `npm run deploy` (build + `wrangler deploy`).
+- Dev data (`docs/self-host.md`): `DEV_STREAM_LOGS|SPANS|METRICS=<id>` in `.dev.vars` make `vite.config.ts` bind those
+  real `houston-dev` streams (`remote: true`, dev only; `wrangler.jsonc` keeps placeholders). With `npm run dev` up:
+  `scripts/seed.ts --setup` (local project "demo", key in `.seed-key.local`), `scripts/seed.ts` (50k logs, 5k traces,
+  metrics over the last 60 min; keep ranges ≤ 60 min), `--follow` (a trickle). `scripts/explain.ts` EXPLAINs the
+  compiled queries against the dev tables (files planned vs project only). Run scripts with `node --experimental-strip-types`.
 
 ## URL layout
 - SPA, hand-rolled router (`src/lib/router.ts`, `navigate()`, `onLinkClick` for `<a>`): `/` Explorer, `/traces`, `/tail`,
@@ -35,7 +40,7 @@ Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`, Basin streams `LOGS`, `SPANS`,
 Times are epoch ms. `users` (id, email unique lowercased, is_admin, disabled_at, created_at, last_seen_at),
 `magic_links` (token_hash, email, return_to, expires_at, used_at), `sessions` (id = SHA-256 of the cookie token),
 `projects` (id, name, slug unique), `api_keys` (project_id, name, prefix, key_hash SHA-256, last_used_at, revoked_at).
-Projects are shared by every signed-in user (one team). `ingest_stats` (project_id, day = UTC midnight ms, signal;
+Projects are shared by every signed-in user (one team). `query_stats`, `facet_cache`, `saved_queries` (`0005_query.sql`, see Query). `ingest_stats` (project_id, day = UTC midnight ms, signal;
 requests, accepted, rejected, failed, bytes, sent_bytes): one upsert per ingest request.
 
 ## Auth (`worker/auth/`, `worker/lib/magic-links.ts`, `worker/lib/users.ts`)
@@ -61,11 +66,13 @@ shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenti
   `Authorization: Bearer` or `x-api-key` (`projectForKey`). Body cap 8 MiB on the wire and decompressed
   (`worker/lib/otlp-body.ts`). Answers in the request's encoding: 200 with `partialSuccess.rejected*` when rows were
   refused, else an empty response; errors are `google.rpc.Status` (400 bad body, 401 key, 413 size, 415 type/encoding,
-  503 send failed).
+  503 send failed, `await` mode only).
+- `INGEST_MODE` var: `fire-and-forget` (default, also for unknown values) answers 200 at once and sends in `waitUntil`
+  (failures logged, counted `failed`); `await` sends first and answers 503 as below.
 - Pipeline: `decode.ts` (generated `@bufbuild/protobuf` types in `gen/`; JSON hex ids rewritten to base64 first) →
   `flatten.ts` (one row per log record, span, metric point) → `validate.ts` against `basin/<stream>.schema.json`
-  (`schema.ts`) → `batch.ts` (≤ 5 MB JSON per `send()`, rows > 1 MB refused) → `send()`, awaited before answering.
-  If any send throws: 503 `UNAVAILABLE` with `Retry-After`, rows counted as `failed`, and the exporter retries the whole
+  (`schema.ts`) → `batch.ts` (≤ 5 MB JSON per `send()`, rows > 1 MB refused) → `send()` (per `INGEST_MODE`).
+  In `await` mode, if any send throws: 503 `UNAVAILABLE` with `Retry-After`, rows counted as `failed`, and the exporter retries the whole
   request (rows from batches that went through arrive twice). The `ingest_stats` upsert runs in `waitUntil`.
 - Rows: all have `project_id`, `ts` (RFC3339 `Z`, ms), `service` (`unknown_service` if none), `env`, `host`,
   `service_version`, `scope`, `resource`, `attributes` (flat objects keyed by attribute name, minus promoted keys).
@@ -75,12 +82,38 @@ shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenti
   (gauge, sum, histogram, exp_histogram, summary), `unit`, `description`, `start_ts`, `temporality`, `monotonic`,
   `value` (gauge/sum), `count`/`sum`/`min`/`max`, `buckets` (histogram `{bounds, counts}`, exp
   `{scale, zero_count, zero_threshold, positive, negative}`, summary `{quantiles: [{q, v}]}`); no exemplars.
-- Semconv: old and new names, new wins: `http.request.method`/`http.method`, `http.response.status_code`/
+- Semconv (`shared/otlp/semconv.ts`): old and new names, new wins: `http.request.method`/`http.method`, `http.response.status_code`/
   `http.status_code`, `deployment.environment.name`/`deployment.environment`, `http.route`, `service.*`, `host.name`.
   A key is removed from `attributes`/`resource` only when its value made it into the column.
 - Ids are lowercase hex; all-zero or wrong-length ids are dropped (a span without ids or start time is rejected).
 - Streams are immutable: a schema change is a new `_v2` file set, stream, sink and binding. Local dev bindings are
-  stand-ins that drop rows; dev mode logs a line per request instead.
+  stand-ins that drop rows unless `DEV_STREAM_*` are set (Commands); dev mode logs a line per request.
+
+## Query (`shared/query/ast.ts`, `worker/lib/query/compile.ts`, `worker/lib/basin.ts`, `worker/query.ts`)
+- AST (zod `querySchema`): `{ signal: logs|spans|metrics, timeRange: {from, to} (epoch ms) | {last: '15m'}, filters:
+  [{field, op, value}], search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default 100) }`, ≤ 30 days.
+  Fields: stream columns (`COLUMNS`, minus json and `project_id`) or `attr.<key>` / `res.<key>` (`KEY_RE`). Keys ingest
+  promotes (`shared/otlp/semconv.ts`, the one list flatten also uses; old and new names) are rewritten to their column
+  when parsed (`attr.http.route` → `http_route`, `res.service.name` → `service`; filters, groupBy, agg, orderBy, facets),
+  only where the signal has the column (metrics keep `attr.http.*`); attribute `deployment.environment*` isn't aliased
+  (it only fills `env` when the resource has none). Ops: eq, neq,
+  in, not_in, contains (case-insensitive), starts_with, gt/gte/lt/lte, exists (value false = absent); neq/not_in match
+  absent fields. A json field's value type picks `json_get_str|float|bool`; grouping and facets use `json_as_text`.
+  Aggs: count, count_distinct (`approx_distinct`), avg/min/max/sum, p50/p90/p95/p99 (`approx_percentile_cont`),
+  error_ratio (logs severity_number ≥ 17, spans status ERROR). `search` = substring of body (logs) or name.
+- `compile.ts` is the only SQL writer: `compileQuery` (rows or aggregate), `compileHistogram` (`date_bin`, bucket from
+  `BUCKETS` for ≤ ~60 per window, series = `groupBy[0]`), `compileFacet` (top 20), `compileTrace` (± 1 h around a hint),
+  `compileServices` (spans RED + log counts). Every query: `project_id`, ts window, `__ingest_ts` margin
+  (`INGEST_MARGIN`), LIMIT cap; identifiers double-quoted, strings `'…'` with `''`, `TIMESTAMP '…Z'`.
+- `basinQuery(basinConfig(env), sql, {json})`: 20 s timeout; errors are `BasinError` kinds (`not_configured` 503,
+  `bad_query` 400, `unauthorized`/`unavailable` 502, `timeout` 504); json columns parsed, µs timestamps trimmed to ms.
+  Each query is a `query_stats` row (kind, ms, bytes/files scanned, rows, error) written in `waitUntil`.
+- API (session; `?project=<id|slug>` on every route, 400/404 if missing/unknown): `POST /api/query`,
+  `POST /api/query/histogram`, `GET /api/traces/:traceId?ts=`, `GET /api/facets/:field?signal=&window=` (D1
+  `facet_cache`, 5 min per project + signal + field + window), `GET /api/services?window=` (≤ 7d), saved queries
+  `GET|POST /api/saved-queries`, `PATCH|DELETE /api/saved-queries/:id` (`saved_queries`, per project, shared).
+- Route tests stub `fetch` with `fakeBasin` and sign in with `signedIn` (`worker/lib/test-app.ts`).
+- Latency from the Worker: ~1.7–2 s p50, ~2.5–3 s p95 (`docs/basin-spike.md` addendum).
 
 ## Look (`src/theme.css`, `src/index.css`)
 daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35; `index.html` picks by
@@ -105,8 +138,10 @@ to WCAG AA (4.5:1 text, 3:1 controls, focus rings and series). Copy is English, 
   A margin that's too tight returns nothing, silently. No unwindowed searches (trace lookup ±1 h), prefer `approx_*`.
 - `metrics.files_scanned` doesn't count data files; check pruning with `EXPLAIN` (free, shows files and MB).
 - Freshness: ~70 s p50 / ~95 s p95 at the 60 s roll; monitor windows end at `now − 3 min`.
-- Dev resources: bucket `houston-dev`, stream `logs_v1`, sink `logs_v1_sink` → `houston.logs_v1`. The token is
-  `BASIN_SQL_TOKEN` in `.dev.vars` (`CF_ACCOUNT_ID` there too).
+- Dev resources: bucket `houston-dev`, streams `logs_v1`, `spans_v1`, `metrics_v1`, each with `<name>_sink` →
+  `houston.<name>` and `<name>_pipeline` (made by `basin-setup.ts`). The token is `BASIN_SQL_TOKEN` in `.dev.vars`
+  (`CF_ACCOUNT_ID`, `BASIN_BUCKET`, the `DEV_STREAM_*` ids there too).
+
 
 ## Conventions
 - Style: no semicolons, single quotes, 2-space indent, terse comments, daisyUI classes.

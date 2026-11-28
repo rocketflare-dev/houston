@@ -241,5 +241,30 @@ node --experimental-strip-types scripts/spike/bench.ts --from <RFC3339> [--span 
 node --experimental-strip-types scripts/spike/q.ts "EXPLAIN SELECT …"
 ```
 
-The spike resources (`houston-dev`, `logs_v1`, `logs_v1_sink`, `logs_v1_pipeline`) can be deleted once Phase 1 creates
-its own.
+The spike's `logs_v1` stream, sink, pipeline and table were deleted in Phase 2a; `scripts/basin-setup.ts` recreated
+`logs_v1`, `spans_v1` and `metrics_v1` with Phase 1's schemas in `houston-dev`. `scripts/spike/q.ts` still works for
+one-off queries.
+
+## Addendum: from the Worker (Phase 2a)
+
+Measured on 28 Nov 2026 through the query API, from `npm run dev` on a laptop (the Worker runs locally, so this is still a
+laptop-to-endpoint round trip, not a deployed Worker), 7 runs each. Data: project "demo" seeded with 50k logs, 5k traces
+(28k spans) and 2.7k metric points over 60 minutes, two data files per table, before compaction. "Basin" is the time
+inside `basinQuery` (the REST call), "wall" is the whole HTTP request.
+
+| route | wall p50 / p95 ms | Basin p50 ms | MB scanned | rows |
+|---|---|---|---|---|
+| `POST /api/query` logs, 15 min, `service =` | 1710 / 2655 | 1696 | 0.92 | 100 |
+| `POST /api/query` logs, 1 h, `attr.error.type` exists + search | 1840 / 2317 | 1828 | 1.28 | 15 |
+| `POST /api/query` spans p95 of `duration_ns` by route, 1 h | 1697 / 1995 | 1689 | 0.35 | 11 |
+| `POST /api/query/histogram` logs by severity, 1 h (60 s buckets) | 1736 / 2412 | 1726 | 0.44 | 276 |
+| `GET /api/traces/:id`, ± 1 h around the hint | 1835 / 2398 | 1825 | 1.29 | 12 |
+| `GET /api/facets/:field`, uncached | 1713 / 2169 | | | |
+| `GET /api/facets/:field`, cached in D1 | 4 / 6 | | | |
+| `GET /api/services`, 1 h (two queries in parallel) | 2044 / 2919 | 2036 | 1.46 | 6 |
+
+- The Worker adds about 10 ms; everything else is the Basin round trip, which matches the spike's ~2 s fixed cost.
+- Every query is far under the 10 MB billing minimum at this size.
+- `EXPLAIN` (`scripts/explain.ts`): with two files per table, a 10-minute window 40 minutes back plans 1 of 2 files;
+  the rest plan both, as expected while each table is a couple of roll files. Re-run it once the tables have grown.
+- Still open: the same numbers from a deployed Worker, which should drop the laptop's network share.

@@ -1,6 +1,7 @@
 // Test-only: the real Hono app on the node:sqlite D1 stand-in, with a cookie jar per "browser".
 import worker, { app } from '../index'
 import { d1, migratedDb, type Sqlite } from './test-d1'
+import { randomToken, sha256Hex } from './auth-utils'
 
 /** A stand-in Basin stream binding: keeps what was sent; `fail` makes the next sends throw. */
 export type FakeStream = { sent: unknown[][]; fail: boolean; send(rows: unknown[]): Promise<void> }
@@ -18,7 +19,7 @@ export type TestEnv = { sqlite: Sqlite; env: Env; pending: Promise<unknown>[]; s
 export function testEnv(vars: Partial<Env> = {}): TestEnv {
   const sqlite = migratedDb()
   const streams = { LOGS: fakeStream(), SPANS: fakeStream(), METRICS: fakeStream() }
-  const env = { DB: d1(sqlite), ...streams, APP_URL: 'http://localhost:5299', EMAIL_FROM: 'test <t@example.com>', ADMIN_EMAIL: 'root@example.com', RESEND_API_KEY: '', ...vars } as unknown as Env
+  const env = { DB: d1(sqlite), ...streams, APP_URL: 'http://localhost:5299', EMAIL_FROM: 'test <t@example.com>', ADMIN_EMAIL: 'root@example.com', RESEND_API_KEY: '', CF_ACCOUNT_ID: 'acct', BASIN_BUCKET: 'bucket', BASIN_NAMESPACE: 'houston', BASIN_SQL_TOKEN: 'token', ...vars } as unknown as Env
   return { sqlite, env, pending: [], streams }
 }
 
@@ -34,8 +35,8 @@ export function exporter(t: TestEnv) {
 }
 
 /** A browser: keeps the session cookie between requests. Waits for work scheduled after the response. */
-export function browser(t: TestEnv) {
-  let cookie = ''
+export function browser(t: TestEnv, initialCookie = '') {
+  let cookie = initialCookie
   const ctx = { waitUntil: (p: Promise<unknown>) => void t.pending.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext
   return async (path: string, init: { method?: string; body?: unknown } = {}) => {
     const headers: Record<string, string> = { 'content-type': 'application/json' }
@@ -55,3 +56,24 @@ export function browser(t: TestEnv) {
 
 export const addUser = (t: TestEnv, id: string, email: string, admin = false) =>
   t.sqlite.prepare('INSERT INTO users (id, email, is_admin, created_at) VALUES (?, ?, ?, 0)').run(id, email, admin ? 1 : 0)
+
+/** A browser already signed in as a new user (session row inserted directly). */
+export async function signedIn(t: TestEnv, id: string, email: string, admin = false) {
+  addUser(t, id, email, admin)
+  const token = randomToken()
+  t.sqlite.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run(await sha256Hex(token), id, Date.now() + 86400_000, Date.now())
+  return browser(t, `hs_session=${token}`)
+}
+
+/** Stands in for the Basin SQL REST API: records each query, answers with `answer(sql)` (rows, or a Response). */
+export function fakeBasin(answer: (sql: string) => Record<string, unknown>[] | Response = () => []) {
+  const queries: string[] = []
+  const fetch = async (_url: string | URL | Request, init?: RequestInit) => {
+    const sql = (JSON.parse(String(init?.body)) as { query: string }).query
+    queries.push(sql)
+    const a = answer(sql)
+    if (a instanceof Response) return a
+    return Response.json({ success: true, errors: [], result: { rows: a, schema: [], metrics: { bytes_scanned: 1234, files_scanned: 2 } } })
+  }
+  return { queries, fetch }
+}

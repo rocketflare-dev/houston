@@ -1,0 +1,104 @@
+// Basin SQL over REST: one POST per query. Parses rows (json columns arrive as JSON text, timestamps as µs RFC3339),
+// maps failures to a few kinds, and records bytes scanned and latency in D1 query_stats.
+export type BasinConfig = { accountId: string; token: string; bucket: string; fetch?: typeof fetch; timeoutMs?: number }
+
+export type BasinMetrics = { bytesScanned: number; filesScanned: number }
+export type BasinResult = { rows: Record<string, unknown>[]; ms: number } & BasinMetrics
+
+export type BasinErrorKind = 'not_configured' | 'timeout' | 'bad_query' | 'unauthorized' | 'unavailable'
+export class BasinError extends Error {
+  constructor(
+    readonly kind: BasinErrorKind,
+    message: string,
+    readonly ms = 0,
+  ) {
+    super(message)
+  }
+}
+/** HTTP status the API answers with for each kind. */
+export const ERROR_STATUS: Record<BasinErrorKind, 400 | 502 | 503 | 504> = { not_configured: 503, timeout: 504, bad_query: 400, unauthorized: 502, unavailable: 502 }
+
+export const DEFAULT_TIMEOUT_MS = 20_000
+
+export function basinConfig(env: Env, f?: typeof fetch): BasinConfig | null {
+  if (!env.CF_ACCOUNT_ID || !env.BASIN_SQL_TOKEN || !env.BASIN_BUCKET) return null
+  return { accountId: env.CF_ACCOUNT_ID, token: env.BASIN_SQL_TOKEN, bucket: env.BASIN_BUCKET, fetch: f }
+}
+
+type Wire = {
+  success?: boolean
+  result?: { rows?: Record<string, unknown>[]; schema?: { name: string; descriptor?: { type?: { name?: string } } }[]; metrics?: { bytes_scanned?: number; files_scanned?: number } } | null
+  errors?: { code?: number; message?: string }[]
+}
+
+/** Runs one query. `json` names columns to parse from JSON text. Throws BasinError. */
+export async function basinQuery(cfg: BasinConfig | null, sql: string, opts: { json?: string[] } = {}): Promise<BasinResult> {
+  if (!cfg) throw new BasinError('not_configured', 'Basin SQL is not configured (CF_ACCOUNT_ID, BASIN_BUCKET, BASIN_SQL_TOKEN)')
+  const url = `https://api.sql.cloudflarestorage.com/api/v1/accounts/${encodeURIComponent(cfg.accountId)}/basin-sql/query/${encodeURIComponent(cfg.bucket)}`
+  const t0 = Date.now()
+  const ms = () => Date.now() - t0
+  let res: Response
+  try {
+    res = await (cfg.fetch ?? fetch)(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: sql }),
+      signal: AbortSignal.timeout(cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    })
+  } catch (e) {
+    const name = (e as Error)?.name
+    if (name === 'TimeoutError' || name === 'AbortError') throw new BasinError('timeout', 'query timed out', ms())
+    throw new BasinError('unavailable', 'Basin SQL unreachable', ms())
+  }
+  const body = (await res.json().catch(() => null)) as Wire | null
+  if (res.status === 401 || res.status === 403) throw new BasinError('unauthorized', 'Basin SQL refused the token', ms())
+  if (!res.ok || !body?.success || !body.result) {
+    const message = body?.errors?.map((e) => e.message).filter(Boolean).join('; ') || `HTTP ${res.status}`
+    // 4xx with an error body is the query's fault (syntax, types, limits); the rest is the service's
+    const kind: BasinErrorKind = res.status >= 400 && res.status < 500 && body?.errors?.length ? 'bad_query' : res.status === 408 || res.status === 504 ? 'timeout' : 'unavailable'
+    throw new BasinError(kind, message, ms())
+  }
+  const r = body.result
+  const timestamps = new Set((r.schema ?? []).filter((c) => /^timestamp/i.test(c.descriptor?.type?.name ?? '')).map((c) => c.name))
+  return {
+    rows: (r.rows ?? []).map((row) => parseRow(row, opts.json ?? [], timestamps)),
+    ms: ms(),
+    bytesScanned: r.metrics?.bytes_scanned ?? 0,
+    filesScanned: r.metrics?.files_scanned ?? 0,
+  }
+}
+
+/** Basin returns `2026-11-28T19:02:03.968000Z`; rows carry ms precision, so trim to `…03.968Z` like ingest writes. */
+export function msTimestamp(v: unknown): unknown {
+  if (typeof v !== 'string') return v
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/.exec(v)
+  if (!m) return v
+  const d = new Date(`${m[1]}.${(m[2] ?? '').padEnd(3, '0').slice(0, 3)}${m[3] ?? 'Z'}`)
+  return Number.isNaN(d.getTime()) ? v : d.toISOString()
+}
+
+export function parseRow(row: Record<string, unknown>, json: string[], timestamps: Set<string>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...row }
+  for (const k of json) {
+    const v = out[k]
+    if (typeof v === 'string') {
+      try {
+        out[k] = JSON.parse(v)
+      } catch {
+        // leave it as text
+      }
+    }
+  }
+  for (const k of timestamps) if (k in out) out[k] = msTimestamp(out[k])
+  return out
+}
+
+export type QueryKind = 'events' | 'aggregate' | 'histogram' | 'facet' | 'trace' | 'services'
+
+/** One row per query: cost (bytes scanned) and latency, ok or the error kind. */
+export async function recordQuery(db: D1Database, s: { projectId: string; kind: QueryKind; ms: number; bytesScanned: number; filesScanned: number; rows: number; error: string | null }, now = Date.now()) {
+  await db
+    .prepare('INSERT INTO query_stats (project_id, kind, at, ms, bytes_scanned, files_scanned, rows, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(s.projectId, s.kind, now, s.ms, s.bytesScanned, s.filesScanned, s.rows, s.error)
+    .run()
+}

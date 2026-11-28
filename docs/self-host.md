@@ -18,8 +18,8 @@ Ingest writes to three Basin streams, each with a catalog sink (an Iceberg table
 pipeline: `logs_v1`, `spans_v1` and `metrics_v1`. The schemas and pipeline SQL are in `basin/`. Streams can't change
 once created, so a schema change is a new version (`logs_v2`), not an edit.
 
-1. Create an account API token with R2 Storage Edit and Data Catalog Edit (add SQL Read for the later query steps; one
-   token can do both). Put it in `.dev.vars` as `BASIN_TOKEN`, or export it. Log wrangler in (`npx wrangler login`).
+1. Create an account API token with R2 Storage Edit and Data Catalog Edit (add SQL Read for queries; one token can do
+   both). Put it in `.dev.vars` as `BASIN_TOKEN`, or export it. Log wrangler in (`npx wrangler login`).
 2. Run the setup. It creates the bucket, enables the catalog with 128 MB compaction, then the streams (Worker binding
    only, no HTTP endpoint), sinks (table `houston.<stream>`, zstd Parquet, 60 s roll) and pipelines. Anything that
    already exists is skipped, so it's safe to re-run; a stream that exists with a different schema stops it.
@@ -32,7 +32,29 @@ once created, so a schema change is a new version (`logs_v2`), not an edit.
    `npm run cf-typegen` and deploy.
 
 A sink creates its own table, so the table name must not exist yet. The first rows show up 1–3 minutes after the first
-send. In local dev (`npm run dev`) the bindings are stand-ins that accept rows and drop them.
+send.
+
+### Real data in local dev
+By default `npm run dev` binds stand-ins that accept rows and drop them. To send dev ingest to real streams (a dev
+bucket of your own, never production), put the ids `basin-setup.ts` printed in `.dev.vars` (gitignored):
+```
+DEV_STREAM_LOGS=<logs_v1 stream id>
+DEV_STREAM_SPANS=<spans_v1 stream id>
+DEV_STREAM_METRICS=<metrics_v1 stream id>
+```
+`vite.config.ts` reads them only for `vite` dev (not `vite build`) and makes those bindings `remote: true` with the
+real ids, so `wrangler.jsonc` keeps its placeholders. Remote bindings need wrangler logged in. Unset a line to go back to
+the stand-in for that signal.
+
+Then seed it (the dev server must be running):
+```bash
+node --experimental-strip-types scripts/seed.ts --setup     # local project "demo" + a key, saved to .seed-key.local
+node --experimental-strip-types scripts/seed.ts             # 50k logs, 5k traces, metrics over the last 60 min
+node --experimental-strip-types scripts/seed.ts --follow    # a trickle until ^C
+node --experimental-strip-types scripts/explain.ts          # EXPLAIN the compiled queries: files planned vs project only
+```
+Keep seeded ranges to 60 minutes or less: rows are ingested now, and queries only look 60 minutes past a window's end
+for late rows, so older backfilled rows only show up in windows that reach to within an hour of the seeding.
 
 ## Sending data
 Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at your origin:
@@ -41,8 +63,11 @@ Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at 
 - protobuf or JSON, gzip or not.
 
 ## Vars and secrets
-- Vars (`wrangler.jsonc`): `APP_URL` (your public origin), `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per database).
-- Secrets (`wrangler secret put`): `RESEND_API_KEY`. Later: `BASIN_SQL_TOKEN`.
+- Vars (`wrangler.jsonc`): `APP_URL` (your public origin), `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per
+  database), `INGEST_MODE` (`fire-and-forget`, the default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with
+  the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries.
+- Secrets (`wrangler secret put`): `RESEND_API_KEY`, `BASIN_SQL_TOKEN` (an account API token with SQL Read and R2 read;
+  queries answer 503 `not_configured` without it).
 - Setup only (`.dev.vars` or the shell, never deployed): `BASIN_TOKEN`, optionally `BASIN_BUCKET`. They are left out of `.dev.vars.example`, which `cf-typegen` reads for the Worker's `Env`.
 
 ## Deploy

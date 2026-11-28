@@ -1,6 +1,7 @@
 // OTLP/HTTP ingest: POST /v1/logs, /v1/traces, /v1/metrics (protobuf or JSON, optionally gzip), authenticated by a
-// project API key. Rows are flattened, validated against the stream schema and sent before answering, so a failed
-// send is a 503 the exporter retries.
+// project API key. Rows are flattened and validated against the stream schema, then sent: after answering by default
+// (INGEST_MODE fire-and-forget, failures are logged and counted), or before it (INGEST_MODE await, a failed send is a
+// 503 the exporter retries).
 import { Hono, type Context } from 'hono'
 import { batches } from '../shared/otlp/batch'
 import { DecodeError, decodeRequest, encodeResponse, encodeStatus, type Encoding } from '../shared/otlp/decode'
@@ -70,23 +71,32 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
   if (b.tooBig) reasons.push(`${b.tooBig} too large`)
   const rejected = invalid + b.tooBig
 
-  const { accepted, failed } = await deliver(c.env, signal, b.batches)
-  if (isDevMode(c.env.APP_URL)) console.log(`ingest ${signal} ${key.projectId}: ${accepted} sent, ${rejected} rejected, ${failed} failed`)
-  c.executionCtx.waitUntil(
-    recordIngest(c.env.DB, key.projectId, signal, { accepted, rejected, failed, bytes: read.wireBytes, sentBytes: b.bytes }, now).catch((e) =>
+  const record = ({ accepted, failed }: { accepted: number; failed: number }) => {
+    if (isDevMode(c.env.APP_URL)) console.log(`ingest ${signal} ${key.projectId}: ${accepted} sent, ${rejected} rejected, ${failed} failed`)
+    return recordIngest(c.env.DB, key.projectId, signal, { accepted, rejected, failed, bytes: read.wireBytes, sentBytes: b.bytes }, now).catch((e) =>
       console.error('ingest_stats', e),
-    ),
-  )
-  if (failed) {
-    // the whole request is retried, so rows from batches that did go through arrive twice
-    const res = fail(encoding, 503, UNAVAILABLE, 'stream unavailable, retry later')
-    res.headers.set('retry-after', RETRY_AFTER)
-    return res
+    )
+  }
+
+  if (ingestMode(c.env.INGEST_MODE) === 'fire-and-forget') {
+    c.executionCtx.waitUntil(deliver(c.env, signal, b.batches).then(record))
+  } else {
+    const sent = await deliver(c.env, signal, b.batches)
+    c.executionCtx.waitUntil(record(sent))
+    if (sent.failed) {
+      // the whole request is retried, so rows from batches that did go through arrive twice
+      const res = fail(encoding, 503, UNAVAILABLE, 'stream unavailable, retry later')
+      res.headers.set('retry-after', RETRY_AFTER)
+      return res
+    }
   }
 
   const message = rejected ? `${rejected} ${WHAT[signal]} rejected: ${reasons.join('; ')}` : ''
   return send(encoding, 200, encodeResponse(signal, encoding, rejected, message))
 })
+
+/** `await` sends before answering; anything else (or nothing) is fire-and-forget. */
+export const ingestMode = (v: string | undefined): 'await' | 'fire-and-forget' => (v === 'await' ? 'await' : 'fire-and-forget')
 
 ingest.all('*', (c) => c.json({ code: 5, message: 'not found' }, 404))
 

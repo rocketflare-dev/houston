@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import { createKey, revokeKey } from './api-keys'
+import worker from '../index'
 import { exporter, testEnv, type TestEnv } from './test-app'
 import { MAX_BODY } from './otlp-body'
 import { utcDay } from './ingest-stats'
@@ -54,6 +55,28 @@ describe('ingest auth', () => {
   })
 })
 
+/** Holds the logs send open until the response is in; says which finished first. */
+async function raceSend() {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let sendDone = false
+  const orig = t.streams.LOGS.send.bind(t.streams.LOGS)
+  t.streams.LOGS.send = async (rows) => {
+    await Promise.race([gate, new Promise((r) => setTimeout(r, 50))])
+    sendDone = true
+    return orig(rows)
+  }
+  const pending: Promise<unknown>[] = []
+  const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext
+  const req = new Request('http://localhost:5299/v1/logs', { method: 'POST', headers: { ...JSON_CT, ...auth() }, body: JSON.stringify(collectorLogs) })
+  const res = await worker.fetch(req as Parameters<typeof worker.fetch>[0], t.env, ctx)
+  const answeredFirst = !sendDone
+  release()
+  await Promise.all(pending)
+  t.streams.LOGS.send = orig
+  return { answeredFirst, status: res.status }
+}
+
 describe('ingest', () => {
   it('JSON logs: 200 with an empty response, rows on the logs stream for the key’s project', async () => {
     const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: JSON.stringify(collectorLogs) })
@@ -102,8 +125,9 @@ describe('ingest', () => {
     expect(traces).toMatchObject({ signal: 'traces', requests: 1, accepted: 2, rejected: 0, bytes: pb.length })
   })
 
-  it('answers 503 with Retry-After when the stream fails, and counts the rows as failed', async () => {
+  it('await mode: answers 503 with Retry-After when the stream fails, and counts the rows as failed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    t.env.INGEST_MODE = 'await'
     t.streams.LOGS.fail = true
     const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: JSON.stringify(collectorLogs) })
     expect(res.status).toBe(503)
@@ -114,16 +138,28 @@ describe('ingest', () => {
     expect(pb.status).toBe(200) // other streams unaffected
   })
 
-  it('sends before answering', async () => {
-    let answered = false
-    const sends: boolean[] = []
-    const orig = t.streams.LOGS.send.bind(t.streams.LOGS)
-    t.streams.LOGS.send = async (rows) => {
-      sends.push(answered)
-      return orig(rows)
+  it('await mode: sends before answering', async () => {
+    t.env.INGEST_MODE = 'await'
+    const { answeredFirst } = await raceSend()
+    expect(answeredFirst).toBe(false)
+  })
+
+  it('fire-and-forget (default, and for unknown values): answers before the send finishes', async () => {
+    for (const mode of [undefined, 'bogus', 'fire-and-forget']) {
+      t.env.INGEST_MODE = mode as string
+      const { answeredFirst, status } = await raceSend()
+      expect(answeredFirst).toBe(true)
+      expect(status).toBe(200)
     }
-    await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: JSON.stringify(collectorLogs) }).then(() => (answered = true))
-    expect(sends).toEqual([false])
+  })
+
+  it('fire-and-forget: a failed send still answers 200, is logged and counted as failed', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    t.streams.LOGS.fail = true
+    const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: JSON.stringify(collectorLogs) })
+    expect(res.status).toBe(200)
+    expect(err).toHaveBeenCalled()
+    expect(stats()[0]).toMatchObject({ requests: 1, accepted: 0, failed: 3 })
   })
 
   it('splits a big request into sends of 5 MB or less', async () => {

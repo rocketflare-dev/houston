@@ -1,0 +1,213 @@
+// The only module that writes Basin SQL. Input is a validated AST (shared/query/ast.ts) and the session's project;
+// every query gets the project, the ts window, the __ingest_ts window and a capped LIMIT. Identifiers are double-quoted,
+// literals typed and escaped, timestamps RFC3339 with Z.
+import { COLUMNS, JSON_COLUMNS, MAX_LIMIT, parseField, resolveRange, STREAM, type AggFn, type FieldRef, type Filter, type Query, type Signal } from '../../../shared/query/ast.ts' // .ts: scripts/explain.ts loads this under node
+
+/**
+ * Rows land in __ingest_ts order, not ts order: exporters batch and clocks skew (rows ingested a little before their
+ * ts), and retries and backfills arrive late. The __ingest_ts window is [from − before, to + after); the upper bound is
+ * left out when it would be in the future. Too tight loses rows silently (docs/basin-spike.md).
+ */
+export const INGEST_MARGIN = { beforeMs: 10 * 60_000, afterMs: 60 * 60_000 } as const
+/** Basin's own cap is 10,000 rows. */
+export const HARD_LIMIT = 10_000
+export const FACET_LIMIT = 20
+export const TRACE_LIMIT = 5000
+/** A trace lookup searches ± this around the time hint. */
+export const TRACE_WINDOW_MS = 60 * 60_000
+
+export type Ctx = { projectId: string; now: number; namespace: string }
+export type Compiled = { sql: string; from: number; to: number }
+
+export class CompileError extends Error {}
+
+// --- quoting ---
+export const ident = (s: string) => '"' + s.replace(/"/g, '""') + '"'
+/** Single quotes doubled; nothing else is special in a standard SQL string (backslashes are literal). */
+export const str = (s: string) => {
+  if (/[\u0000]/.test(s)) throw new CompileError('NUL in a string')
+  return "'" + s.replace(/'/g, "''") + "'"
+}
+export const num = (n: number) => {
+  if (!Number.isFinite(n)) throw new CompileError('not a finite number')
+  return String(n)
+}
+export const rfc3339 = (ms: number) => new Date(ms).toISOString()
+export const ts = (ms: number) => `TIMESTAMP ${str(rfc3339(ms))}`
+const lit = (v: string | number | boolean) => (typeof v === 'string' ? str(v) : typeof v === 'number' ? num(v) : v ? 'TRUE' : 'FALSE')
+
+const NS_RE = /^[a-z_][a-z0-9_]{0,62}$/
+export const table = (signal: Signal, ns: string) => {
+  if (!NS_RE.test(ns)) throw new CompileError('bad namespace')
+  return `${ident(ns)}.${ident(STREAM[signal].name)}`
+}
+
+// --- field expressions ---
+type Want = 'string' | 'number' | 'bool' | 'text'
+/** A field as SQL. json fields are extracted by the type the caller wants ('text' = any value as text, for grouping). */
+function expr(ref: FieldRef, want: Want = 'string'): string {
+  if (ref.kind === 'column') return ident(ref.name)
+  const fn = { string: 'json_get_str', number: 'json_get_float', bool: 'json_get_bool', text: 'json_as_text' }[want]
+  return `${fn}(${ident(ref.column)}, ${str(ref.key)})`
+}
+const field = (signal: Signal, f: string): FieldRef => {
+  const ref = parseField(signal, f)
+  if (!ref) throw new CompileError(`unknown field ${f}`)
+  return ref
+}
+const wantOf = (v: unknown): Want => (typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'bool' : 'string')
+
+function filterSql(signal: Signal, f: Filter): string {
+  const ref = field(signal, f.field)
+  if (f.op === 'exists') {
+    const present = f.value !== false
+    if (ref.kind === 'json') return `${present ? '' : 'NOT '}json_contains(${ident(ref.column)}, ${str(ref.key)})`
+    return `${ident(ref.name)} IS ${present ? 'NOT ' : ''}NULL`
+  }
+  const v = f.value!
+  const values = Array.isArray(v) ? v : [v]
+  const isTs = ref.kind === 'column' && ref.type === 'timestamp'
+  const l = (x: string | number | boolean) => (isTs ? `TIMESTAMP ${str(x as string)}` : lit(x))
+  const e = expr(ref, wantOf(values[0]))
+  switch (f.op) {
+    case 'eq':
+      return `${e} = ${l(values[0])}`
+    // absent counts as not equal
+    case 'neq':
+      return `(${e} IS NULL OR ${e} <> ${l(values[0])})`
+    case 'in':
+      return `${e} IN (${values.map(l).join(', ')})`
+    case 'not_in':
+      return `(${e} IS NULL OR ${e} NOT IN (${values.map(l).join(', ')}))`
+    // case-insensitive substring
+    case 'contains':
+      return `strpos(lower(${e}), ${str(String(values[0]).toLowerCase())}) > 0`
+    case 'starts_with':
+      return `starts_with(${e}, ${str(String(values[0]))})`
+    case 'gt':
+      return `${e} > ${l(values[0])}`
+    case 'gte':
+      return `${e} >= ${l(values[0])}`
+    case 'lt':
+      return `${e} < ${l(values[0])}`
+    case 'lte':
+      return `${e} <= ${l(values[0])}`
+  }
+}
+
+/** The free-text column per signal. */
+export const SEARCH_COLUMN: Record<Signal, string> = { logs: 'body', spans: 'name', metrics: 'name' }
+
+/** project, ts window, __ingest_ts window: on every query. */
+function scope(ctx: Ctx, from: number, to: number): string[] {
+  if (!ctx.projectId) throw new CompileError('no project')
+  if (!(to > from)) throw new CompileError('empty window')
+  const w = [`${ident('project_id')} = ${str(ctx.projectId)}`, `${ident('ts')} >= ${ts(from)}`, `${ident('ts')} < ${ts(to)}`, `${ident('__ingest_ts')} >= ${ts(from - INGEST_MARGIN.beforeMs)}`]
+  if (to + INGEST_MARGIN.afterMs < ctx.now) w.push(`${ident('__ingest_ts')} < ${ts(to + INGEST_MARGIN.afterMs)}`)
+  return w
+}
+
+function where(q: Pick<Query, 'signal' | 'filters' | 'search'>, ctx: Ctx, from: number, to: number, extra: string[] = []): string {
+  const w = [...scope(ctx, from, to), ...q.filters.map((f) => filterSql(q.signal, f)), ...extra]
+  if (q.search) w.push(`strpos(lower(${ident(SEARCH_COLUMN[q.signal])}), ${str(q.search.toLowerCase())}) > 0`)
+  return 'WHERE ' + w.join('\n  AND ')
+}
+
+const limit = (n: number, cap = MAX_LIMIT) => `LIMIT ${Math.max(1, Math.min(Math.floor(n), cap, HARD_LIMIT))}`
+
+/** Every column a row view needs (the stream schema minus project_id). */
+export const rowColumns = (signal: Signal) => [...Object.keys(COLUMNS[signal]), ...JSON_COLUMNS[signal]]
+const selectRows = (signal: Signal) => rowColumns(signal).map(ident).join(', ')
+
+function aggSql(signal: Signal, fn: AggFn, f?: string): string {
+  if (fn === 'count') return 'COUNT(*)'
+  if (fn === 'error_ratio') {
+    if (signal === 'logs') return `AVG(CASE WHEN ${ident('severity_number')} >= 17 THEN 1.0 ELSE 0.0 END)`
+    if (signal === 'spans') return `AVG(CASE WHEN ${ident('status')} = 'ERROR' THEN 1.0 ELSE 0.0 END)`
+    throw new CompileError('error_ratio is for logs and spans')
+  }
+  if (!f) throw new CompileError(`${fn} needs a field`)
+  const ref = field(signal, f)
+  if (fn === 'count_distinct') return `approx_distinct(${expr(ref, 'text')})`
+  const e = expr(ref, 'number')
+  if (fn === 'avg' || fn === 'min' || fn === 'max' || fn === 'sum') return `${fn.toUpperCase()}(${e})`
+  return `approx_percentile_cont(${e}, ${Number(fn.slice(1)) / 100})`
+}
+
+// --- the query shapes ---
+
+/** Rows (no agg) or an aggregate table (agg, optional groupBy). */
+export function compileQuery(q: Query, ctx: Ctx): Compiled {
+  const { from, to } = resolveRange(q.timeRange, ctx.now)
+  const t = table(q.signal, ctx.namespace)
+  if (!q.agg) {
+    const ob = q.orderBy ? field(q.signal, q.orderBy.field) : null
+    const order = ob ? `${expr(ob, ob.kind === 'json' ? 'text' : 'string')} ${q.orderBy!.dir === 'asc' ? 'ASC' : 'DESC'}` : `${ident('ts')} DESC`
+    return { from, to, sql: `SELECT ${selectRows(q.signal)}\nFROM ${t}\n${where(q, ctx, from, to)}\nORDER BY ${order}\n${limit(q.limit)}` }
+  }
+  const groups = (q.groupBy ?? []).map((g) => `${expr(field(q.signal, g), 'text')} AS ${ident(g)}`)
+  const select = [...groups, `${aggSql(q.signal, q.agg.fn, q.agg.field)} AS ${ident('value')}`].join(', ')
+  const groupBy = groups.length ? `\nGROUP BY ${groups.map((_, i) => i + 1).join(', ')}` : ''
+  const order = q.orderBy ? `${ident(q.orderBy.field)} ${q.orderBy.dir === 'asc' ? 'ASC' : 'DESC'}` : `${ident('value')} DESC`
+  return { from, to, sql: `SELECT ${select}\nFROM ${t}\n${where(q, ctx, from, to)}${groupBy}\nORDER BY ${order}\n${limit(q.limit)}` }
+}
+
+/** Bucket sizes a histogram may use, in seconds. */
+export const BUCKETS = [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
+/** The smallest bucket that keeps the window to about `target` buckets or fewer. */
+export const pickBucket = (windowMs: number, target = 60) => BUCKETS.find((b) => (windowMs / 1000) / b <= target) ?? BUCKETS[BUCKETS.length - 1]
+/** Series per histogram (groupBy[0] values) are capped by the row LIMIT: buckets × this. */
+export const MAX_SERIES = 12
+
+/** Counts (or q.agg) per date_bin bucket, split by q.groupBy[0] when given. */
+export function compileHistogram(q: Query, ctx: Ctx, target = 60): Compiled & { bucketSeconds: number } {
+  const { from, to } = resolveRange(q.timeRange, ctx.now)
+  const bucketSeconds = pickBucket(to - from, target)
+  const bucket = `date_bin(INTERVAL '${bucketSeconds} seconds', ${ident('ts')}, ${ts(0)})`
+  const g = q.groupBy?.[0]
+  const select = [`${bucket} AS ${ident('bucket')}`, ...(g ? [`${expr(field(q.signal, g), 'text')} AS ${ident(g)}`] : []), `${aggSql(q.signal, q.agg?.fn ?? 'count', q.agg?.field)} AS ${ident('value')}`]
+  const buckets = Math.ceil((to - from) / 1000 / bucketSeconds) + 1
+  const sql = `SELECT ${select.join(', ')}\nFROM ${table(q.signal, ctx.namespace)}\n${where(q, ctx, from, to)}\nGROUP BY ${g ? '1, 2' : '1'}\nORDER BY 1\n${limit(buckets * (g ? MAX_SERIES : 1), HARD_LIMIT)}`
+  return { from, to, sql, bucketSeconds }
+}
+
+/** Top values of one field in the window (with the query's filters, if any). */
+export function compileFacet(q: Pick<Query, 'signal' | 'timeRange' | 'filters' | 'search'>, f: string, ctx: Ctx, n = FACET_LIMIT): Compiled {
+  const { from, to } = resolveRange(q.timeRange, ctx.now)
+  const e = expr(field(q.signal, f), 'text')
+  return {
+    from,
+    to,
+    sql: `SELECT ${e} AS ${ident('value')}, COUNT(*) AS ${ident('count')}\nFROM ${table(q.signal, ctx.namespace)}\n${where(q, ctx, from, to, [`${e} IS NOT NULL`])}\nGROUP BY 1\nORDER BY 2 DESC\n${limit(n, 100)}`,
+  }
+}
+
+export const TRACE_ID_RE = /^[0-9a-f]{32}$/
+
+/** Every span of one trace, ± TRACE_WINDOW_MS around a time hint (a span's or log's ts). */
+export function compileTrace(traceId: string, aroundMs: number, ctx: Ctx): Compiled {
+  if (!TRACE_ID_RE.test(traceId)) throw new CompileError('bad trace id')
+  const from = aroundMs - TRACE_WINDOW_MS
+  const to = Math.min(aroundMs + TRACE_WINDOW_MS, ctx.now + 60_000)
+  const w = [...scope(ctx, from, to), `${ident('trace_id')} = ${str(traceId)}`]
+  return { from, to, sql: `SELECT ${selectRows('spans')}\nFROM ${table('spans', ctx.namespace)}\nWHERE ${w.join('\n  AND ')}\nORDER BY ${ident('ts')} ASC\n${limit(TRACE_LIMIT, TRACE_LIMIT)}` }
+}
+
+export const SERVICES_LIMIT = 200
+
+/** Per service: span count, errors and latency (spans), and log count and errors (logs). Two queries, run together. */
+export function compileServices(range: { from: number; to: number }, ctx: Ctx): { spans: string; logs: string } {
+  const { from, to } = range
+  const sw = scope(ctx, from, to).join('\n  AND ')
+  const lw = scope(ctx, from, to).join('\n  AND ')
+  const s = ident('service')
+  return {
+    spans:
+      `SELECT ${s}, COUNT(*) AS ${ident('spans')}, SUM(CASE WHEN ${ident('status')} = 'ERROR' THEN 1 ELSE 0 END) AS ${ident('errors')}, ` +
+      `approx_percentile_cont(${ident('duration_ns')}, 0.5) AS ${ident('p50_ns')}, approx_percentile_cont(${ident('duration_ns')}, 0.95) AS ${ident('p95_ns')}\n` +
+      `FROM ${table('spans', ctx.namespace)}\nWHERE ${sw}\nGROUP BY 1\nORDER BY 2 DESC\n${limit(SERVICES_LIMIT, SERVICES_LIMIT)}`,
+    logs:
+      `SELECT ${s}, COUNT(*) AS ${ident('logs')}, SUM(CASE WHEN ${ident('severity_number')} >= 17 THEN 1 ELSE 0 END) AS ${ident('errors')}\n` +
+      `FROM ${table('logs', ctx.namespace)}\nWHERE ${lw}\nGROUP BY 1\nORDER BY 2 DESC\n${limit(SERVICES_LIMIT, SERVICES_LIMIT)}`,
+  }
+}
