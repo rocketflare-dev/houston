@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react'
+
+export type Route =
+  | { name: 'explorer' }
+  | { name: 'traces' }
+  | { name: 'tail' }
+  | { name: 'monitors' }
+  | { name: 'projects' }
+  | { name: 'project'; slug: string }
+  | { name: 'adminUsers' }
+  | { name: 'login' }
+  | { name: 'verify' }
+  | { name: 'notFound' }
+
+export function parse(path: string): Route {
+  path = path.replace(/\/+$/, '') || '/'
+  if (path === '/') return { name: 'explorer' }
+  if (path === '/traces') return { name: 'traces' }
+  if (path === '/tail') return { name: 'tail' }
+  if (path === '/monitors') return { name: 'monitors' }
+  if (path === '/projects') return { name: 'projects' }
+  const m = path.match(/^\/projects\/([a-z0-9-]+)$/)
+  if (m) return { name: 'project', slug: m[1] }
+  if (path === '/admin' || path === '/admin/users') return { name: 'adminUsers' }
+  if (path === '/login') return { name: 'login' }
+  if (path === '/auth/verify') return { name: 'verify' }
+  return { name: 'notFound' }
+}
+
+export function navigate(path: string, replace = false) {
+  if (location.pathname + location.search === path) return
+  history[replace ? 'replaceState' : 'pushState'](null, '', path)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+/** Plain left clicks on in-app links go through navigate(); modified clicks open as usual. */
+export function onLinkClick(e: React.MouseEvent<HTMLAnchorElement>) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+  const href = e.currentTarget.getAttribute('href')
+  if (!href?.startsWith('/')) return
+  e.preventDefault()
+  navigate(href)
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => parse(location.pathname))
+  useEffect(() => {
+    const on = () => setRoute(parse(location.pathname))
+    window.addEventListener('popstate', on)
+    return () => window.removeEventListener('popstate', on)
+  }, [])
+  return route
+}

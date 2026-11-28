@@ -1,0 +1,71 @@
+import type { ReactNode } from 'react'
+import { navigate, onLinkClick, type Route } from '../lib/router'
+import { useSession } from '../store/session'
+
+const NAV: { href: string; label: string; match: Route['name'][]; admin?: boolean }[] = [
+  { href: '/', label: 'Explorer', match: ['explorer'] },
+  { href: '/traces', label: 'Traces', match: ['traces'] },
+  { href: '/tail', label: 'Tail', match: ['tail'] },
+  { href: '/monitors', label: 'Monitors', match: ['monitors'] },
+  { href: '/projects', label: 'Projects', match: ['projects', 'project'], admin: true },
+  { href: '/admin/users', label: 'Admin', match: ['adminUsers'], admin: true },
+]
+
+/** The app frame: the deep rail on the left (project switcher, nav, account), the page on the right. */
+export function Shell({ route, children }: { route: Route; children: ReactNode }) {
+  const { user, projects, current, setCurrent, logout } = useSession()
+  return (
+    <div className="flex h-full">
+      <nav className="rail flex w-52 shrink-0 flex-col gap-3 p-2.5" aria-label="Main">
+        <a href="/" onClick={onLinkClick} className="px-1.5 pt-1 text-[15px] font-semibold tracking-tight">
+          houston
+        </a>
+        <label className="flex flex-col gap-1">
+          <span className="rail-muted px-1.5 text-[11px] font-medium uppercase tracking-wide">Project</span>
+          <select className="rail-select" value={current ?? ''} onChange={(e) => setCurrent(e.target.value)} disabled={!projects.length}>
+            {!projects.length && <option value="">No projects</option>}
+            {projects.map((p) => (
+              <option key={p.id} value={p.slug}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ul className="flex flex-col gap-0.5">
+          {NAV.filter((n) => !n.admin || user?.isAdmin).map((n) => (
+            <li key={n.href}>
+              <a href={n.href} onClick={onLinkClick} className="rail-item" aria-current={n.match.includes(route.name) ? 'page' : undefined}>
+                {n.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-auto flex flex-col gap-1 border-t border-[var(--rail-border)] pt-2">
+          <span className="rail-muted truncate px-1.5 font-mono text-[11px]" title={user?.email}>
+            {user?.email}
+          </span>
+          <button
+            type="button"
+            className="rail-item text-left"
+            onClick={async () => {
+              await logout()
+              navigate('/login', true)
+            }}
+          >
+            Sign out
+          </button>
+        </div>
+      </nav>
+      <main className="min-w-0 flex-1 overflow-auto">{children}</main>
+    </div>
+  )
+}
+
+export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="flex h-11 items-center gap-3 border-b border-base-300 bg-base-100 px-4">
+      <h1 className="text-[14px] font-semibold">{title}</h1>
+      <div className="ml-auto flex items-center gap-2">{children}</div>
+    </header>
+  )
+}

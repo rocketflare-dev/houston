@@ -1,0 +1,60 @@
+import { useEffect } from 'react'
+import { Shell } from './components/Shell'
+import { navigate, useRoute, type Route } from './lib/router'
+import { useSession } from './store/session'
+import { AdminUsers } from './pages/AdminUsers'
+import { Login } from './pages/Login'
+import { Placeholder } from './pages/Placeholder'
+import { Projects } from './pages/Projects'
+import { ProjectSettings } from './pages/ProjectSettings'
+import { Verify } from './pages/Verify'
+
+/** Settings pages: admins only; anyone else is sent to the Explorer. */
+const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers']
+
+function Page({ route }: { route: Route }) {
+  switch (route.name) {
+    case 'explorer':
+      return <Placeholder title="Explorer" />
+    case 'traces':
+      return <Placeholder title="Traces" />
+    case 'tail':
+      return <Placeholder title="Tail" />
+    case 'monitors':
+      return <Placeholder title="Monitors" />
+    case 'projects':
+      return <Projects />
+    case 'project':
+      return <ProjectSettings slug={route.slug} />
+    case 'adminUsers':
+      return <AdminUsers />
+    default:
+      return <Placeholder title="Not found" />
+  }
+}
+
+export function App() {
+  const route = useRoute()
+  const { user, loaded, load } = useSession()
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const open = route.name === 'login' || route.name === 'verify'
+  useEffect(() => {
+    if (loaded && !user && !open) navigate(`/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`, true)
+    if (loaded && user && route.name === 'login') navigate('/', true)
+    if (loaded && user && !user.isAdmin && ADMIN_ONLY.includes(route.name)) navigate('/', true)
+  }, [loaded, user, open, route.name])
+
+  if (route.name === 'verify') return <Verify />
+  if (route.name === 'login') return <Login />
+  if (!loaded || !user) return null
+  if (!user.isAdmin && ADMIN_ONLY.includes(route.name)) return null
+  return (
+    <Shell route={route}>
+      <Page route={route} />
+    </Shell>
+  )
+}

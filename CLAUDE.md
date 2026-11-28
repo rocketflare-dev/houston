@@ -1,0 +1,70 @@
+# houston
+
+Workers-native observability: OTLP logs, traces and metrics in, stored as Iceberg on R2 via Basin, searched,
+tailed and alerted on. MIT, public repo.
+
+**This repo is public: no secrets, no personal or customer details** (code, comments, docs, tests, fixtures,
+commit messages). `wrangler.jsonc` holds placeholders; real ids and addresses go in vars or `.dev.vars`. Don't name
+other products the design draws on.
+
+## Stack
+One Cloudflare Worker serves everything: Hono API under `/api` (`worker/`) and a React 19 SPA (`src/`, `index.html`)
+for every other path (assets `not_found_handling: single-page-application`, `run_worker_first: ["/api/*"]`).
+D1 (SQLite) via plain prepared statements, no ORM. Tailwind v4 + daisyUI 5 (themes in `src/theme.css`). State is
+zustand (`src/store/`). Vite 8 + `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
+Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`; cron `* * * * *` (no-op `scheduled` until monitors). Later steps add
+Basin streams (`LOGS`, `SPANS`, `METRICS`) and the `TAIL` Durable Object.
+
+## Commands
+- `npm run dev` (= `npx vite --port 5299`). Sign-in links follow the request's port and are logged to the console.
+- `npm test` (vitest: `shared/**`, `worker/lib/**`), `npx tsc -b` (app, worker and node tsconfigs), `npm run build`.
+- `npm run db:migrate:local` / `db:migrate:remote`; `npm run cf-typegen` after changing vars or bindings.
+- `npm run deploy` (build + `wrangler deploy`).
+
+## URL layout
+- SPA, hand-rolled router (`src/lib/router.ts`, `navigate()`, `onLinkClick` for `<a>`): `/` Explorer, `/traces`, `/tail`,
+  `/monitors`, `/projects`, `/projects/:slug` (settings and keys; admin only, like `/admin/users`, others are sent to `/`), `/admin/users`, `/login`, `/auth/verify`.
+  Explorer, Traces, Tail and Monitors are placeholders until their steps.
+- `/api/*` Hono. Public: `/api/auth/*`. Everything else needs a session; `/api/admin/*` 404s for non-admins.
+  Writes with a foreign `Origin` are refused (`crossOriginWrite`).
+
+## Data model (`migrations/`)
+Times are epoch ms. `users` (id, email unique lowercased, is_admin, disabled_at, created_at, last_seen_at),
+`magic_links` (token_hash, email, return_to, expires_at, used_at), `sessions` (id = SHA-256 of the cookie token),
+`projects` (id, name, slug unique), `api_keys` (project_id, name, prefix, key_hash SHA-256, last_used_at, revoked_at).
+Projects are shared by every signed-in user (one team).
+
+## Auth (`worker/auth/`, `worker/lib/magic-links.ts`, `worker/lib/users.ts`)
+Magic links only, via Resend: single use, 15 min, confirmed by a POST from the verify page (a button) so link scanners
+can't use them. Invite only: `POST /api/auth/magic-link` gives every valid address the same `{ ok: true }`; a link is
+only issued to an existing, enabled user, sent after the response (`waitUntil`) so timing doesn't tell, and a repeat
+within 60 s is silently dropped (no 429, which would tell too). Dev (`APP_URL` localhost) without `RESEND_API_KEY` logs the
+link; production without it answers 503 `email_disabled`. `ADMIN_EMAIL` bootstraps the first admin, once: the first time it
+requests a link it is upserted with `is_admin = 1` and `app_state.admin_bootstrapped_at` is set (same transaction); after that
+the address is ordinary (demoted, disabled or deleted, it gets nothing back). Session cookie `hs_session` (30 days, sliding),
+`requireUser` / `requireAdmin`, `safeReturnTo`, `appOrigin` (request origin in dev, `APP_URL` in prod).
+Admin (`worker/admin.ts`): list, invite (creates the user, sends a link), make/remove admin, disable (sets `disabled_at`,
+deletes sessions and links), enable, delete. The last enabled admin can't be demoted, disabled or deleted (409 `last_admin`).
+
+## Projects and keys (`worker/projects.ts`, `worker/lib/api-keys.ts`)
+Settings are admin only: `/api/admin/projects[/:ref[/keys[/:keyId]]]` (list, create, rename, keys) 404s for
+everyone else. Every signed-in user gets `GET /api/projects` (id, name, slug only) for the project switcher. Keys are `hs_` + 43 base64url chars,
+shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenticates with `projectForKey(db, rawKey)`
+→ `{ projectId, keyId } | null` (stamps `last_used_at` at most once a minute).
+
+## Look (`src/theme.css`, `src/index.css`)
+daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35; `index.html` picks by
+`prefers-color-scheme`. IBM Plex Sans + JetBrains Mono (`@fontsource-variable`); mono for ids, timestamps, durations, JSON.
+Sharp and dense: radius 3px controls / 4px panels and popovers, `.panel` = base-100 with a 1px base-300 border and no
+shadow, 13px body, `btn-xs`/`btn-sm`, `input-sm`, `.table-dense` (26px rows, sticky head). The rail (`.rail`, `--rail-*`) is
+a deep hue-35 tone. Colour carries meaning only: state colours for severity, `--series-1…5` per service, primary for
+actions and selection. Colour literals live only in `src/theme.css`; `shared/theme-contrast.test.ts` holds both themes
+to WCAG AA (4.5:1 text, 3:1 controls, focus rings and series). Copy is English, inline (internal tool).
+
+## Conventions
+- Style: no semicolons, single quotes, 2-space indent, terse comments, daisyUI classes.
+- Relative imports in `shared/` and `scripts/` end in `.ts`.
+- Pure logic goes in `shared/` or `worker/lib/` with vitest tests. Route tests run the real app on the node:sqlite D1
+  stand-in (`worker/lib/test-d1.ts`, `worker/lib/test-app.ts`) with the real migrations.
+- Tests check structure and behaviour, never copy.
+- Schema changes are new numbered files in `migrations/`.

@@ -1,0 +1,107 @@
+@import "tailwindcss" source(none);
+@import "./theme.css";
+@source "../src";
+@source "../index.html";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-base-200 text-base-content antialiased;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+}
+code,
+kbd,
+samp,
+pre,
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* unlayered so they win over daisyUI's component layer */
+.panel {
+  background: var(--color-base-100);
+  border: 1px solid var(--color-base-300);
+  border-radius: var(--radius-panel);
+  box-shadow: none;
+}
+.card,
+.dropdown-content,
+.modal-box {
+  box-shadow: none;
+}
+.input,
+.select {
+  border-color: var(--border-control);
+}
+.text-muted {
+  color: var(--text-muted);
+}
+
+/* dense tables: 26px rows, sticky head */
+.table-dense {
+  @apply table table-xs;
+}
+.table-dense thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  font-weight: 500;
+  z-index: 1;
+}
+.table-dense tbody tr {
+  height: 26px;
+}
+.table-dense tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+/* the rail */
+.rail {
+  background: var(--rail-surface);
+  color: var(--rail-text);
+  border-right: 1px solid var(--rail-border);
+}
+.rail :focus-visible {
+  outline-color: var(--rail-focus-ring);
+}
+.rail-muted {
+  color: var(--rail-text-muted);
+}
+.rail-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 28px;
+  padding: 0 0.625rem;
+  border-radius: var(--radius-control);
+  color: var(--rail-text-muted);
+}
+.rail-item:hover {
+  background: var(--rail-hover);
+  color: var(--rail-text);
+}
+.rail-item[aria-current="page"] {
+  background: var(--rail-active);
+  color: var(--rail-active-text);
+  font-weight: 600;
+}
+.rail-select {
+  width: 100%;
+  height: 28px;
+  padding: 0 0.5rem;
+  background: var(--rail-hover);
+  color: var(--rail-text);
+  border: 1px solid var(--rail-border);
+  border-radius: var(--radius-control);
+}

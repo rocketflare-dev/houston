@@ -1,0 +1,29 @@
+import { Hono } from 'hono'
+import { auth, requireUser, type AppEnv } from './auth'
+import { admin } from './admin'
+import { projectRefs } from './projects'
+import { crossOriginWrite } from './lib/auth-utils'
+
+export const app = new Hono<AppEnv>().basePath('/api')
+
+// CSRF backstop for every cookie-authenticated write
+app.use('*', async (c, next) => {
+  if (crossOriginWrite(c.req.method, c.req.header('origin'), c.req.url)) return c.json({ error: 'forbidden' }, 403)
+  await next()
+})
+
+// --- public ---
+app.route('/auth', auth)
+
+// --- everything below requires a user ---
+app.use('*', requireUser)
+app.route('/projects', projectRefs) // id, name, slug only
+app.route('/admin', admin) // 404 unless users.is_admin
+
+app.notFound((c) => c.json({ error: 'not_found' }, 404))
+
+export default {
+  fetch: app.fetch,
+  // every minute (wrangler.jsonc): monitors come in a later step
+  async scheduled() {},
+} satisfies ExportedHandler<Env>

@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "houston",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The SPA (index.html) is served for every path the Worker doesn't own; the Worker owns /api.
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": { "enabled": true },
+  // every minute: monitors (later steps); a no-op for now
+  "triggers": { "crons": ["* * * * *"] },
+  "ai": { "binding": "AI" },
+  // Placeholders: create your own and put the names/ids here (docs/self-host.md).
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "houston-data" }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "houston",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // public origin; localhost here or in .dev.vars turns on dev mode (links follow the request's port, logged not emailed)
+    "APP_URL": "https://houston.example.com",
+    "EMAIL_FROM": "houston <houston@example.com>",
+    // the first admin: the first time this address asks for a link it is made an admin; after that it means nothing
+    "ADMIN_EMAIL": ""
+  }
+  // Secrets (wrangler secret put): RESEND_API_KEY
+}

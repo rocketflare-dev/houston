@@ -1,0 +1,8 @@
+# Copy to .dev.vars (gitignored). Overrides the vars in wrangler.jsonc for local dev.
+# localhost = dev mode: sign-in links follow the request's port and are logged to the console
+APP_URL=http://localhost:5299
+# the first admin: the first link requested for this address makes it an admin (once per database)
+ADMIN_EMAIL=admin@example.com
+EMAIL_FROM=houston <houston@example.com>
+# Resend API key. Blank in dev = links are logged, not emailed
+RESEND_API_KEY=

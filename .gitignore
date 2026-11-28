@@ -1,0 +1,15 @@
+node_modules
+dist
+.wrangler
+.vite
+coverage
+.dev.vars
+.env
+.env.*
+!.dev.vars.example
+*.local
+*.log
+.DS_Store
+.idea
+.vscode
+.shots/

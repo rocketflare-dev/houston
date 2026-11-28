@@ -1,0 +1,144 @@
+/* The look: two daisyUI themes on one ember hue (35), the warm charcoal ink and fixed state colours.
+   Dark by default; light when the system prefers it (index.html sets data-theme).
+   Colour literals live here and nowhere else; shared/theme-contrast.test.ts holds them to WCAG AA. */
+@plugin "daisyui" {
+  themes: false;
+}
+
+@theme {
+  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* sharp: rounded-control, rounded-panel, rounded-popover */
+  --radius-control: 3px;
+  --radius-panel: 4px;
+  --radius-popover: 4px;
+}
+
+/* ------------------------------------------------------------------ Light */
+@plugin "daisyui/theme" {
+  name: "houston-light";
+  color-scheme: light;
+
+  --color-primary: oklch(0.5 0.108 35); /* actions and selection only */
+  --color-primary-content: oklch(0.99 0.003 35);
+  --color-secondary: oklch(0.43 0.016 35);
+  --color-secondary-content: oklch(0.99 0.003 35);
+  --color-accent: oklch(0.5 0.068 340);
+  --color-accent-content: oklch(0.99 0.003 35);
+  --color-neutral: oklch(0.3 0.016 35); /* the ink */
+  --color-neutral-content: oklch(0.97 0.005 35);
+
+  --color-base-100: oklch(0.995 0.002 35); /* panels */
+  --color-base-200: oklch(0.962 0.006 35); /* the canvas behind them */
+  --color-base-300: oklch(0.885 0.01 35); /* borders, lines */
+  --color-base-content: oklch(0.3 0.016 35);
+
+  --color-info: #0369a1;
+  --color-info-content: #ffffff;
+  --color-success: #15803d;
+  --color-success-content: #ffffff;
+  --color-warning: #a16207;
+  --color-warning-content: #ffffff;
+  --color-error: #be123c;
+  --color-error-content: #ffffff;
+
+  --radius-selector: 3px;
+  --radius-field: 3px;
+  --radius-box: 4px;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* ------------------------------------------------------------------- Dark */
+@plugin "daisyui/theme" {
+  name: "houston-dark";
+  default: true;
+  prefersdark: true;
+  color-scheme: dark;
+
+  --color-primary: oklch(0.75 0.088 35);
+  --color-primary-content: oklch(0.22 0.032 35);
+  --color-secondary: oklch(0.84 0.01 35);
+  --color-secondary-content: oklch(0.22 0.016 35);
+  --color-accent: oklch(0.8 0.068 340);
+  --color-accent-content: oklch(0.22 0.032 340);
+  --color-neutral: oklch(0.84 0.01 35);
+  --color-neutral-content: oklch(0.22 0.016 35);
+
+  --color-base-100: oklch(0.245 0.011 35);
+  --color-base-200: oklch(0.195 0.01 35);
+  --color-base-300: oklch(0.37 0.014 35);
+  --color-base-content: oklch(0.95 0.005 35);
+
+  --color-info: #7dd3fc;
+  --color-info-content: #082f49;
+  --color-success: #86efac;
+  --color-success-content: #052e16;
+  --color-warning: #fcd34d;
+  --color-warning-content: #451a03;
+  --color-error: #fda4af;
+  --color-error-content: #4c0519;
+
+  --radius-selector: 3px;
+  --radius-field: 3px;
+  --radius-box: 4px;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* ------------------------------------------------- Shell tokens (non-daisyUI) */
+[data-theme="houston-light"] {
+  --surface-inset: oklch(0.945 0.008 35); /* table heads, inset boxes */
+  --surface-hover: oklch(0.962 0.006 35);
+  --surface-active: oklch(0.95 0.02 35); /* selected row */
+  --border-control: oklch(0.6 0.016 35); /* inputs: ≥3:1 */
+  --text-muted: oklch(0.505 0.014 35);
+  --focus-ring: oklch(0.5 0.108 35);
+
+  /* the rail: the deepest tone of the hue, light text */
+  --rail-surface: oklch(0.285 0.032 35);
+  --rail-border: oklch(0.355 0.032 35);
+  --rail-text: oklch(0.95 0.008 35);
+  --rail-text-muted: oklch(0.78 0.02 35);
+  --rail-hover: oklch(0.335 0.036 35);
+  --rail-active: oklch(0.5 0.108 35);
+  --rail-active-text: oklch(0.99 0.003 35);
+  --rail-focus-ring: oklch(0.78 0.08 35);
+
+  /* chart / per-service series: the hue, then its neighbours */
+  --series-1: oklch(0.5 0.104 35);
+  --series-2: oklch(0.6 0.08 345);
+  --series-3: oklch(0.53 0.104 80);
+  --series-4: oklch(0.62 0.048 15);
+  --series-5: oklch(0.42 0.064 50);
+}
+
+[data-theme="houston-dark"] {
+  --surface-inset: oklch(0.215 0.01 35);
+  --surface-hover: oklch(0.29 0.013 35);
+  --surface-active: oklch(0.32 0.04 35);
+  --border-control: oklch(0.58 0.016 35);
+  --text-muted: oklch(0.73 0.013 35);
+  --focus-ring: oklch(0.75 0.088 35);
+
+  --rail-surface: oklch(0.17 0.019 35);
+  --rail-border: oklch(0.24 0.016 35);
+  --rail-text: oklch(0.93 0.006 35);
+  --rail-text-muted: oklch(0.74 0.016 35);
+  --rail-hover: oklch(0.215 0.018 35);
+  --rail-active: oklch(0.38 0.072 35);
+  --rail-active-text: oklch(0.97 0.005 35);
+  --rail-focus-ring: oklch(0.75 0.088 35);
+
+  --series-1: oklch(0.74 0.088 35);
+  --series-2: oklch(0.78 0.072 345);
+  --series-3: oklch(0.74 0.088 80);
+  --series-4: oklch(0.66 0.04 15);
+  --series-5: oklch(0.85 0.048 50);
+}
