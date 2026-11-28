@@ -85,7 +85,7 @@ export async function forwardToTail(env: TailEnv, projectId: string, signal: Sig
     await env.TAIL.getByName(projectId).ingest(s, rows)
     return true
   } catch (e) {
-    console.error('tail forward', e)
+    console.error(`tail forward ${signal} ${projectId}: ${rows.length} rows`, e)
     return false
   }
 }

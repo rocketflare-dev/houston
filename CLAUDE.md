@@ -30,6 +30,12 @@ the monitors, see Monitors).
   metrics over the last 60 min; keep ranges ≤ 60 min), `--follow` (a trickle). `scripts/explain.ts` EXPLAINs the
   compiled queries against the dev tables (files planned vs project only); `scripts/match-parity.ts` runs the matcher
   fixtures through Basin SQL. Run scripts with `node --experimental-strip-types`.
+- Dev noise, not a bug: with remote `DEV_STREAM_*` bindings, dev prints bursts of `Error: internal error; reference = …`
+  (groups of 3) starting ~2.5 min after the first ingest, even with no traffic. They come from the dev remote-binding
+  proxy (each stream call opens an RPC WebSocket session that is never disposed; when it's reaped, outside any
+  request, the runtime logs it), so they're in no Worker log or span. Rows still land (checked against Basin SQL) and
+  `send()` resolves. Without `DEV_STREAM_*` there are none. A real failed send logs
+  `ingest <signal> <project>: send of N rows to <BINDING> failed` and counts as `failed` in `ingest_stats`.
 
 ## URL layout
 - SPA, hand-rolled router (`src/lib/router.ts`, `navigate()`, `onLinkClick` for `<a>`, `useSearch()` for the query
@@ -81,7 +87,7 @@ shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenti
   refused, else an empty response; errors are `google.rpc.Status` (400 bad body, 401 key, 413 size, 415 type/encoding,
   503 send failed, `await` mode only).
 - `INGEST_MODE` var: `fire-and-forget` (default, also for unknown values) answers 200 at once and sends in `waitUntil`
-  (failures logged, counted `failed`); `await` sends first and answers 503 as below.
+  (failures logged, counted `failed`; `deliver` never rejects, a synchronous throw or missing binding counts too); `await` sends first and answers 503 as below.
 - Pipeline: `decode.ts` (generated `@bufbuild/protobuf` types in `gen/`; JSON hex ids rewritten to base64 first) →
   `flatten.ts` (one row per log record, span, metric point) → `validate.ts` against `basin/<stream>.schema.json`
   (`schema.ts`) → `batch.ts` (≤ 5 MB JSON per `send()`, rows > 1 MB refused) → `send()` (per `INGEST_MODE`).

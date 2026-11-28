@@ -162,6 +162,24 @@ describe('ingest', () => {
     expect(stats()[0]).toMatchObject({ requests: 1, accepted: 0, failed: 3 })
   })
 
+  it('a send that throws synchronously, or a missing binding, is logged with context and counted as failed', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const body = JSON.stringify(collectorLogs)
+    for (const mode of ['fire-and-forget', 'await']) {
+      t.env.INGEST_MODE = mode
+      t.streams.LOGS.send = () => {
+        throw new Error('binding proxy gone')
+      }
+      const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body })
+      expect(res.status).toBe(mode === 'await' ? 503 : 200)
+      ;(t.env as unknown as Record<string, unknown>).LOGS = undefined
+      expect((await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body })).status).toBe(mode === 'await' ? 503 : 200)
+      ;(t.env as unknown as Record<string, unknown>).LOGS = t.streams.LOGS
+    }
+    expect(stats()[0]).toMatchObject({ requests: 4, accepted: 0, failed: 12 })
+    expect(err).toHaveBeenCalledWith(expect.stringMatching(/ingest logs p1: send of 3 rows to LOGS failed/), expect.anything())
+  })
+
   it('splits a big request into sends of 5 MB or less', async () => {
     const records = Array.from({ length: 6000 }, (_, i) => ({ timeUnixNano: 1795892400000000000n + BigInt(i), severityNumber: 9, body: { value: { case: 'stringValue' as const, value: 'x'.repeat(1000) } } }))
     const body = toBinary(ExportLogsServiceRequestSchema, create(ExportLogsServiceRequestSchema, { resourceLogs: [{ scopeLogs: [{ logRecords: records }] }] }))

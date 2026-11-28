@@ -75,7 +75,7 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
   const record = ({ accepted, failed }: { accepted: number; failed: number }) => {
     if (isDevMode(c.env.APP_URL)) console.log(`ingest ${signal} ${key.projectId}: ${accepted} sent, ${rejected} rejected, ${failed} failed`)
     return recordIngest(c.env.DB, key.projectId, signal, { accepted, rejected, failed, bytes: read.wireBytes, sentBytes: b.bytes }, now).catch((e) =>
-      console.error('ingest_stats', e),
+      console.error(`ingest_stats ${signal} ${key.projectId}: upsert failed`, e),
     )
   }
 
@@ -83,9 +83,9 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
   if (b.batches.length) c.executionCtx.waitUntil(forwardToTail(c.env, key.projectId, signal, b.batches.length === 1 ? b.batches[0] : b.batches.flat()))
 
   if (ingestMode(c.env.INGEST_MODE) === 'fire-and-forget') {
-    c.executionCtx.waitUntil(deliver(c.env, signal, b.batches).then(record))
+    c.executionCtx.waitUntil(deliver(c.env, signal, key.projectId, b.batches).then(record))
   } else {
-    const sent = await deliver(c.env, signal, b.batches)
+    const sent = await deliver(c.env, signal, key.projectId, b.batches)
     c.executionCtx.waitUntil(record(sent))
     if (sent.failed) {
       // the whole request is retried, so rows from batches that did go through arrive twice
@@ -104,17 +104,21 @@ export const ingestMode = (v: string | undefined): 'await' | 'fire-and-forget' =
 
 ingest.all('*', (c) => c.json({ code: 5, message: 'not found' }, 404))
 
-/** Sends the batches in parallel; counts the rows that went and the rows whose send threw. */
-async function deliver(env: Env, signal: Signal, list: Row[][]) {
-  const stream = env[STREAMS[signal].binding]
+/**
+ * Sends the batches in parallel; counts the rows that went and the rows whose send failed. Never rejects: a send that
+ * throws synchronously (or a missing binding) counts as failed like one that rejects, so fire-and-forget always records.
+ */
+async function deliver(env: Env, signal: Signal, projectId: string, list: Row[][]) {
+  const binding = STREAMS[signal].binding
+  const stream = env[binding]
   let accepted = 0
   let failed = 0
-  const sent = await Promise.allSettled(list.map((rows) => stream.send(rows)))
+  const sent = await Promise.allSettled(list.map(async (rows) => stream.send(rows)))
   sent.forEach((r, i) => {
     if (r.status === 'fulfilled') accepted += list[i].length
     else {
       failed += list[i].length
-      console.error(`ingest ${signal}: send to ${STREAMS[signal].binding} failed`, r.reason)
+      console.error(`ingest ${signal} ${projectId}: send of ${list[i].length} rows to ${binding} failed`, r.reason)
     }
   })
   return { accepted, failed }
