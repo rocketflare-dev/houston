@@ -14,13 +14,40 @@ export const fakeStream = (): FakeStream => ({
   },
 })
 
-export type TestEnv = { sqlite: Sqlite; env: Env; pending: Promise<unknown>[]; streams: { LOGS: FakeStream; SPANS: FakeStream; METRICS: FakeStream } }
+/** A stand-in Tail namespace: records ingest calls and upgrade requests per object name (node can't answer 101). */
+export type FakeTail = {
+  ingested: { name: string; signal: string; rows: unknown[] }[]
+  upgrades: { name: string; req: Request }[]
+  fail: boolean
+  getByName(name: string): { ingest(signal: string, rows: unknown[]): Promise<void>; fetch(req: Request): Promise<Response> }
+}
+export const fakeTail = (): FakeTail => {
+  const t: FakeTail = {
+    ingested: [],
+    upgrades: [],
+    fail: false,
+    getByName: (name) => ({
+      async ingest(signal, rows) {
+        if (t.fail) throw new Error('tail unavailable')
+        t.ingested.push({ name, signal, rows })
+      },
+      async fetch(req) {
+        t.upgrades.push({ name, req })
+        return Response.json({ proxied: name })
+      },
+    }),
+  }
+  return t
+}
+
+export type TestEnv = { sqlite: Sqlite; env: Env; pending: Promise<unknown>[]; streams: { LOGS: FakeStream; SPANS: FakeStream; METRICS: FakeStream }; tail: FakeTail }
 
 export function testEnv(vars: Partial<Env> = {}): TestEnv {
   const sqlite = migratedDb()
   const streams = { LOGS: fakeStream(), SPANS: fakeStream(), METRICS: fakeStream() }
-  const env = { DB: d1(sqlite), ...streams, APP_URL: 'http://localhost:5299', EMAIL_FROM: 'test <t@example.com>', ADMIN_EMAIL: 'root@example.com', RESEND_API_KEY: '', CF_ACCOUNT_ID: 'acct', BASIN_BUCKET: 'bucket', BASIN_NAMESPACE: 'houston', BASIN_SQL_TOKEN: 'token', ...vars } as unknown as Env
-  return { sqlite, env, pending: [], streams }
+  const tail = fakeTail()
+  const env = { DB: d1(sqlite), ...streams, TAIL: tail, APP_URL: 'http://localhost:5299', EMAIL_FROM: 'test <t@example.com>', ADMIN_EMAIL: 'root@example.com', RESEND_API_KEY: '', CF_ACCOUNT_ID: 'acct', BASIN_BUCKET: 'bucket', BASIN_NAMESPACE: 'houston', BASIN_SQL_TOKEN: 'token', ...vars } as unknown as Env
+  return { sqlite, env, pending: [], streams, tail }
 }
 
 /** An OTLP exporter: raw requests to the Worker's fetch (so /v1 routing is covered), waiting for work after the response. */
@@ -38,8 +65,8 @@ export function exporter(t: TestEnv) {
 export function browser(t: TestEnv, initialCookie = '') {
   let cookie = initialCookie
   const ctx = { waitUntil: (p: Promise<unknown>) => void t.pending.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext
-  return async (path: string, init: { method?: string; body?: unknown } = {}) => {
-    const headers: Record<string, string> = { 'content-type': 'application/json' }
+  return async (path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) => {
+    const headers: Record<string, string> = { 'content-type': 'application/json', ...init.headers }
     if (cookie) headers.cookie = cookie
     const res = await app.request(
       'http://localhost:5299/api' + path,

@@ -3,7 +3,7 @@ import { assignSeries } from '../../shared/colors'
 import { formatBytes, formatCount, formatMs } from '../../shared/format'
 import { parseField, type AggFn, type QueryInput } from '../../shared/query/ast'
 import { facetWindow } from '../../shared/query/fields'
-import { addFilter, aggQuery, histogramQuery, rowsQuery, stateFromQuery, stateToSearch, valueFilter, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
+import { addFilter, aggQuery, histogramQuery, rowsQuery, stateFromQuery, stateToSearch, tailHref, valueFilter, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
 import { AggControls, aggLabel } from '../components/AggControls'
 import { FilterBar } from '../components/FilterBar'
 import { aggFormat, HistogramPanel, type HistogramResult } from '../components/HistogramPanel'
@@ -88,6 +88,9 @@ export function Explorer() {
         <button type="button" className="btn btn-sm" onClick={() => setNonce((n) => n + 1)} aria-label="Run the query again" title="Run again">
           Refresh
         </button>
+        <a className="btn btn-sm" href={tailHref({ ...st, project: project ?? undefined })} onClick={onLinkClick} title="These filters, live">
+          Tail this query
+        </a>
         <SavedQueries project={project} current={savedQuery} onOpen={(q) => (setSelected(null), navigate('/?' + stateToSearch(stateFromQuery(q, project ?? undefined))))} />
       </PageHeader>
       <FilterBar

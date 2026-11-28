@@ -5,6 +5,9 @@ import { projectRefs } from './projects'
 import { crossOriginWrite } from './lib/auth-utils'
 import { ingest } from './ingest'
 import { query } from './query'
+import { tail } from './tail'
+
+export { Tail } from './tail-do'
 
 export const app = new Hono<AppEnv>().basePath('/api')
 
@@ -21,6 +24,7 @@ app.route('/auth', auth)
 app.use('*', requireUser)
 app.route('/projects', projectRefs) // id, name, slug only
 app.route('/admin', admin) // 404 unless users.is_admin
+app.route('/tail', tail) // WebSocket upgrade, proxied to the project's Tail object
 app.route('/', query) // ?project= on every route: /query, /query/histogram, /traces/:id, /facets/:field, /services, /saved-queries
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404))

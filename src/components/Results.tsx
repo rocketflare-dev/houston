@@ -42,8 +42,11 @@ export function ResultsTable({
   onSelect,
   label,
   follow = true,
+  rowKey,
 }: {
   follow?: boolean
+  /** a stable key per row (default: its index) */
+  rowKey?: (r: Row, i: number) => React.Key
   rows: Row[]
   columns: { key: string; label: string; className?: string; cell(r: Row): ReactNode }[]
   selected: Row | null
@@ -63,7 +66,7 @@ export function ResultsTable({
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <tr key={i} className="row-select" tabIndex={0} aria-selected={r === selected} onClick={() => onSelect(r)} onKeyDown={(e) => onRowKey(e, () => onSelect(r), follow)}>
+          <tr key={rowKey ? rowKey(r, i) : i} className="row-select" tabIndex={0} aria-selected={r === selected} onClick={() => onSelect(r)} onKeyDown={(e) => onRowKey(e, () => onSelect(r), follow)}>
             {columns.map((c) => (
               <td key={c.key} className={c.className}>
                 {c.cell(r)}

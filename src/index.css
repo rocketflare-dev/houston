@@ -178,6 +178,24 @@ pre,
 .tone-warning { color: var(--color-warning); }
 .tone-info { color: var(--color-info); }
 .tone-muted { color: var(--text-muted); }
+.tone-success { color: var(--color-success); }
+
+/* the tail's connection dot: pulses while live (unless motion is reduced) */
+.tail-dot {
+  display: inline-block;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tail-dot-live {
+    animation: tail-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes tail-pulse {
+  50% { opacity: 0.35; }
+}
 
 /* a service's colour swatch */
 .swatch {

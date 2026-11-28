@@ -187,3 +187,20 @@ export const OP_LABEL: Record<Op, string> = {
   lte: '≤',
   exists: 'exists',
 }
+
+/** The Tail's query string (without `?`): project, signal, filters and search; no time range or aggregate. */
+export function tailSearch(st: Pick<ExplorerState, 'project' | 'signal' | 'filters' | 'search'>): string {
+  const p = new URLSearchParams()
+  if (st.project) p.set('project', st.project)
+  if (st.signal !== 'logs') p.set('signal', st.signal)
+  for (const f of st.filters) p.append('f', encodeFilter(f))
+  if (st.search) p.set('q', st.search)
+  return p.toString()
+}
+
+/** Explorer → Tail: the same filters, live. */
+export const tailHref = (st: ExplorerState) => '/tail' + (tailSearch(st) ? '?' + tailSearch(st) : '')
+
+/** Tail → Explorer: the same filters over the last 15 minutes. */
+export const explorerHref = (st: Pick<ExplorerState, 'project' | 'signal' | 'filters' | 'search'>) =>
+  '/?' + stateToSearch({ ...defaultState(st.signal), project: st.project, filters: st.filters, search: st.search })

@@ -24,6 +24,9 @@
     { "binding": "SPANS", "stream": "00000000000000000000000000000002" },
     { "binding": "METRICS", "stream": "00000000000000000000000000000003" }
   ],
+  // Live tail: one object per project (worker/tail-do.ts), hibernatable WebSockets, SQLite-backed storage
+  "durable_objects": { "bindings": [{ "name": "TAIL", "class_name": "Tail" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tail"] }],
   "d1_databases": [
     {
       "binding": "DB",

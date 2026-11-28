@@ -12,8 +12,9 @@ One Cloudflare Worker serves everything: Hono API under `/api` (`worker/`), OTLP
 (`worker/ingest.ts`) and a React 19 SPA (`src/`, `index.html`) for every other path (assets `not_found_handling: single-page-application`, `run_worker_first: ["/api/*", "/v1/*"]`).
 D1 (SQLite) via plain prepared statements, no ORM. Tailwind v4 + daisyUI 5 (themes in `src/theme.css`). State is
 zustand (`src/store/`). Vite 8 + `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
-Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`, Basin streams `LOGS`, `SPANS`, `METRICS`; cron `* * * * *` (no-op
-`scheduled` until monitors). A later step adds the `TAIL` Durable Object.
+Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`, Basin streams `LOGS`, `SPANS`, `METRICS`, the `TAIL` Durable Object
+(class `Tail` exported from `worker/index.ts`, SQLite-backed, migration tag `v1`); cron `* * * * *` (no-op `scheduled`
+until monitors).
 
 ## Commands
 - `npm run dev` (= `npx vite --port 5299`). Sign-in links follow the request's port and are logged to the console.
@@ -27,13 +28,14 @@ Bindings: `DB` (D1), `DATA` (R2), `AI`, `ASSETS`, Basin streams `LOGS`, `SPANS`,
   real `houston-dev` streams (`remote: true`, dev only; `wrangler.jsonc` keeps placeholders). With `npm run dev` up:
   `scripts/seed.ts --setup` (local project "demo", key in `.seed-key.local`), `scripts/seed.ts` (50k logs, 5k traces,
   metrics over the last 60 min; keep ranges ≤ 60 min), `--follow` (a trickle). `scripts/explain.ts` EXPLAINs the
-  compiled queries against the dev tables (files planned vs project only). Run scripts with `node --experimental-strip-types`.
+  compiled queries against the dev tables (files planned vs project only); `scripts/match-parity.ts` runs the matcher
+  fixtures through Basin SQL. Run scripts with `node --experimental-strip-types`.
 
 ## URL layout
 - SPA, hand-rolled router (`src/lib/router.ts`, `navigate()`, `onLinkClick` for `<a>`, `useSearch()` for the query
   string): `/` Explorer, `/traces`, `/traces/:traceId` (waterfall), `/services`, `/tail`, `/monitors`, `/projects`,
   `/projects/:slug` (settings and keys; admin only, like `/admin/users`, others are sent to `/`), `/admin/users`, `/login`,
-  `/auth/verify`. Tail and Monitors are placeholders until their steps.
+  `/auth/verify`. Monitors is a placeholder until its step. Tail's query string: `project`, `signal`, `f`, `q` only.
 - Query pages keep their state in the query string (`shared/query/url.ts`): `project`, `signal` (default per page),
   `last` or `from`+`to` (epoch ms), repeated `f=field~op~<JSON value>`, `q` (free text), `agg=fn[:field]`, `by=a,b`,
   `all=1` (Traces: every span). Trace pages: `?project=&ts=<hint ms>&span=<selected id>`; Services: `?window=`.
@@ -144,6 +146,36 @@ shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenti
   `shared/query/fields.ts` (field list, kinds, ops, facet windows), `shared/chart.ts` (dense buckets, stacking, gaps,
   nice and time ticks, zoom), `shared/waterfall.ts`, `shared/colors.ts` (series per key, stable by hash, distinct up to
   5; severity/status tones), `shared/format.ts`. Charts are hand-rolled SVG (`TimeChart`).
+
+## Tail (`shared/query/match.ts`, `worker/lib/tail/`, `worker/tail.ts`, `worker/tail-do.ts`, `src/pages/Tail.tsx`)
+- `shared/query/match.ts` evaluates an AST's filters and search on a flattened row with the compiler's semantics (SQL
+  nulls, typed json extraction as Basin does it: numeric strings and inf/nan read as numbers, NaN sorts highest,
+  "true"/"false" as booleans; code-point string order; timestamps by instant). Shared fixtures
+  `shared/query/match.fixtures.ts` run in `match.test.ts`, in `compile.test.ts` (the compiled `filterClauses` on SQLite
+  with Basin's functions modelled) and against Basin via `scripts/match-parity.ts`. Add a fixture for any new op.
+- One `Tail` object per project (`TAIL.getByName(projectId)`), hibernatable WebSockets; each socket's filter and
+  session hash live in its attachment (storage `filter:<id>` if > 2 KB). Logic is `worker/lib/tail/hub.ts` (pure):
+  a `Ring` per signal (5 min, 5000 rows, 4 MB JSON; rows kept as object + JSON without `project_id`) and an `Outbox`
+  per socket (frames ≤ 250 rows, ≤ 4 unacked, hold ≤ 2000 rows / 2 MB, oldest dropped and reported); matches are
+  flushed every 200 ms. Rings are saved to storage (`ring:<signal>:<i>`, ~1 MB chunks) whenever the object settles (a
+  first socket, the 30 s alarm, the last close), and reloaded in the constructor. The alarm also closes sockets silent > 75 s (clients ping every 25 s,
+  answered by the runtime without waking the object) or whose session ended (close 4401).
+- Protocol (`worker/lib/tail/protocol.ts`): client `{type:'filter', seq, query}` (querySchema; logs/spans; no agg),
+  `{type:'ack', n}`, text `ping`; server `ready` (seq, replayed), `rows` (seq, n, signal, rows oldest first),
+  `lagging` (on), `dropped` (count, total), `error`. A new filter replays up to 1000 matching buffered rows.
+- Gate: `tail_state.tail_until` (migration 0006), planned by `planTail` (`worker/lib/tail/gate.ts`, pure, tested). The
+  object sets now + 90 s on the first socket and every alarm. When the last socket closes it lingers `TAIL_LINGER_MS`
+  (5 min; end in storage `linger`): tail_until = the linger's end, the alarm keeps running (saving the rings), so a
+  quick return starts with context; when the linger ends, tail_until 0, rings saved, no alarm. No metrics in the tail. Ingest (`forwardToTail`, `worker/lib/tail/gate.ts`) reads it at most every 10 s per isolate
+  and project, then sends the request's sent rows (logs, spans; never metrics) in one RPC in `waitUntil`; errors logged.
+- `GET /api/tail?project=` (session 401, foreign `Origin` 403, project 400/404, 426 without upgrade) adds
+  `x-tail-project` / `x-tail-session` and hands the request to the object. Route tests use `fakeTail`; vitest aliases
+  `cloudflare:workers` to `worker/lib/test-cloudflare-workers.ts`.
+- UI `/tail` (`src/lib/tail.ts` `TailClient` + `useTail`; pure helpers `shared/tail.ts`): logs/spans, the Explorer's
+  FilterBar, newest on top; scrolling away or Pause holds new rows (≤ 5000) behind "N new · Jump to live"; the page
+  keeps 1000; status line with connection state, reconnect countdown (1 s doubling to 30 s, jittered), rate, dropped.
+  After a reconnect the replay is de-duplicated against rows on the page. Explorer "Tail this query" ⇄ Tail "Open in
+  Explorer" (`tailHref` / `explorerHref` in `shared/query/url.ts`).
 
 ## Look (`src/theme.css`, `src/index.css`)
 daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35; `index.html` picks by

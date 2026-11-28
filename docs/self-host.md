@@ -72,3 +72,6 @@ Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at 
 
 ## Deploy
 `npm run deploy`, then sign in as `ADMIN_EMAIL` and invite the rest of your team.
+
+The live tail's Durable Object (`TAIL`, class `Tail`) needs no setup: the first deploy creates it from the migration in
+`wrangler.jsonc`. Run `npm run db:migrate:remote` after pulling new migrations (the tail uses `tail_state`).

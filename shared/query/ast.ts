@@ -1,5 +1,5 @@
 // The query AST: what the UI, saved queries, monitors and (later) the model build. Never SQL; the Worker compiles it
-// (worker/lib/query/compile.ts) and the tail matches it in memory (shared/query/match.ts, later).
+// (worker/lib/query/compile.ts) and the tail matches it in memory (shared/query/match.ts).
 import { z } from 'zod'
 import { STREAMS, type FieldType } from '../otlp/schema.ts'
 import { ALIASES } from '../otlp/semconv.ts'
@@ -52,6 +52,9 @@ export function canonicalField(signal: Signal, field: string): string {
   const ref = parseField(signal, field)
   return ref?.kind === 'column' ? ref.name : field
 }
+
+/** The free-text column per signal (`search`). */
+export const SEARCH_COLUMN: Record<Signal, string> = { logs: 'body', spans: 'name', metrics: 'name' }
 
 export const OPS = ['eq', 'neq', 'in', 'not_in', 'contains', 'starts_with', 'gt', 'gte', 'lt', 'lte', 'exists'] as const
 export type Op = (typeof OPS)[number]

@@ -1,7 +1,7 @@
 // The only module that writes Basin SQL. Input is a validated AST (shared/query/ast.ts) and the session's project;
 // every query gets the project, the ts window, the __ingest_ts window and a capped LIMIT. Identifiers are double-quoted,
 // literals typed and escaped, timestamps RFC3339 with Z.
-import { COLUMNS, JSON_COLUMNS, MAX_LIMIT, parseField, resolveRange, STREAM, type AggFn, type FieldRef, type Filter, type Query, type Signal } from '../../../shared/query/ast.ts' // .ts: scripts/explain.ts loads this under node
+import { COLUMNS, JSON_COLUMNS, MAX_LIMIT, parseField, resolveRange, SEARCH_COLUMN, STREAM, type AggFn, type FieldRef, type Filter, type Query, type Signal } from '../../../shared/query/ast.ts' // .ts: scripts/explain.ts loads this under node
 
 /**
  * Rows land in __ingest_ts order, not ts order: exporters batch and clocks skew (rows ingested a little before their
@@ -95,8 +95,7 @@ function filterSql(signal: Signal, f: Filter): string {
   }
 }
 
-/** The free-text column per signal. */
-export const SEARCH_COLUMN: Record<Signal, string> = { logs: 'body', spans: 'name', metrics: 'name' }
+export { SEARCH_COLUMN }
 
 /** project, ts window, __ingest_ts window: on every query. */
 function scope(ctx: Ctx, from: number, to: number): string[] {
@@ -107,9 +106,15 @@ function scope(ctx: Ctx, from: number, to: number): string[] {
   return w
 }
 
-function where(q: Pick<Query, 'signal' | 'filters' | 'search'>, ctx: Ctx, from: number, to: number, extra: string[] = []): string {
-  const w = [...scope(ctx, from, to), ...q.filters.map((f) => filterSql(q.signal, f)), ...extra]
+/** The query's own conditions (filters, then search), without the scope: what the tail's matcher mirrors. */
+export function filterClauses(q: Pick<Query, 'signal' | 'filters' | 'search'>): string[] {
+  const w = q.filters.map((f) => filterSql(q.signal, f))
   if (q.search) w.push(`strpos(lower(${ident(SEARCH_COLUMN[q.signal])}), ${str(q.search.toLowerCase())}) > 0`)
+  return w
+}
+
+function where(q: Pick<Query, 'signal' | 'filters' | 'search'>, ctx: Ctx, from: number, to: number, extra: string[] = []): string {
+  const w = [...scope(ctx, from, to), ...filterClauses(q), ...extra]
   return 'WHERE ' + w.join('\n  AND ')
 }
 

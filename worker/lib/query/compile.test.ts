@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { querySchema, type QueryInput } from '../../../shared/query/ast'
-import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS } from './compile'
+import { FIXTURES, type MatchFixture } from '../../../shared/query/match.fixtures'
+import { COLUMNS, JSON_COLUMNS } from '../../../shared/query/ast'
+import { filterClauses, compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS } from './compile'
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z')
 const ctx = { projectId: 'p1', now: NOW, namespace: 'houston' }
@@ -327,4 +329,58 @@ describe('trace and services', () => {
     expect(sql).toContain(`AND json_as_text("attributes", 'db.system.name') IS NOT NULL`)
     expect(sql).toMatch(/GROUP BY 1\nORDER BY 2 DESC\nLIMIT 20$/)
   })
+})
+
+// Parity with the tail's matcher (shared/query/match.ts): the compiled conditions run on SQLite, which has the same
+// three-valued logic, with Basin's functions modelled on what Basin SQL returns (scripts/match-parity.ts checks the
+// fixtures against Basin itself). Timestamps become fixed-width text, which orders like the instants.
+describe('parity fixtures on SQL', () => {
+  const nodeMod = (m: string) => import(m)
+  type Db = { function(name: string, fn: (...a: unknown[]) => unknown): void; prepare(sql: string): { get(...a: unknown[]): unknown } }
+  const db = (async () => {
+    const { DatabaseSync } = (await nodeMod('node:sqlite')) as { DatabaseSync: new (p: string) => Db }
+    const d = new DatabaseSync(':memory:')
+    const get = (doc: unknown, key: unknown) => {
+      if (typeof doc !== 'string') return undefined
+      const o = JSON.parse(doc)
+      return o && typeof o === 'object' && !Array.isArray(o) && Object.hasOwn(o, key as string) ? o[key as string] : undefined
+    }
+    d.function('json_get_str', (doc, k) => (typeof get(doc, k) === 'string' ? get(doc, k) : null))
+    d.function('json_get_float', (doc, k) => {
+      const v = get(doc, k)
+      if (typeof v === 'number') return v
+      if (typeof v === 'string' && /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(v)) return Number(v)
+      return typeof v === 'string' && /^[+-]?inf(inity)?$/i.test(v) ? (v.startsWith('-') ? -Infinity : Infinity) : null
+    })
+    d.function('json_get_bool', (doc, k) => {
+      const v = get(doc, k)
+      return v === true || v === 'true' ? 1 : v === false || v === 'false' ? 0 : null
+    })
+    // a key with a null value is there; a missing document is false, not null (as in Basin)
+    d.function('json_contains', (doc, k) => (get(doc, k) !== undefined ? 1 : 0))
+    d.function('lower', (s) => (typeof s === 'string' ? s.toLowerCase() : null))
+    d.function('strpos', (s, n) => (typeof s === 'string' && typeof n === 'string' ? s.indexOf(n) + 1 : null))
+    d.function('starts_with', (s, p) => (typeof s === 'string' && typeof p === 'string' ? (s.startsWith(p) ? 1 : 0) : null))
+    return d
+  })()
+  const fixed = (t: string) => t.replace(/^(.{19})(?:\.(\d+))?Z$/, (_, a, f = '') => `${a}.${f.padEnd(9, '0')}Z`)
+
+  async function evaluate(f: MatchFixture): Promise<boolean> {
+    const query = q({ signal: f.signal, filters: f.filters ?? [], ...(f.search !== undefined && { search: f.search }) })
+    const cond = filterClauses(query)
+      .map((c) => `(${c.replace(/TIMESTAMP '([^']*)'/g, (_, t) => `'${fixed(t)}'`)})`)
+      .join(' AND ') || 'TRUE'
+    const cols = [...Object.keys(COLUMNS[f.signal]), ...JSON_COLUMNS[f.signal]]
+    const args = cols.map((c) => {
+      const v = f.row[c]
+      if (v === undefined || v === null) return null
+      if (JSON_COLUMNS[f.signal].includes(c)) return JSON.stringify(v)
+      if (typeof v === 'boolean') return v ? 1 : 0
+      return c === 'ts' ? fixed(String(v)) : v
+    })
+    const sql = `SELECT COALESCE(${cond}, FALSE) AS m FROM (SELECT ${cols.map((c) => `? AS "${c}"`).join(', ')})`
+    return ((await db).prepare(sql).get(...args) as { m: number }).m === 1
+  }
+
+  for (const f of FIXTURES.filter((f) => !f.noSqlite)) it(f.name, async () => expect(await evaluate(f)).toBe(f.match))
 })

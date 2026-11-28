@@ -12,6 +12,7 @@ import { projectForKey } from './lib/api-keys'
 import { isDevMode } from './lib/auth-utils'
 import { recordIngest } from './lib/ingest-stats'
 import { readBody } from './lib/otlp-body'
+import { forwardToTail } from './lib/tail/gate'
 
 type IngestEnv = { Bindings: Env }
 
@@ -77,6 +78,9 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
       console.error('ingest_stats', e),
     )
   }
+
+  // live tail: the rows that go to the stream, once per request, only while someone is tailing; never blocks or fails ingest
+  if (b.batches.length) c.executionCtx.waitUntil(forwardToTail(c.env, key.projectId, signal, b.batches.length === 1 ? b.batches[0] : b.batches.flat()))
 
   if (ingestMode(c.env.INGEST_MODE) === 'fire-and-forget') {
     c.executionCtx.waitUntil(deliver(c.env, signal, b.batches).then(record))

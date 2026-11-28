@@ -12,6 +12,7 @@ import { Explorer } from './pages/Explorer'
 import { Traces } from './pages/Traces'
 import { Trace } from './pages/Trace'
 import { Services } from './pages/Services'
+import { Tail } from './pages/Tail'
 
 /** Settings pages: admins only; anyone else is sent to the Explorer. */
 const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers']
@@ -27,7 +28,7 @@ function Page({ route }: { route: Route }) {
     case 'services':
       return <Services />
     case 'tail':
-      return <Placeholder title="Tail" />
+      return <Tail />
     case 'monitors':
       return <Placeholder title="Monitors" />
     case 'projects':

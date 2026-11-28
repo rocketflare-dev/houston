@@ -20,6 +20,8 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   ),
   // severity and links as text on panels
   ...['primary', 'info', 'success', 'warning', 'error'].map((c) => [`--color-${c}`, '--color-base-100', TEXT] as [string, string, number]),
+  // state text on the status lines (the tail's connection state, dropped counts)
+  ...['success', 'warning', 'error'].map((c) => [`--color-${c}`, '--color-base-200', TEXT] as [string, string, number]),
   // severity in result rows: hovered and selected too
   ...['info', 'warning', 'error'].flatMap((c) => ['--surface-hover', '--surface-active'].map((bg) => [`--color-${c}`, bg, TEXT] as [string, string, number])),
   // service colours and the error bar in the waterfall, on hovered and selected rows

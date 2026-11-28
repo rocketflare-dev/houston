@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { querySchema } from './ast.ts'
-import { addFilter, aggQuery, decodeFilter, defaultState, encodeFilter, histogramQuery, parseState, parseValueInput, ROOT_FILTER, rowsQuery, stateFromQuery, stateToSearch, valueFilter, type ExplorerState } from './url.ts'
+import { addFilter, aggQuery, explorerHref, tailHref, tailSearch, decodeFilter, defaultState, encodeFilter, histogramQuery, parseState, parseValueInput, ROOT_FILTER, rowsQuery, stateFromQuery, stateToSearch, valueFilter, type ExplorerState } from './url.ts'
 
 describe('URL ↔ state', () => {
   it('round trips every part of the state', () => {
@@ -92,5 +92,30 @@ describe('filter helpers', () => {
     expect(parseValueInput('', 'string', 'eq')).toBeNull()
     expect(parseValueInput('', 'string', 'exists')).toBe(true)
     expect(parseValueInput('2026-11-28', 'timestamp', 'gt')).toBeNull()
+  })
+})
+
+describe('Explorer ⇄ Tail', () => {
+  const st: ExplorerState = {
+    ...defaultState('spans'),
+    project: 'demo',
+    range: { last: '1h' },
+    filters: [{ field: 'service', op: 'eq', value: 'api' }],
+    search: 'GET',
+    agg: { fn: 'count' },
+    groupBy: ['service'],
+  }
+
+  it('the tail keeps the project, signal, filters and search, and drops the range and aggregate', () => {
+    const back = parseState(new URL(tailHref(st), 'http://x').search, 'logs')
+    expect(back).toEqual({ ...defaultState('spans'), project: 'demo', filters: st.filters, search: 'GET' })
+    expect(tailSearch(defaultState())).toBe('')
+    expect(tailHref(defaultState())).toBe('/tail')
+  })
+
+  it('the explorer link opens the same filters over the default range', () => {
+    const href = explorerHref({ project: 'demo', signal: 'spans', filters: st.filters, search: 'GET' })
+    expect(href.startsWith('/?')).toBe(true)
+    expect(parseState(href.slice(1))).toEqual({ ...defaultState('spans'), project: 'demo', filters: st.filters, search: 'GET' })
   })
 })
