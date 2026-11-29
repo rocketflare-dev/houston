@@ -86,6 +86,9 @@ lists them), `attr.<key>` and `res.<key>`; promoted OpenTelemetry keys map to th
 typed by the text: `42` is a number, `true` a boolean, `"42"` a string. Other words are the free-text search (body for
 logs, name for spans), or use `--search`.
 
+`houston trace` prints a text waterfall. Each row starts with a one-character span type: `D` database, `A` AI,
+`H` HTTP in, `→` HTTP out, `Q` queue, `C` cron, `R` RPC, `·` internal.
+
 Time: `--since 15m` (the default), or `--from` / `--to` as ISO times, epoch ms or durations ago (`--from 2h --to 1h`).
 At most 30 days. Each search prints its cost on stderr (`50 rows · 2.1 s · 1.9 MB scanned`): it's the data scanned, so
 narrow windows and filters are cheaper as well as faster.
