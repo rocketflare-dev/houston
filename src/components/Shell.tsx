@@ -4,39 +4,40 @@ import { useSession } from '../store/session'
 import { useChrome } from '../store/chrome'
 import { useTimeRange } from '../store/range'
 import { dashboardsHref } from '../lib/dashboards'
+import { Icon, type IconName } from './Icon'
 import { LogoMark } from './LogoMark'
 import { ThemeSwitch } from './ThemeSwitch'
 import { TimeRangePicker } from './TimeRangePicker'
 
-type NavItem = { href: string | (() => string); label: string; match: Route['name'][] }
+type NavItem = { href: string | (() => string); label: string; icon: IconName; match: Route['name'][] }
 
 // Home alone, then Analysis first; Settings only for admins
 const NAV: { heading?: string; admin?: boolean; items: NavItem[] }[] = [
-  { items: [{ href: '/', label: 'Home', match: ['home'] }] },
+  { items: [{ href: '/', label: 'Home', icon: 'home', match: ['home'] }] },
   {
     heading: 'Analysis',
     items: [
       // the dashboard last opened, else Houston overview
-      { href: dashboardsHref, label: 'Dashboards', match: ['dashboards', 'dashboard'] },
-      { href: '/notebooks', label: 'Notebooks', match: ['notebooks', 'notebook'] },
+      { href: dashboardsHref, label: 'Dashboards', icon: 'squares', match: ['dashboards', 'dashboard'] },
+      { href: '/notebooks', label: 'Notebooks', icon: 'bookOpen', match: ['notebooks', 'notebook'] },
     ],
   },
   {
     heading: 'Observability',
     items: [
-      { href: '/explorer', label: 'Explorer', match: ['explorer'] },
-      { href: '/traces', label: 'Traces', match: ['traces', 'trace'] },
-      { href: '/services', label: 'Services', match: ['services'] },
-      { href: '/tail', label: 'Tail', match: ['tail'] },
-      { href: '/monitors', label: 'Monitors', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit', 'channels'] },
+      { href: '/explorer', label: 'Explorer', icon: 'search', match: ['explorer'] },
+      { href: '/traces', label: 'Traces', icon: 'bars', match: ['traces', 'trace'] },
+      { href: '/services', label: 'Services', icon: 'serverStack', match: ['services'] },
+      { href: '/tail', label: 'Tail', icon: 'signal', match: ['tail'] },
+      { href: '/monitors', label: 'Monitors', icon: 'bellAlert', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit', 'channels'] },
     ],
   },
   {
     heading: 'Settings',
     admin: true,
     items: [
-      { href: '/projects', label: 'Projects', match: ['projects', 'project'] },
-      { href: '/admin/users', label: 'Admin', match: ['adminUsers'] },
+      { href: '/projects', label: 'Projects', icon: 'folder', match: ['projects', 'project'] },
+      { href: '/admin/users', label: 'Admin', icon: 'users', match: ['adminUsers'] },
     ],
   },
 ]
@@ -122,11 +123,12 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <div className="flex flex-col gap-3">
           {NAV.filter((g) => !g.admin || user?.isAdmin).map((g) => (
             <div key={g.heading ?? 'home'} className="flex flex-col gap-0.5">
-              {g.heading && <span className="rail-muted px-1.5 pb-0.5 text-[11px] font-medium uppercase tracking-wide">{g.heading}</span>}
+              {g.heading && <span className="rail-muted px-1.5 pb-0.5 text-[11px] font-bold uppercase tracking-wider">{g.heading}</span>}
               <ul className="flex flex-col gap-0.5" aria-label={g.heading}>
                 {g.items.map((n) => (
                   <li key={n.label}>
-                    <a href={typeof n.href === 'string' ? n.href : n.href()} onClick={onLinkClick} className="rail-item" aria-current={n.match.includes(route.name) ? 'page' : undefined}>
+                    <a href={typeof n.href === 'string' ? n.href : n.href()} onClick={onLinkClick} className="rail-item flex items-center gap-2" aria-current={n.match.includes(route.name) ? 'page' : undefined}>
+                      <Icon name={n.icon} className="size-4" />
                       {n.label}
                     </a>
                   </li>
