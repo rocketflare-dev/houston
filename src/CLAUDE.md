@@ -34,6 +34,17 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `Verify.tsx` share `AuthFrame` (split form and rail-toned panel). `Placeholder.tsx` is the Not found page.
 
 ## Components and lib
+- The time range is app-wide (`store/range.ts`, localStorage `hs:range`; rules in `shared/query/range.ts`):
+  `useGlobalRange` (in `useExplorerState`) shows the URL's range when it has one and remembers it, else the remembered
+  one, written into the URL (replace) so links stay shareable. Services follows a relative range (`?window=` sets it);
+  an absolute one shows its default. Links that should keep the user's range (Tail → Explorer) carry none.
+- Results columns (Explorer and Tail; `shared/columns.ts`, `store/columns.ts` in localStorage `hs:columns` per signal,
+  `lib/columns.ts`): defaults add Method, Route, Status and a muted `key=value` Attributes summary (spans: duration
+  too); empty defaults hide. `ColumnEditor` in the table head adds (columns, `attr.`/`res.` keys seen), reorders,
+  removes, resets. `?cols=` wins for the view; remembered non-default columns are written into the URL (replace).
+  Saved queries keep them (`columns`). Traces and the trace's logs keep fixed columns.
+- `HistogramPanel` shades the last `SEARCH_LAG_MS` (`shared/freshness.ts`, 2 min) when the window reaches it: band,
+  dashed edge, muted buckets, a note pointing to Tail.
 - `components/Shell.tsx`: the rail, the project switcher (`useSession`, localStorage `hs:project`), `ThemeSwitch`.
 - `lib/explorer.ts`: `useProjectParam` (keeps `?project=` and the switcher in step: a link opens its project, switching
   rewrites the URL), `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,

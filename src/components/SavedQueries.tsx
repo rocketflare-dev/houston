@@ -5,10 +5,10 @@ import { useAsync } from '../lib/useAsync'
 import { formatTime } from '../../shared/format'
 import { Popover } from './Popover'
 
-type Saved = { id: string; name: string; query: QueryInput; updatedAt: number }
+type Saved = { id: string; name: string; query: QueryInput; columns?: string[] | null; updatedAt: number }
 
-/** Save the current query, open or delete saved ones (per project, shared by the team). */
-export function SavedQueries({ project, current, onOpen }: { project: string | null; current: QueryInput; onOpen(q: QueryInput): void }) {
+/** Save the current query (with the table's columns), open or delete saved ones (per project, shared by the team). */
+export function SavedQueries({ project, current, columns, onOpen }: { project: string | null; current: QueryInput; columns?: string[]; onOpen(q: QueryInput, columns: string[] | null): void }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -19,7 +19,7 @@ export function SavedQueries({ project, current, onOpen }: { project: string | n
     if (!project) return
     setError(null)
     try {
-      await api(withProject('/saved-queries', project), { body: { name, query: current } })
+      await api(withProject('/saved-queries', project), { body: { name, query: current, ...(columns && { columns }) } })
       setName('')
       list.reload()
     } catch (err) {
@@ -75,7 +75,7 @@ export function SavedQueries({ project, current, onOpen }: { project: string | n
                 type="button"
                 className="btn btn-ghost btn-xs min-w-0 flex-1 justify-start font-normal"
                 onClick={() => {
-                  onOpen(q.query)
+                  onOpen(q.query, q.columns ?? null)
                   setOpen(false)
                 }}
               >

@@ -2,8 +2,13 @@
 //   ?project=demo&signal=spans&last=15m | from=<ms>&to=<ms>
 //   &f=service~eq~"api"&f=http_status~gte~500   (field ~ op ~ JSON value; `~` can't appear in a field)
 //   &q=timeout   &agg=p95:duration_ns&by=service,http_route   &all=1 (Traces: every span, not just roots)
+//   &cols=ts,service,attr.user.id   (results table columns; absent = the user's own)
 // Anything that doesn't parse is dropped, never thrown: a hand-edited link still opens.
-import { AGG_FNS, DURATION_RE, durationMs, MAX_WINDOW_MS, OPS, parseField, type AggFn, type Filter, type Op, type QueryInput, type Signal, type TimeRange } from './ast.ts'
+import { AGG_FNS, OPS, parseField, type AggFn, type Filter, type Op, type QueryInput, type Signal, type TimeRange } from './ast.ts'
+import { DEFAULT_RANGE, rangeFromSearch } from './range.ts'
+import { colsParam, parseColsParam } from '../columns.ts'
+
+export { DEFAULT_RANGE }
 
 export type ExplorerSignal = Extract<Signal, 'logs' | 'spans'>
 
@@ -18,9 +23,9 @@ export type ExplorerState = {
   groupBy: string[]
   /** Traces list: every span instead of root spans only */
   allSpans?: boolean
+  /** results table columns from the link (`shared/columns.ts`); absent = the remembered ones */
+  columns?: string[]
 }
-
-export const DEFAULT_RANGE: TimeRange = { last: '15m' }
 
 export const defaultState = (signal: ExplorerSignal = 'logs'): ExplorerState => ({ signal, range: DEFAULT_RANGE, filters: [], search: '', groupBy: [] })
 
@@ -57,11 +62,7 @@ export function parseState(search: string | URLSearchParams, fallbackSignal: Exp
   const st = defaultState(signal)
   const project = p.get('project')
   if (project && /^[a-z0-9-]{1,64}$/.test(project)) st.project = project
-  const last = p.get('last')
-  const from = Number(p.get('from'))
-  const to = Number(p.get('to'))
-  if (p.has('from') && p.has('to') && Number.isInteger(from) && Number.isInteger(to) && from >= 0 && to > from && to - from <= MAX_WINDOW_MS) st.range = { from, to }
-  else if (last && DURATION_RE.test(last) && durationMs(last) > 0 && durationMs(last) <= MAX_WINDOW_MS) st.range = { last }
+  st.range = rangeFromSearch(p) ?? st.range
   st.filters = p
     .getAll('f')
     .map((f) => decodeFilter(f, signal))
@@ -80,6 +81,8 @@ export function parseState(search: string | URLSearchParams, fallbackSignal: Exp
     .filter((g) => g && parseField(signal, g))
     .slice(0, 3)
   if (p.get('all') === '1') st.allSpans = true
+  const cols = parseColsParam(signal, p.get('cols'))
+  if (cols) st.columns = cols
   return st
 }
 
@@ -98,6 +101,7 @@ export function stateToSearch(st: ExplorerState, defaultSignal: ExplorerSignal =
   if (st.agg) p.set('agg', st.agg.field ? `${st.agg.fn}:${st.agg.field}` : st.agg.fn)
   if (st.groupBy.length) p.set('by', st.groupBy.join(','))
   if (st.allSpans) p.set('all', '1')
+  if (st.columns?.length) p.set('cols', colsParam(st.columns))
   return p.toString()
 }
 
@@ -188,19 +192,23 @@ export const OP_LABEL: Record<Op, string> = {
   exists: 'exists',
 }
 
-/** The Tail's query string (without `?`): project, signal, filters and search; no time range or aggregate. */
-export function tailSearch(st: Pick<ExplorerState, 'project' | 'signal' | 'filters' | 'search'>): string {
+/** The Tail's query string (without `?`): project, signal, filters, search and columns; no time range or aggregate. */
+export function tailSearch(st: Pick<ExplorerState, 'project' | 'signal' | 'filters' | 'search' | 'columns'>): string {
   const p = new URLSearchParams()
   if (st.project) p.set('project', st.project)
   if (st.signal !== 'logs') p.set('signal', st.signal)
   for (const f of st.filters) p.append('f', encodeFilter(f))
   if (st.search) p.set('q', st.search)
+  if (st.columns?.length) p.set('cols', colsParam(st.columns))
   return p.toString()
 }
 
 /** Explorer → Tail: the same filters, live. */
 export const tailHref = (st: ExplorerState) => '/tail' + (tailSearch(st) ? '?' + tailSearch(st) : '')
 
-/** Tail → Explorer: the same filters over the last 15 minutes. */
-export const explorerHref = (st: Pick<ExplorerState, 'project' | 'signal' | 'filters' | 'search'>) =>
-  '/?' + stateToSearch({ ...defaultState(st.signal), project: st.project, filters: st.filters, search: st.search })
+/** Tail → Explorer: the same filters, no range (the Explorer uses the remembered one). */
+export function explorerHref(st: Pick<ExplorerState, 'project' | 'signal' | 'filters' | 'search' | 'columns'>): string {
+  const p = new URLSearchParams(stateToSearch({ ...defaultState(st.signal), project: st.project, filters: st.filters, search: st.search, columns: st.columns }))
+  p.delete('last')
+  return '/?' + p.toString()
+}

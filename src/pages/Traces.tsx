@@ -23,7 +23,7 @@ export function Traces() {
   const { st, set, project } = useExplorerState('spans')
   const [nonce, setNonce] = useState(0)
   // the project param isn't part of the run: adding it to the URL mustn't re-run the query
-  const range = useResolvedRange(st.range, stateToSearch({ ...st, project: undefined }) + '|' + nonce)
+  const range = useResolvedRange(st.range, stateToSearch({ ...st, project: undefined, columns: undefined }) + '|' + nonce)
   const searchRef = useRef<HTMLInputElement>(null)
   useSlashFocus(searchRef)
 

@@ -1,12 +1,16 @@
 import { useMemo } from 'react'
+import { lagBand, SEARCH_LAG_TEXT } from '../../shared/freshness'
 import { toBuckets, type BucketRow, type Series } from '../../shared/chart'
 import { assignSeries, SEVERITY_ORDER, seriesVar, severityTone, statusTone, toneVar } from '../../shared/colors'
 import { formatCount, formatDuration, formatPercent } from '../../shared/format'
 import type { AggFn } from '../../shared/query/ast'
 import { ApiError } from '../lib/api'
+import { onLinkClick } from '../lib/router'
 import type { Async } from '../lib/useAsync'
 import { ErrorState } from './States'
 import { Legend, TimeChart } from './TimeChart'
+
+const LAG_NOTE = `Still arriving: search lags ingest by ${SEARCH_LAG_TEXT}. Live tail shows it now.`
 
 export type HistogramResult = { buckets: BucketRow[]; bucketSeconds: number; topN: number | null; meta: { from: number; to: number; ms: number; bytesScanned: number } }
 
@@ -54,6 +58,11 @@ export function HistogramPanel({
     return field ? seriesVar(colors.get(s.key) ?? 1) : seriesVar(1)
   }
   const format = aggFormat(agg)
+  // the band is measured from when the result arrived (≈ when the query ran), not from each re-render
+  const asOf = useMemo(() => (d ? Date.now() : 0), [d])
+  const cf = d?.meta.from ?? from
+  const ct = d?.meta.to ?? to
+  const band = d ? lagBand(cf, ct, asOf) : null
   // the results pane says it already
   if (hist.error instanceof ApiError && hist.error.code === 'not_configured') return null
   if (hist.error) return <ErrorState error={hist.error} onRetry={hist.reload} />
@@ -62,8 +71,9 @@ export function HistogramPanel({
     <div className="flex flex-col gap-1">
       <TimeChart
         buckets={buckets}
-        from={d?.meta.from ?? from}
-        to={d?.meta.to ?? to}
+        from={cf}
+        to={ct}
+        band={band && { ...band, title: LAG_NOTE }}
         colorOf={colorOf}
         mode={mode === 'lines' ? 'lines' : 'stacked'}
         height={height}
@@ -74,7 +84,17 @@ export function HistogramPanel({
       />
       <div className="flex items-start gap-3">
         <Legend series={buckets.series} colorOf={colorOf} format={mode === 'lines' ? null : format} onPick={onPick} />
-        {hasOther && d?.topN && <span className="text-muted ms-auto shrink-0 text-[12px]">Top {d.topN} by rows; the rest are summed as “other”.</span>}
+        {band && (
+          <span className="text-muted ms-auto flex shrink-0 items-center gap-1.5 text-[12px]">
+            <span className="lag-swatch" aria-hidden />
+            Still arriving: search lags ingest by {SEARCH_LAG_TEXT}.{' '}
+            <a href="/tail" onClick={onLinkClick} className="link">
+              Live tail
+            </a>{' '}
+            shows it now.
+          </span>
+        )}
+        {hasOther && d?.topN && <span className={`text-muted shrink-0 text-[12px] ${band ? '' : 'ms-auto'}`}>Top {d.topN} by rows; the rest are summed as “other”.</span>}
       </div>
     </div>
   )

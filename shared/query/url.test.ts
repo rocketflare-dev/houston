@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { querySchema } from './ast.ts'
 import { addFilter, aggQuery, explorerHref, tailHref, tailSearch, decodeFilter, defaultState, encodeFilter, histogramQuery, parseState, parseValueInput, ROOT_FILTER, rowsQuery, stateFromQuery, stateToSearch, valueFilter, type ExplorerState } from './url.ts'
+import { rangeFromSearch } from './range.ts'
 
 describe('URL ↔ state', () => {
   it('round trips every part of the state', () => {
@@ -18,6 +19,7 @@ describe('URL ↔ state', () => {
       agg: { fn: 'p95', field: 'duration_ns' },
       groupBy: ['service', 'attr.http.route'],
       allSpans: true,
+      columns: ['ts', 'name', 'attr.user.id', '@attrs'],
     }
     expect(parseState(stateToSearch(st))).toEqual(st)
     expect(parseState(stateToSearch({ ...defaultState(), range: { last: '1h' } }))).toEqual({ ...defaultState(), range: { last: '1h' } })
@@ -29,7 +31,7 @@ describe('URL ↔ state', () => {
   })
 
   it('drops what does not parse instead of throwing', () => {
-    const st = parseState('signal=metrics&last=99y&from=5&f=nope~eq~1&f=service~zz~1&f=service~eq~{bad&f=service~eq~{"a":1}&f=service&agg=median&by=ts%27,x&project=Bad%20Slug')
+    const st = parseState('signal=metrics&last=99y&from=5&f=nope~eq~1&f=service~zz~1&f=service~eq~{bad&f=service~eq~{"a":1}&f=service&agg=median&by=ts%27,x&project=Bad%20Slug&cols=nope,,')
     expect(st).toEqual(defaultState())
     expect(parseState('agg=count&by=service,nope').groupBy).toEqual(['service'])
     expect(parseState('from=2000&to=1000').range).toEqual({ last: '15m' })
@@ -113,9 +115,10 @@ describe('Explorer ⇄ Tail', () => {
     expect(tailHref(defaultState())).toBe('/tail')
   })
 
-  it('the explorer link opens the same filters over the default range', () => {
+  it('the explorer link opens the same filters and leaves the range to the remembered one', () => {
     const href = explorerHref({ project: 'demo', signal: 'spans', filters: st.filters, search: 'GET' })
     expect(href.startsWith('/?')).toBe(true)
+    expect(rangeFromSearch(href.slice(2))).toBeNull()
     expect(parseState(href.slice(1))).toEqual({ ...defaultState('spans'), project: 'demo', filters: st.filters, search: 'GET' })
   })
 })

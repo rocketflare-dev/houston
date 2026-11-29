@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { assignSeries } from '../../shared/colors'
+import { SEARCH_LAG_TEXT } from '../../shared/freshness'
+import { cleanColumns, isDefaultColumns } from '../../shared/columns'
 import { formatBytes, formatCount, formatMs } from '../../shared/format'
 import { parseField, type AggFn, type QueryInput } from '../../shared/query/ast'
 import { facetWindow } from '../../shared/query/fields'
@@ -8,13 +10,14 @@ import { AggControls, aggLabel } from '../components/AggControls'
 import { AskBar } from '../components/AskBar'
 import { FilterBar } from '../components/FilterBar'
 import { aggFormat, HistogramPanel, type HistogramResult } from '../components/HistogramPanel'
-import { logColumns, ResultsTable, spanColumns, type Row } from '../components/Results'
+import { ColumnEditor, ResultsTable, shownColumns, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
 import { SavedQueries } from '../components/SavedQueries'
 import { PageHeader } from '../components/Shell'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { TimeRangePicker } from '../components/TimeRangePicker'
 import { api, withProject } from '../lib/api'
+import { useTableColumns } from '../lib/columns'
 import { useExplorerState, useResolvedRange, useSlashFocus } from '../lib/explorer'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
@@ -32,14 +35,15 @@ const seen: Record<ExplorerSignal, Row[]> = { logs: [], spans: [] }
 function forSignal(st: ExplorerState, signal: ExplorerSignal): Partial<ExplorerState> {
   const ok = (f: string) => !!parseField(signal, f)
   const agg = st.agg && (!st.agg.field || ok(st.agg.field)) ? st.agg : st.agg ? { fn: 'count' as AggFn } : undefined
-  return { signal, filters: st.filters.filter((f) => ok(f.field)), groupBy: st.groupBy.filter(ok), agg }
+  return { signal, filters: st.filters.filter((f) => ok(f.field)), groupBy: st.groupBy.filter(ok), agg, columns: undefined }
 }
 
 export function Explorer() {
   const { st, set, project } = useExplorerState('logs')
   const [nonce, setNonce] = useState(0)
-  // the project param isn't part of the run: adding it to the URL mustn't re-run the query
-  const range = useResolvedRange(st.range, stateToSearch({ ...st, project: undefined }) + '|' + nonce)
+  // the project param and the columns aren't part of the run: changing them in the URL mustn't re-run the query
+  const range = useResolvedRange(st.range, stateToSearch({ ...st, project: undefined, columns: undefined }) + '|' + nonce)
+  const columns = useTableColumns(st.signal, st.columns, (c) => set({ columns: c }, true))
   const searchRef = useRef<HTMLInputElement>(null)
   useSlashFocus(searchRef)
   const [picked, setPicked] = useState<{ row: Row; project: string | null } | null>(null)
@@ -95,7 +99,16 @@ export function Explorer() {
         <a className="btn btn-sm" href={'/monitors/new?' + stateToSearch({ ...st, project: project ?? undefined })} onClick={onLinkClick} title="Alert on this query">
           Create monitor
         </a>
-        <SavedQueries project={project} current={savedQuery} onOpen={(q) => (setSelected(null), navigate('/?' + stateToSearch(stateFromQuery(q, project ?? undefined))))} />
+        <SavedQueries
+          project={project}
+          current={savedQuery}
+          columns={isDefaultColumns(st.signal, columns.cols) ? undefined : columns.cols}
+          onOpen={(q, cols) => {
+            setSelected(null)
+            const next = stateFromQuery(q, project ?? undefined)
+            navigate('/?' + stateToSearch({ ...next, columns: cleanColumns(next.signal, cols) ?? undefined }))
+          }}
+        />
       </PageHeader>
       <AskBar project={project} st={st} rows={seen[st.signal]} onApply={(next) => (setSelected(null), set(next))} />
       <FilterBar
@@ -135,7 +148,7 @@ export function Explorer() {
             rows.loading ? <Loading label="Querying…" /> : <Empty>Pick a project to search.</Empty>
           ) : !list.length ? (
             <Empty>
-              Nothing matches in this time range. Widen the range or remove a filter; the newest rows can take a minute or two to show up (see{' '}
+              Nothing matches in this time range. Widen the range or remove a filter; the newest rows can take {SEARCH_LAG_TEXT} to show up (see{' '}
               <a href="/tail" onClick={onLinkClick} className="link">
                 Tail
               </a>
@@ -146,7 +159,8 @@ export function Explorer() {
           ) : (
             <ResultsTable
               rows={list}
-              columns={st.signal === 'logs' ? logColumns(color) : spanColumns(color, maxNs)}
+              columns={shownColumns(st.signal, columns.cols, list, { color, maxNs })}
+              tools={<ColumnEditor signal={st.signal} cols={columns.cols} rows={list} onChange={columns.edit} />}
               selected={sel}
               onSelect={(r) => setSelected(r === sel ? null : r)}
               label={st.signal === 'logs' ? 'Logs' : 'Spans'}
@@ -173,7 +187,7 @@ export function StatusLine({ rows, loading, limit, unit }: { rows?: RowsResult; 
         </span>
       )}
       <span className="ms-auto">
-        Results lag ingest by about the roll interval (a minute or two); for what's happening now, use{' '}
+        Results lag ingest by {SEARCH_LAG_TEXT}; for what's happening now, use{' '}
         <a href="/tail" onClick={onLinkClick} className="link">
           Tail
         </a>

@@ -7,7 +7,8 @@ import { basinConfig, basinQuery, BasinError, ERROR_STATUS, recordQuery, type Ba
 import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, type Ctx } from './lib/query/compile'
 import { getProject } from './lib/projects'
 import { cachedFacet, storeFacet } from './lib/facets'
-import { createSaved, deleteSaved, listSaved, updateSaved } from './lib/saved-queries'
+import { createSaved, deleteSaved, getSaved, listSaved, updateSaved } from './lib/saved-queries'
+import { cleanColumns } from '../shared/columns'
 import { askRoute } from './ask'
 
 type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
@@ -150,17 +151,28 @@ const cleanName = (v: unknown) => (typeof v === 'string' && v.trim().length > 0 
 
 query.get('/saved-queries', async (c) => c.json({ queries: await listSaved(c.env.DB, c.get('projectId')) }))
 
+/** `columns` in a body: absent (undefined), null (none), or a column list for the signal; false when it's invalid. */
+const savedColumns = (v: unknown, signal: Signal): string[] | null | undefined | false => {
+  if (v === undefined || v === null) return v
+  if (signal !== 'logs' && signal !== 'spans') return false
+  return (Array.isArray(v) && v.length <= 40 && cleanColumns(signal, v)) || false
+}
+
+type SavedBody = { name?: unknown; query?: unknown; columns?: unknown }
+
 query.post('/saved-queries', async (c) => {
-  const body = await c.req.json<{ name?: unknown; query?: unknown }>().catch(() => ({}) as { name?: unknown; query?: unknown })
+  const body = await c.req.json<SavedBody>().catch(() => ({}) as SavedBody)
   const name = cleanName(body.name)
   if (!name) return c.json({ error: 'invalid_name' }, 400)
   const q = querySchema.safeParse(body.query)
   if (!q.success) return c.json({ error: 'invalid_query', issues: q.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400)
-  return c.json({ query: await createSaved(c.env.DB, c.get('projectId'), name, q.data, c.get('user').id) }, 201)
+  const columns = savedColumns(body.columns, q.data.signal)
+  if (columns === false) return c.json({ error: 'invalid_columns' }, 400)
+  return c.json({ query: await createSaved(c.env.DB, c.get('projectId'), name, q.data, c.get('user').id, Date.now(), columns ?? null) }, 201)
 })
 
 query.patch('/saved-queries/:id', async (c) => {
-  const body = await c.req.json<{ name?: unknown; query?: unknown }>().catch(() => ({}) as { name?: unknown; query?: unknown })
+  const body = await c.req.json<SavedBody>().catch(() => ({}) as SavedBody)
   const name = body.name === undefined ? undefined : cleanName(body.name)
   if (name === null) return c.json({ error: 'invalid_name' }, 400)
   let q: Query | undefined
@@ -169,7 +181,16 @@ query.patch('/saved-queries/:id', async (c) => {
     if (!p.success) return c.json({ error: 'invalid_query', issues: p.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400)
     q = p.data
   }
-  const saved = await updateSaved(c.env.DB, c.get('projectId'), c.req.param('id'), { name, query: q })
+  let columns: string[] | null | undefined
+  if (body.columns !== undefined) {
+    // checked against the signal the query will have
+    const signal = q?.signal ?? (await getSaved(c.env.DB, c.get('projectId'), c.req.param('id')))?.query.signal
+    if (!signal) return c.json({ error: 'not_found' }, 404)
+    const cols = savedColumns(body.columns, signal)
+    if (cols === false) return c.json({ error: 'invalid_columns' }, 400)
+    columns = cols
+  }
+  const saved = await updateSaved(c.env.DB, c.get('projectId'), c.req.param('id'), { name, query: q, columns })
   return saved ? c.json({ query: saved }) : c.json({ error: 'not_found' }, 404)
 })
 

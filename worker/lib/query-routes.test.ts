@@ -211,6 +211,24 @@ describe('saved queries', () => {
     expect((await b(`/saved-queries/${q.id}?project=one`, { method: 'DELETE' })).status).toBe(404)
   })
 
+  it('keeps the table columns: cleaned for the signal, kept on rename, cleared with null, refused when invalid', async () => {
+    const created = await b('/saved-queries?project=one', { body: { name: 'Cols', query: logsQuery, columns: ['ts', 'attr.http.route', 'attr.user.id', '@attrs', 'nope'] } })
+    expect(created.status).toBe(201)
+    const { query: q } = (await created.json()) as { query: { id: string; columns: string[] | null } }
+    expect(q.columns).toEqual(['ts', 'http_route', 'attr.user.id', '@attrs'])
+    const renamed = await b(`/saved-queries/${q.id}?project=one`, { method: 'PATCH', body: { name: 'Cols 2' } })
+    expect(((await renamed.json()) as { query: { columns: unknown } }).query.columns).toEqual(q.columns)
+    expect((await b(`/saved-queries/${q.id}?project=one`, { method: 'PATCH', body: { columns: 'ts' } })).status).toBe(400)
+    expect((await b(`/saved-queries/${q.id}?project=one`, { method: 'PATCH', body: { columns: ['duration_ns'] } })).status).toBe(400)
+    const spans = await b(`/saved-queries/${q.id}?project=one`, { method: 'PATCH', body: { query: { signal: 'spans', timeRange: { last: '1h' } }, columns: ['ts', 'duration_ns'] } })
+    expect(((await spans.json()) as { query: { columns: unknown } }).query.columns).toEqual(['ts', 'duration_ns'])
+    const cleared = await b(`/saved-queries/${q.id}?project=one`, { method: 'PATCH', body: { columns: null } })
+    expect(((await cleared.json()) as { query: { columns: unknown } }).query.columns).toBeNull()
+    expect((await b('/saved-queries?project=one', { body: { name: 'x', query: logsQuery, columns: [] } })).status).toBe(400)
+    const plain = await b('/saved-queries?project=one', { body: { name: 'Plain', query: logsQuery } })
+    expect(((await plain.json()) as { query: { columns: unknown } }).query.columns).toBeNull()
+  })
+
   it('refuses bad names and bad ASTs', async () => {
     expect((await b('/saved-queries?project=one', { body: { name: '', query: logsQuery } })).status).toBe(400)
     expect((await b('/saved-queries?project=one', { body: { name: 'x', query: { signal: 'logs' } } })).status).toBe(400)

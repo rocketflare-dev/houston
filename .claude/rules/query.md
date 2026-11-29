@@ -49,8 +49,9 @@ these helpers.
   `where`/`scope` or the margin.
 
 ## Freshness
-Rows are visible ~70 s p50 / ~95 s p95 after ingest (60 s roll). Monitor windows end at `now − EVAL_LAG_MS` (3 min);
-the CLI says search lags 1–2 min; the live tail exists because of this.
+Rows are visible ~70 s p50 / ~95 s p95 after ingest (60 s roll). Charts shade the last `SEARCH_LAG_MS` (2 min,
+`shared/freshness.ts`) as still arriving; monitor windows end at `now − EVAL_LAG_MS` (3 min, the search lag plus a
+minute); the CLI says search lags 1–2 min; the live tail exists because of this.
 
 ## Matcher parity
 `shared/query/match.ts` evaluates the same AST in memory for the tail and must agree with the compiled SQL. A new op,

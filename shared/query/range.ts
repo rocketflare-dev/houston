@@ -1,0 +1,96 @@
+// The app-wide time range: what the URL says wins for that view (and is remembered), a URL without one uses the
+// remembered range, and the remembered value is read back defensively (an old or hand-edited value falls back).
+import { DURATION_RE, durationMs, MAX_WINDOW_MS, type TimeRange } from './ast.ts'
+
+export const DEFAULT_RANGE: TimeRange = { last: '15m' }
+
+/** localStorage key of the remembered range. */
+export const RANGE_KEY = 'hs:range'
+
+/** A range the query API accepts (1s–30d relative, or from < to within 30 days), copied; anything else null. */
+export function validRange(r: unknown): TimeRange | null {
+  if (!r || typeof r !== 'object') return null
+  const o = r as Record<string, unknown>
+  if ('last' in o) {
+    const last = o.last
+    if (typeof last !== 'string' || !DURATION_RE.test(last)) return null
+    const ms = durationMs(last)
+    return ms > 0 && ms <= MAX_WINDOW_MS ? { last } : null
+  }
+  const { from, to } = o
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return null
+  const f = from as number
+  const t = to as number
+  return f >= 0 && t > f && t - f <= MAX_WINDOW_MS ? { from: f, to: t } : null
+}
+
+/** The range a query string states (`from`+`to` before `last`), or null when it states none that parses. */
+export function rangeFromSearch(search: string | URLSearchParams): TimeRange | null {
+  const p = typeof search === 'string' ? new URLSearchParams(search) : search
+  if (p.has('from') && p.has('to')) {
+    const abs = validRange({ from: Number(p.get('from')), to: Number(p.get('to')) })
+    if (abs) return abs
+  }
+  const last = p.get('last')
+  return last ? validRange({ last }) : null
+}
+
+/** A query string (with or without `?`, returned without) with its range set to `r`, everything else kept. */
+export function withRange(search: string, r: TimeRange): string {
+  const p = new URLSearchParams(search)
+  p.delete('last')
+  p.delete('from')
+  p.delete('to')
+  if ('last' in r) p.set('last', r.last)
+  else {
+    p.set('from', String(r.from))
+    p.set('to', String(r.to))
+  }
+  return p.toString()
+}
+
+export const sameRange = (a: TimeRange, b: TimeRange) =>
+  'last' in a ? 'last' in b && a.last === b.last : 'from' in b && a.from === b.from && a.to === b.to
+
+/** The stored form: versioned, so a later shape can be told apart. */
+export const storeRange = (r: TimeRange) => JSON.stringify({ v: 1, range: r })
+
+/** The remembered range from its stored form; missing, old, broken or out-of-bounds values give the default. */
+export function parseStoredRange(raw: string | null | undefined): TimeRange {
+  if (!raw) return DEFAULT_RANGE
+  try {
+    const o = JSON.parse(raw) as { v?: unknown; range?: unknown }
+    return (o && o.v === 1 && validRange(o.range)) || DEFAULT_RANGE
+  } catch {
+    return DEFAULT_RANGE
+  }
+}
+
+/**
+ * The range a view shows: the URL's when it states one (a shared link, back/forward, a link from a monitor or the
+ * CLI), else the remembered one. `remember` is the range to store (the URL's, when it differs); `fill` asks for the URL
+ * to be rewritten with the range (replace), so the address bar is always a shareable link.
+ */
+export function pickRange(fromUrl: TimeRange | null, remembered: TimeRange): { range: TimeRange; remember: TimeRange | null; fill: boolean } {
+  if (fromUrl) return { range: fromUrl, remember: sameRange(fromUrl, remembered) ? null : fromUrl, fill: false }
+  return { range: remembered, remember: null, fill: true }
+}
+
+/** Longest window the Services API takes. */
+export const SERVICES_MAX_MS = 7 * 86400_000
+
+/**
+ * The Services window (`?window=`, relative only) for a range: a relative range as it is (capped at 7d); an absolute
+ * one can't be shown there, so null (the page uses its default and says so).
+ */
+export function servicesWindow(r: TimeRange): string | null {
+  if (!('last' in r)) return null
+  return durationMs(r.last) <= SERVICES_MAX_MS ? r.last : '7d'
+}
+
+/** `?window=` as Services reads it: a valid relative window up to 7d, else null. */
+export function parseServicesWindow(w: string | null): string | null {
+  if (!w || !DURATION_RE.test(w)) return null
+  const ms = durationMs(w)
+  return ms > 0 && ms <= SERVICES_MAX_MS ? w : null
+}

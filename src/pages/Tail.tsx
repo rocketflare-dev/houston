@@ -6,10 +6,11 @@ import { addFilter, explorerHref, parseState, tailSearch, valueFilter, type Expl
 import { PAGE_ROWS } from '../../shared/tail'
 import { AskBar } from '../components/AskBar'
 import { FilterBar } from '../components/FilterBar'
-import { logColumns, ResultsTable, spanColumns, type Row } from '../components/Results'
+import { ColumnEditor, ResultsTable, shownColumns, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
 import { PageHeader } from '../components/Shell'
 import { Empty } from '../components/States'
+import { useTableColumns } from '../lib/columns'
 import { useProjectParam, useSlashFocus } from '../lib/explorer'
 import { navigate, onLinkClick, useSearch } from '../lib/router'
 import { useTail, type TailView } from '../lib/tail'
@@ -22,10 +23,10 @@ export function Tail() {
   const project = useProjectParam()
   const st = useMemo(() => parseState(search, 'logs'), [search])
   const set = useCallback(
-    (patch: Partial<ExplorerState>) => {
+    (patch: Partial<ExplorerState>, replace = false) => {
       const next = { ...parseState(location.search, 'logs'), ...patch, project: project ?? undefined }
       const qs = tailSearch(next)
-      navigate('/tail' + (qs ? '?' + qs : ''))
+      navigate('/tail' + (qs ? '?' + qs : ''), replace)
     },
     [project],
   )
@@ -46,6 +47,8 @@ export function Tail() {
   const services = useMemo(() => assignSeries(rows.map((r) => String(r.service ?? ''))), [rows])
   const color = useCallback((s: unknown) => services.get(String(s ?? '')), [services])
   const maxNs = st.signal === 'spans' ? Math.max(0, ...rows.map((r) => Number(r.duration_ns) || 0)) : 0
+  const columns = useTableColumns(st.signal, st.columns, (c) => set({ columns: c }, true))
+  const tableCols = useMemo(() => shownColumns(st.signal, columns.cols, rows, { color, maxNs }), [st.signal, columns.cols, rows, color, maxNs])
 
   // a new query starts at the top, live
   useEffect(() => {
@@ -62,7 +65,7 @@ export function Tail() {
   const switchSignal = (signal: ExplorerSignal) => {
     if (signal === st.signal) return
     setPicked(null)
-    set({ signal, filters: st.filters.filter((f) => !!parseField(signal, f.field)) })
+    set({ signal, filters: st.filters.filter((f) => !!parseField(signal, f.field)), columns: undefined })
   }
   const onFilter = (field: string, value: unknown, exclude: boolean) => set({ filters: addFilter(st.filters, valueFilter(field, value, exclude)) })
 
@@ -79,7 +82,7 @@ export function Tail() {
         <button type="button" className="btn btn-sm" aria-pressed={paused} onClick={() => (paused ? jumpToLive() : setPaused(true))} title={paused ? 'Resume the stream' : 'Hold new rows'}>
           {paused ? 'Resume' : 'Pause'}
         </button>
-        <a className="btn btn-sm" href={explorerHref({ project: project ?? undefined, signal: st.signal, filters: st.filters, search: st.search })} onClick={onLinkClick}>
+        <a className="btn btn-sm" href={explorerHref({ project: project ?? undefined, signal: st.signal, filters: st.filters, search: st.search, columns: st.columns })} onClick={onLinkClick}>
           Open in Explorer
         </a>
       </PageHeader>
@@ -119,7 +122,8 @@ export function Tail() {
               <ResultsTable
                 rows={rows}
                 rowKey={(r) => keys.get(r) ?? 0}
-                columns={st.signal === 'logs' ? logColumns(color) : spanColumns(color, maxNs)}
+                columns={tableCols}
+                tools={<ColumnEditor signal={st.signal} cols={columns.cols} rows={rows} onChange={columns.edit} />}
                 selected={selected}
                 onSelect={(r) => setPicked(r === selected ? null : { row: r, key: selKey })}
                 label={st.signal === 'logs' ? 'Live logs' : 'Live spans'}

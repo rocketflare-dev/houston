@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { parseState, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
 import { resolveRange, type TimeRange } from '../../shared/query/ast'
+import { pickRange, rangeFromSearch, withRange } from '../../shared/query/range'
 import { navigate, useSearch } from './router'
 import { useSession } from '../store/session'
+import { useTimeRange } from '../store/range'
 
 /**
  * Keeps `?project=` in the URL and the switcher in step: a link with a project opens that project; switching
@@ -28,14 +30,36 @@ export function useProjectParam(): string | null {
   return current
 }
 
-/** Explorer/Traces query state from the URL; `set` pushes a new history entry (replace for small tweaks). */
+/**
+ * The page's time range: the URL's when it has one (remembered app-wide), else the remembered one, written into the
+ * URL (replace) so the address bar stays a shareable link.
+ */
+export function useGlobalRange(): TimeRange {
+  const search = useSearch()
+  const remembered = useTimeRange((s) => s.range)
+  const setRange = useTimeRange((s) => s.setRange)
+  const fromUrl = rangeFromSearch(search)
+  const pick = pickRange(fromUrl, remembered)
+  const key = JSON.stringify(pick)
+  useEffect(() => {
+    const { remember, fill, range } = JSON.parse(key) as ReturnType<typeof pickRange>
+    if (remember) setRange(remember)
+    if (fill) navigate(location.pathname + '?' + withRange(location.search, range), true)
+  }, [key, setRange])
+  return pick.range
+}
+
+/** Explorer/Traces query state from the URL and the global range; `set` pushes a new history entry (replace for small tweaks). */
 export function useExplorerState(defaultSignal: ExplorerSignal) {
   const search = useSearch()
   const project = useProjectParam()
-  const st = useMemo(() => parseState(search, defaultSignal), [search, defaultSignal])
+  const range = useGlobalRange()
+  const rangeKey = JSON.stringify(range)
+  const st = useMemo(() => ({ ...parseState(search, defaultSignal), range: JSON.parse(rangeKey) as TimeRange }), [search, defaultSignal, rangeKey])
   const set = useCallback(
     (patch: Partial<ExplorerState>, replace = false) => {
-      const next = { ...parseState(location.search, defaultSignal), ...patch }
+      const range = rangeFromSearch(location.search) ?? useTimeRange.getState().range
+      const next = { ...parseState(location.search, defaultSignal), range, ...patch }
       if (project) next.project = project
       navigate(location.pathname + '?' + stateToSearch(next, defaultSignal), replace)
     },

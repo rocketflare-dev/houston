@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { localOffsetMs, niceTicks, seriesMax, stackTotals, timeTicks, zoomRange, type Buckets, type Series } from '../../shared/chart'
 import { formatCount, formatTime } from '../../shared/format'
+import { inBand } from '../../shared/freshness'
 
 const M = { top: 6, right: 8, bottom: 16 }
 
@@ -34,6 +35,7 @@ export function TimeChart({
   format = formatCount,
   busy,
   marks = [],
+  band = null,
 }: {
   buckets: Buckets
   from: number
@@ -47,6 +49,8 @@ export function TimeChart({
   busy?: boolean
   /** Horizontal reference lines (a monitor's threshold and recovery), kept inside the y range. */
   marks?: { value: number; label: string; kind: 'threshold' | 'recovery' }[]
+  /** The stretch that may still be arriving (`lagBand`): shaded, its buckets muted. */
+  band?: { from: number; to: number; title: string } | null
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
@@ -82,6 +86,7 @@ export function TimeChart({
         {h !== null ? (
           <>
             <span className="text-base-content font-mono">{formatTime(buckets.starts[h], { date: dateTicks, millis: false })}</span>
+            {inBand(buckets.starts[h], buckets.bucketMs, band) && <span>still arriving</span>}
             {mode === 'stacked' && <span>total <span className="font-mono">{format(total)}</span></span>}
             {buckets.series
               .filter((s) => s.values[h] || s.values[h] === 0 && mode === 'lines')
@@ -150,6 +155,13 @@ export function TimeChart({
                 </text>
               </g>
             ))}
+            {band && x(band.to) > x(band.from) && (
+              <g>
+                <title>{band.title}</title>
+                <rect className="chart-lag" x={Math.max(0, x(band.from))} width={Math.min(pw, x(band.to)) - Math.max(0, x(band.from))} y={0} height={ph} />
+                <line className="chart-lag-edge" x1={Math.round(x(band.from)) + 0.5} x2={Math.round(x(band.from)) + 0.5} y1={0} y2={ph} />
+              </g>
+            )}
             {h !== null && <rect className="chart-hover" x={Math.max(0, x(buckets.starts[h]))} width={barW} y={0} height={ph} />}
             {mode === 'stacked'
               ? buckets.starts.map((t, i) => {
@@ -158,7 +170,7 @@ export function TimeChart({
                   const w = Math.min(barW, pw - bx, x(t) + barW - bx)
                   if (w <= 0) return null
                   return (
-                    <g key={t}>
+                    <g key={t} className={inBand(t, buckets.bucketMs, band) ? 'chart-arriving' : undefined}>
                       {buckets.series.map((s) => {
                         const v = s.values[i]
                         if (!v) return null
@@ -173,6 +185,8 @@ export function TimeChart({
               : buckets.series.map((s) => (
                   <path key={s.key} fill="none" stroke={colorOf(s)} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" d={linePath(s.values, buckets.starts, (t) => Math.max(0, Math.min(pw, x(t + buckets.bucketMs / 2))), y)} />
                 ))}
+            {/* lines can't mute per bucket: a veil over the band does it */}
+            {mode === 'lines' && band && x(band.to) > x(band.from) && <rect className="chart-veil" x={Math.max(0, x(band.from))} width={Math.min(pw, x(band.to)) - Math.max(0, x(band.from))} y={0} height={ph} pointerEvents="none" />}
             {drag && Math.abs(drag.x1 - drag.x0) > 1 && (
               <rect className="chart-select" x={Math.max(0, Math.min(drag.x0, drag.x1))} width={Math.min(pw, Math.max(drag.x0, drag.x1)) - Math.max(0, Math.min(drag.x0, drag.x1))} y={0} height={ph} />
             )}

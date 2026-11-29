@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { filterSchema, parseField, querySchema, type AggFn, type Filter, type Query, type QueryInput, type TimeRange } from './query/ast.ts'
 import { stateToSearch, type ExplorerState } from './query/url.ts'
+import { SEARCH_LAG_MS } from './freshness.ts'
 
 export const MONITOR_SIGNALS = ['logs', 'spans'] as const
 export type MonitorSignal = (typeof MONITOR_SIGNALS)[number]
@@ -25,9 +26,10 @@ export const RENOTIFY = [30, 60, 120, 240, 720, 1440].map((m) => m * MIN)
 
 /**
  * Data lands about a roll interval (60 s) after ingest, ~95 s at p95 (docs/basin-spike.md). Every evaluation window
- * ends this far behind now (rounded down to the minute), so it only covers data that has landed.
+ * ends this far behind now (rounded down to the minute), so it only covers data that has landed: the search lag plus
+ * a minute, since a check that runs early misses rows for good.
  */
-export const EVAL_LAG_MS = 3 * MIN
+export const EVAL_LAG_MS = SEARCH_LAG_MS + MIN
 /** A resolved group reads `resolved` for this long before it settles to `ok`. */
 export const RESOLVED_HOLD_MS = 15 * MIN
 /** A grouped monitor watches at most this many groups (the worst by value). */

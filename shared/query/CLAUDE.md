@@ -26,6 +26,9 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
   `?project=&ts=<hint ms>&span=<id>`; Services `?window=`; the Tail only `project`, `signal`, `f`, `q`. Anything that
   doesn't parse is dropped, never thrown. Also the queries built from state (`rowsQuery`, `aggQuery`,
   `histogramQuery`), filter helpers, `parseValueInput` (the typed value box), `tailHref` / `explorerHref`.
+- `range.ts`: the app-wide range: `rangeFromSearch` / `withRange` (URL ⇄ range, null when none), `pickRange` (the
+  URL's range wins and is remembered; without one, the remembered range is filled in), `parseStoredRange` /
+  `storeRange` (`{v:1, range}`; anything else gives `DEFAULT_RANGE`), `servicesWindow` (relative only, ≤ 7d).
 - `cli-filters.ts`: the CLI's `field<op>value` syntax ↔ filters (`.claude/rules/cli.md`).
 - `match.ts`: the AST's filters and search on one flattened row, for the live tail, with the compiler's semantics: SQL
   nulls; json values typed as Basin extracts them (numeric strings and inf/nan read as numbers, NaN sorts highest,
@@ -40,5 +43,5 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
 - Pure: no fetch, no DOM, no Worker APIs; imports end in `.ts`.
 
 ## Tests
-`match.test.ts`, `url.test.ts`, `fields.test.ts`, `cli-filters.test.ts`; the AST's validation is exercised through the
-route tests and `compile.test.ts`.
+`match.test.ts`, `url.test.ts`, `range.test.ts`, `fields.test.ts`, `cli-filters.test.ts`; the AST's validation is
+exercised through the route tests and `compile.test.ts`.

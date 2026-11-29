@@ -1,0 +1,142 @@
+// Results table columns (Explorer, Tail): the spec (a list of field ids), the defaults per signal, cell values, the
+// attribute summary, and the stored form (localStorage `hs:columns`, saved queries, `?cols=`), read defensively.
+import { canonicalField, parseField, type Signal } from './query/ast.ts'
+
+export type TableSignal = Extract<Signal, 'logs' | 'spans'>
+
+/** The trailing column that summarises a row's attributes as `key=value` pairs. */
+export const ATTRS = '@attrs'
+
+export const MAX_COLUMNS = 20
+
+export const DEFAULT_COLUMNS: Record<TableSignal, readonly string[]> = {
+  logs: ['ts', 'severity', 'service', 'http_method', 'http_route', 'http_status', 'body', ATTRS],
+  spans: ['ts', 'service', 'name', 'http_method', 'http_route', 'http_status', 'duration_ns', 'status', ATTRS],
+}
+
+/** Default columns that step aside when no row on screen has a value for them. */
+const HIDE_WHEN_EMPTY = new Set(['http_method', 'http_route', 'http_status', ATTRS])
+
+/** The canonical id for a column of the signal (`attr.http.route` → `http_route`), or null when it isn't one. */
+export function columnId(signal: TableSignal, id: unknown): string | null {
+  if (typeof id !== 'string' || id.length > 140) return null
+  if (id === ATTRS) return ATTRS
+  if (!parseField(signal, id)) return null
+  return canonicalField(signal, id)
+}
+
+/** A clean column list (valid, canonical, no duplicates, ≤ 20), or null when `v` isn't a list or nothing survives. */
+export function cleanColumns(signal: TableSignal, v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null
+  const out: string[] = []
+  for (const x of v) {
+    const id = columnId(signal, x)
+    if (id && !out.includes(id)) out.push(id)
+    if (out.length === MAX_COLUMNS) break
+  }
+  return out.length ? out : null
+}
+
+export const sameColumns = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+export const isDefaultColumns = (signal: TableSignal, cols: readonly string[]) => sameColumns(cols, DEFAULT_COLUMNS[signal])
+
+export type StoredColumns = Record<TableSignal, string[]>
+
+/** localStorage key of the column choices. */
+export const COLUMNS_KEY = 'hs:columns'
+
+export const storeColumns = (c: StoredColumns) => JSON.stringify({ v: 1, logs: c.logs, spans: c.spans })
+
+/** The stored choices; each signal falls back to its defaults on a missing, old or broken value. */
+export function parseStoredColumns(raw: string | null | undefined): StoredColumns {
+  let o: { v?: unknown; logs?: unknown; spans?: unknown } = {}
+  try {
+    const p = raw ? JSON.parse(raw) : null
+    if (p && typeof p === 'object' && p.v === 1) o = p
+  } catch {
+    // fall through to the defaults
+  }
+  return { logs: cleanColumns('logs', o.logs) ?? [...DEFAULT_COLUMNS.logs], spans: cleanColumns('spans', o.spans) ?? [...DEFAULT_COLUMNS.spans] }
+}
+
+/** `?cols=a,b,c` ⇄ a list (ids never contain a comma: `KEY_RE`). */
+export const colsParam = (cols: readonly string[]) => cols.join(',')
+export const parseColsParam = (signal: TableSignal, v: string | null) => (v ? cleanColumns(signal, v.split(',')) : null)
+
+const asObject = (v: unknown): Record<string, unknown> | null => {
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v)
+    } catch {
+      return null
+    }
+  }
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+}
+
+/** A row's value for a column id (undefined for ATTRS: it has its own summary). */
+export function cellValue(row: Record<string, unknown>, id: string): unknown {
+  if (id.startsWith('attr.')) return asObject(row.attributes)?.[id.slice(5)]
+  if (id.startsWith('res.')) return asObject(row.resource)?.[id.slice(4)]
+  if (id === ATTRS) return undefined
+  return row[id]
+}
+
+const present = (v: unknown) => v !== undefined && v !== null && v !== ''
+
+/** The columns to draw: `cols` minus defaults that no row has a value for (columns a user added always show). */
+export function visibleColumns(cols: readonly string[], rows: readonly Record<string, unknown>[]): string[] {
+  return cols.filter((id) => {
+    if (!HIDE_WHEN_EMPTY.has(id)) return true
+    if (id === ATTRS) return rows.some((r) => !!attrSummary(r))
+    return rows.some((r) => present(cellValue(r, id)))
+  })
+}
+
+const valueText = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v))
+
+/**
+ * A row's attributes as `key=value key=value`, sorted, capped at `max` characters (the cell truncates further; the
+ * drawer has the full set). Keys shown as their own `attr.` column are left out.
+ */
+export function attrSummary(row: Record<string, unknown>, opts: { skip?: ReadonlySet<string>; max?: number } = {}): string {
+  const o = asObject(row.attributes)
+  if (!o) return ''
+  const max = opts.max ?? 400
+  let s = ''
+  for (const k of Object.keys(o).sort()) {
+    if (opts.skip?.has(k) || o[k] === undefined || o[k] === null) continue
+    s += (s ? ' ' : '') + k + '=' + valueText(o[k])
+    if (s.length >= max) return s.slice(0, max)
+  }
+  return s
+}
+
+const LABELS: Record<string, string> = {
+  ts: 'Time',
+  severity: 'Severity',
+  service: 'Service',
+  http_method: 'Method',
+  http_route: 'Route',
+  body: 'Message',
+  name: 'Name',
+  duration_ns: 'Duration',
+  status: 'Status',
+  [ATTRS]: 'Attributes',
+}
+
+/** Header text: friendly names for the usual columns, the field id otherwise. Spans have their own Status, so HTTP. */
+export const columnLabel = (signal: TableSignal, id: string) => (id === 'http_status' ? (signal === 'spans' ? 'HTTP' : 'Status') : (LABELS[id] ?? id))
+
+/** What the editor offers to add: ATTRS, then the signal's columns and keys seen (`fieldOptions`), minus those shown. */
+export const addableColumns = (signal: TableSignal, options: readonly string[], cols: readonly string[]) =>
+  [ATTRS, ...options].map((o) => columnId(signal, o)).filter((o, i, a): o is string => !!o && !cols.includes(o) && a.indexOf(o) === i)
+
+/** Moves the column at `i` by `d` (−1 up, +1 down); out-of-range moves leave the list as it is. */
+export function moveColumn(cols: readonly string[], i: number, d: -1 | 1): string[] {
+  const j = i + d
+  if (i < 0 || i >= cols.length || j < 0 || j >= cols.length) return [...cols]
+  const next = [...cols]
+  ;[next[i], next[j]] = [next[j], next[i]]
+  return next
+}

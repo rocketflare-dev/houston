@@ -268,6 +268,30 @@ pre,
   fill: var(--color-base-content);
   fill-opacity: 0.06;
 }
+/* the stretch search hasn't caught up with yet (shared/freshness.ts) */
+.chart-lag {
+  fill: var(--color-base-content);
+  fill-opacity: 0.08;
+}
+.chart-lag-edge {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.chart-arriving {
+  opacity: 0.45;
+}
+.lag-swatch {
+  display: inline-block;
+  inline-size: 10px;
+  block-size: 10px;
+  background: color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100));
+  border-inline-start: 1px dashed var(--text-muted);
+}
+.chart-veil {
+  fill: var(--color-base-100);
+  fill-opacity: 0.55;
+}
 
 /* JSON */
 .json-key { color: var(--text-muted); }

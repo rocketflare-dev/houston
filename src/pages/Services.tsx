@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { assignSeries } from '../../shared/colors'
 import { formatBytes, formatCount, formatDuration, formatMs, formatPercent } from '../../shared/format'
 import { defaultState, stateToSearch, type ExplorerState } from '../../shared/query/url'
-import type { Filter } from '../../shared/query/ast'
+import { durationMs, type Filter } from '../../shared/query/ast'
+import { parseServicesWindow, servicesWindow } from '../../shared/query/range'
 import { Service } from '../components/Results'
 import { PageHeader } from '../components/Shell'
 import { Empty, ErrorState, Loading } from '../components/States'
@@ -10,6 +11,7 @@ import { api, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'
 import { navigate, onLinkClick, useSearch } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
+import { useTimeRange } from '../store/range'
 
 type Svc = { service: string; spans: number; spanErrors: number; p50Ns: number | null; p95Ns: number | null; logs: number; logErrors: number }
 type Result = { window: string; services: Svc[]; meta: { ms: number; bytesScanned: number } }
@@ -19,8 +21,16 @@ const WINDOWS = ['15m', '1h', '6h', '24h', '7d']
 /** Every service seen in the window: request rate, errors and latency from spans; log volume and errors. */
 export function Services() {
   const project = useProjectParam()
-  const fromUrl = new URLSearchParams(useSearch()).get('window') ?? ''
-  const win = WINDOWS.includes(fromUrl) ? fromUrl : '1h'
+  // ?window= wins and is remembered as the global range; without one, the global range's window (an absolute range
+  // has none: the default, and a note). Not written back to the URL, so a visit never replaces an absolute range.
+  const fromUrl = parseServicesWindow(new URLSearchParams(useSearch()).get('window'))
+  const { range, setRange } = useTimeRange()
+  const fromGlobal = servicesWindow(range)
+  const win = fromUrl ?? fromGlobal ?? '1h'
+  useEffect(() => {
+    if (fromUrl) setRange({ last: fromUrl })
+  }, [fromUrl, setRange])
+  const windows = WINDOWS.includes(win) ? WINDOWS : [...WINDOWS, win].sort((a, b) => durationMs(a) - durationMs(b))
   const setWin = (w: string) => {
     const p = new URLSearchParams(location.search)
     p.set('window', w)
@@ -38,7 +48,7 @@ export function Services() {
     <div className="flex h-full flex-col">
       <PageHeader title="Services">
         <div className="join" role="group" aria-label="Window">
-          {WINDOWS.map((w) => (
+          {windows.map((w) => (
             <button key={w} type="button" className={`btn btn-sm join-item`} aria-pressed={w === win} onClick={() => setWin(w)}>
               {w}
             </button>
@@ -55,6 +65,7 @@ export function Services() {
             <span className="text-base-content font-mono">{list.length}</span> services · <span className="font-mono">{formatMs(r.data.meta.ms)}</span> · <span className="font-mono">{formatBytes(r.data.meta.bytesScanned)}</span> scanned
           </span>
         )}
+        {!fromUrl && !fromGlobal && <span>The chosen time range is absolute; Services shows the last {win}.</span>}
         <span className="ms-auto">Requests, errors and latency come from spans (every span, not only roots).</span>
       </div>
       <div className="min-h-0 flex-1 overflow-auto bg-base-100">
