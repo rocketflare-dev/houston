@@ -1,5 +1,6 @@
 import type { AdminUser } from '../../shared/types'
 import { normalizeEmail } from './auth-utils'
+import { BOOTSTRAP_KEY, bootstrapAdmin } from './magic-links'
 
 type Row = { id: string; email: string; is_admin: number; disabled_at: number | null; created_at: number; last_seen_at: number | null }
 
@@ -92,4 +93,30 @@ export async function deleteUser(db: D1Database, id: string): Promise<true | Use
     db.prepare('DELETE FROM users WHERE id = ?').bind(id),
   ])
   return true
+}
+
+/** Who the dev-only Admin login signs in as when there is no admin yet and no ADMIN_EMAIL. */
+export const DEV_ADMIN_EMAIL = 'admin@example.com'
+
+/**
+ * Dev only (the caller checks): the enabled `adminEmail` admin (bootstrapped as magic links would), else the first
+ * enabled admin, else `adminEmail` (or DEV_ADMIN_EMAIL) made an enabled admin, recorded as the bootstrap.
+ */
+export async function devAdminId(db: D1Database, adminEmail?: string, now = Date.now()): Promise<string> {
+  const email = adminEmail?.trim() ? normalizeEmail(adminEmail) : null
+  if (email) {
+    await bootstrapAdmin(db, email, now)
+    const r = await db.prepare('SELECT id FROM users WHERE email = ? AND is_admin = 1 AND disabled_at IS NULL').bind(email).first<{ id: string }>()
+    if (r) return r.id
+  }
+  const first = await db.prepare('SELECT id FROM users WHERE is_admin = 1 AND disabled_at IS NULL ORDER BY created_at, email LIMIT 1').first<{ id: string }>()
+  if (first) return first.id
+  const e = email ?? DEV_ADMIN_EMAIL
+  await db.batch([
+    db
+      .prepare('INSERT INTO users (id, email, is_admin, created_at) VALUES (?, ?, 1, ?) ON CONFLICT (email) DO UPDATE SET is_admin = 1, disabled_at = NULL')
+      .bind(crypto.randomUUID(), e, now),
+    db.prepare('INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)').bind(BOOTSTRAP_KEY, String(now)),
+  ])
+  return (await db.prepare('SELECT id FROM users WHERE email = ?').bind(e).first<{ id: string }>())!.id
 }

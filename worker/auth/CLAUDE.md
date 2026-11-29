@@ -1,10 +1,11 @@
 # worker/auth/
 
 Sign-in and sessions. Everything under `/api/auth` is public; the rest of `/api` sits behind `requireUser`.
-Files: `index.ts` (`/me`, `/config`, `/logout`, mounts), `session.ts`, `magic-link.ts`, `google.ts`, `cli.ts`; pure
+Files: `index.ts` (`/me`, `/config`, `/logout`, mounts), `session.ts`, `magic-link.ts`, `google.ts`, `cli.ts`,
+`dev-login.ts`; pure
 helpers in `worker/lib/auth-utils.ts`, `magic-links.ts`, `google.ts`, `cli-tokens.ts`, `users.ts`. Tests:
 `worker/lib/auth-routes.test.ts`, `google-routes.test.ts`, `magic-links.test.ts`, `magic-link-setting.test.ts`,
-`cli-routes.test.ts`.
+`cli-routes.test.ts`, `dev-login-routes.test.ts`.
 
 ## Sessions (`session.ts`)
 - Cookie `hs_session` (HttpOnly, Lax, Secure on https), 30 days, renewed when under 7 days remain; the `sessions` row id
@@ -36,8 +37,15 @@ helpers in `worker/lib/auth-utils.ts`, `magic-links.ts`, `google.ts`, `cli-token
   list. Failures redirect to `/login?error=` `google_failed`, `google_cancelled` or `google_refused` (one answer for
   wrong domain, unverified, unknown and disabled).
 
+## Dev login (`dev-login.ts`)
+`POST /api/auth/dev-login` `{ returnTo? }` → `{ ok: true, returnTo }` (`safeReturnTo`): local dev only (`isDevMode(APP_URL)`,
+the one dev check), anywhere else 404 `not_found` like an unknown route. Signs in as the admin with `createSession`
+(`devAdminId` in `lib/users.ts`): the `ADMIN_EMAIL` user (bootstrapped as magic links would), else the first enabled
+admin, else `ADMIN_EMAIL` or `admin@example.com` created as admin (and the bootstrap recorded). `/login` shows it as the
+"Admin login" button. Still behind `crossOriginWrite`.
+
 ## Sign-in config
-`GET /api/auth/config` → `{ google, magicLinks }`, plus `warning: 'no_sign_in_method'` when both are off
+`GET /api/auth/config` → `{ google, magicLinks }`, `devLogin: true` in local dev only, plus `warning: 'no_sign_in_method'` when both are off
 (`signInMethods` also warns once per isolate; invites answer 409 `no_sign_in_method` before creating anyone).
 
 ## CLI login (`cli.ts`, `lib/cli-tokens.ts`)

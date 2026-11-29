@@ -7,7 +7,7 @@ The Worker: API route files (`*.ts` here), auth (`auth/`), logic and D1 access (
 1. `export { Tail }`; `app = new Hono<AppEnv>().basePath('/api')`.
 2. `crossOriginWrite` check on every request without an `Authorization` header (403 `forbidden`).
 3. `signInMethods(env)` (warns once per isolate when no sign-in method is on).
-4. `/auth` (public: `auth/CLAUDE.md`).
+4. `/auth` (public: `auth/CLAUDE.md`; `POST /auth/dev-login` is local dev only, 404 elsewhere).
 5. `requireUser`, then `/projects` (`projects.ts` `projectRefs`), `/cli-tokens`, `/admin` (`admin.ts`: `requireAdmin`;
    users, plus `projectAdmin` and `channelAdmin`), `/tail` (`tail.ts`), `/monitors` and `/channels` (`monitors.ts`),
    `/cube` (`cube.ts`), `/dashboards` and `/notebooks` (`dashboards.ts`), `/` → `query.ts` (`/query`, `/query/histogram`, `/query/ask` → `ask.ts`, `/traces/*`,

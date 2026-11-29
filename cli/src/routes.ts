@@ -97,6 +97,7 @@ export const ROUTE_COMMANDS: Record<string, string> = {
 export const NO_COMMAND: Record<string, string> = {
   'GET /api/auth/config': 'the sign-in page asks which methods are on; the CLI signs in with `login` either way',
   'POST /api/auth/magic-link': 'browser sign-in by email; the CLI signs in with `login`',
+  'POST /api/auth/dev-login': 'dev-only browser sign-in (the Admin login button on /login in local dev)',
   'POST /api/auth/magic-link/verify': 'the emailed link’s verify page (a button in a browser)',
   'GET /api/auth/google/start': 'browser redirect to Google (OAuth)',
   'GET /api/auth/google/callback': 'Google’s redirect back (OAuth callback)',

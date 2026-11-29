@@ -28,8 +28,9 @@ products the design draws on.**
   Worker, the SPA and the CLI (zod for the query AST and monitor specs).
 
 ## Commands
-- `npm run dev` (= `vite --port 5299`). Dev mode is `APP_URL` on localhost: sign-in links follow the request's port and
-  are logged to the console when there is no `RESEND_API_KEY`.
+- `npm run dev` (= `vite --port 5299`). Dev mode is `APP_URL` on localhost (`isDevMode`): sign-in links follow the
+  request's port and are logged to the console when there is no `RESEND_API_KEY`, and `/login` shows an "Admin login"
+  button that signs you straight in as the admin (`POST /api/auth/dev-login`, 404 outside dev).
 - `npm test` (vitest: `shared/**`, `worker/lib/**`, `cli/src/**`, `otel/test/**`), `npx tsc -b` (app, worker, node,
   `cli/` and `otel/` tsconfigs), `npm run build` (typecheck, Vite build, CLI bundle, `otel/dist`). Run all three before
   you finish.
@@ -50,7 +51,7 @@ products the design draws on.**
 ## Layout
 ```
 worker/          Hono routes (index.ts mounts them), ingest, the Tail object; worker/CLAUDE.md has the route map
-  auth/          sessions, magic links, Google, CLI device login (CLAUDE.md)
+  auth/          sessions, magic links, Google, CLI device login, dev login (CLAUDE.md)
   lib/           pure-ish logic and D1 access, with tests; query/ cube/ tail/ monitors/ ask/ each have a CLAUDE.md
 shared/          pure TS for Worker, SPA and CLI: otlp/ (ingest pipeline), query/ (AST, URL state, matcher), helpers
 src/             the SPA: pages/, components/, lib/, store/, theme.css (CLAUDE.md)

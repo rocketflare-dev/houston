@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { AuthFrame } from '../components/AuthFrame'
 import { Icon } from '../components/Icon'
 import { api, errorText } from '../lib/api'
+import { navigate } from '../lib/router'
+import { useSession } from '../store/session'
 
 /** What the Google callback sends back in ?error=. One message for every refusal, so it doesn't tell who has an account. */
 const GOOGLE_ERRORS: Record<string, string> = {
@@ -31,9 +33,10 @@ export function Login() {
   const [error, setError] = useState<string | null>(null)
   const [googleError] = useState(() => GOOGLE_ERRORS[params.get('error') ?? ''] ?? (params.has('error') ? GOOGLE_ERRORS.google_failed : null))
   /** null until /api/auth/config answers */
-  const [methods, setMethods] = useState<{ google: boolean; magicLinks: boolean } | null>(null)
+  const [methods, setMethods] = useState<{ google: boolean; magicLinks: boolean; devLogin: boolean } | null>(null)
   const google = !!methods?.google
   const magicLinks = methods?.magicLinks ?? true
+  const devLogin = !!methods?.devLogin
 
   useEffect(() => {
     // the error is shown once: a reload shouldn't bring it back
@@ -41,10 +44,24 @@ export function Login() {
       params.delete('error')
       history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : ''))
     }
-    api<{ google: boolean; magicLinks: boolean }>('/auth/config')
-      .then((c) => setMethods({ google: c.google, magicLinks: c.magicLinks !== false }))
-      .catch(() => setMethods({ google: false, magicLinks: true }))
+    api<{ google: boolean; magicLinks: boolean; devLogin?: boolean }>('/auth/config')
+      .then((c) => setMethods({ google: c.google, magicLinks: c.magicLinks !== false, devLogin: c.devLogin === true }))
+      .catch(() => setMethods({ google: false, magicLinks: true, devLogin: false }))
   }, [])
+
+  // local dev only: straight in as the admin, then where the link would have gone
+  async function adminLogin() {
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await api<{ returnTo: string }>('/auth/dev-login', { body: { returnTo } })
+      await useSession.getState().load()
+      navigate(r.returnTo, true)
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -94,6 +111,16 @@ export function Login() {
               <Icon name="warning" className="mt-px size-4" />
               {googleError}
             </p>
+          )}
+          {devLogin && (
+            <>
+              <button type="button" className="btn btn-primary w-full gap-2" onClick={adminLogin} disabled={busy}>
+                {busy ? <span className="loading loading-spinner loading-xs" /> : <Icon name="terminal" className="size-4" />}
+                Admin login
+              </button>
+              <p className="text-muted mt-2 text-center text-[12px]">Only shows in local dev: signs you in as the admin, no link.</p>
+              {(google || magicLinks) && <div className="divider text-muted my-4 text-[12px]">or</div>}
+            </>
           )}
           {google && (
             <>

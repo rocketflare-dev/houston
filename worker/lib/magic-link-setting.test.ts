@@ -18,7 +18,7 @@ const config = async (t: TestEnv) => (await browser(t)('/auth/config')).json()
 describe('magic links on (the default)', () => {
   it('reports both methods and keeps the routes', async () => {
     const t = setup({ ...GOOGLE })
-    expect(await config(t)).toEqual({ google: true, magicLinks: true })
+    expect(await config(t)).toMatchObject({ google: true, magicLinks: true })
     expect((await browser(t)('/auth/magic-link', { body: { email: 'a@example.com' } })).status).toBe(200)
   })
 
@@ -48,7 +48,7 @@ describe('magic links off', () => {
 
   it('reports magicLinks false', async () => {
     const t = setup({ MAGIC_LINKS_ENABLED: 'FALSE', ...GOOGLE })
-    expect(await config(t)).toEqual({ google: true, magicLinks: false })
+    expect(await config(t)).toMatchObject({ google: true, magicLinks: false })
   })
 
   it('invites without a link, pointing at the sign-in page, when Google is on', async () => {
@@ -74,6 +74,6 @@ describe('magic links off', () => {
 
   it('reports and warns when no sign-in method is on', async () => {
     const t = setup({ MAGIC_LINKS_ENABLED: 'false' })
-    expect(await config(t)).toEqual({ google: false, magicLinks: false, warning: 'no_sign_in_method' })
+    expect(await config(t)).toMatchObject({ google: false, magicLinks: false, warning: 'no_sign_in_method' })
   })
 })

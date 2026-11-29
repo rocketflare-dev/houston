@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
-import { magicLinksOn } from '../lib/auth-utils'
+import { isDevMode, magicLinksOn } from '../lib/auth-utils'
 import { googleConfig } from '../lib/google'
 import { cliAuth } from './cli'
+import { devLogin } from './dev-login'
 import { google } from './google'
 import { magicLink } from './magic-link'
 import { currentUser, destroySession, type AppEnv } from './session'
@@ -27,14 +28,15 @@ export function signInMethods(env: Env) {
   return m
 }
 
-// what the sign-in page offers; `warning` when nothing is
+// what the sign-in page offers; `warning` when nothing is; `devLogin` in local dev only
 auth.get('/config', (c) => {
   const m = signInMethods(c.env)
-  return c.json({ ...m, ...(!m.google && !m.magicLinks && { warning: 'no_sign_in_method' }) })
+  return c.json({ ...m, ...(isDevMode(c.env.APP_URL) && { devLogin: true }), ...(!m.google && !m.magicLinks && { warning: 'no_sign_in_method' }) })
 })
 
 auth.route('/magic-link', magicLink)
 auth.route('/google', google)
+auth.route('/dev-login', devLogin) // local dev only, 404 elsewhere
 auth.route('/cli', cliAuth) // houston login (device code)
 
 auth.post('/logout', async (c) => {
