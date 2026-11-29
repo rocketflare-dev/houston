@@ -1,5 +1,5 @@
-// @rocketflare/houston-otel: logs and spans from a Cloudflare Worker to houston over OTLP/HTTP JSON. This entry has
-// no dependencies; `./hono`, `./pino`, `./sql` and `./genai` are the integrations.
+// @rocketflare/houston-otel: logs, spans and metrics from a Cloudflare Worker to houston over OTLP/HTTP JSON. This
+// entry has no dependencies; `./hono`, `./pino`, `./sql` and `./genai` are the integrations.
 export { errorMessage, exceptionAttributes, flatten } from './attributes.ts'
 export {
   createHouston,
@@ -12,6 +12,7 @@ export {
   resourceAttributes,
   SDK_NAME,
   SDK_VERSION,
+  type Signal,
   type Span,
   type StartSpanOptions,
 } from './houston.ts'
@@ -35,7 +36,9 @@ export {
   type AttributeValue,
   type LogData,
   logsRequest,
+  metricsRequest,
   type OtlpLogsRequest,
+  type OtlpMetricsRequest,
   type OtlpTracesRequest,
   SEVERITY_NUMBER,
   type SeverityName,
@@ -45,3 +48,5 @@ export {
   type SpanStatusCode,
   tracesRequest,
 } from './otlp.ts'
+export { INSTRUMENTS, type MetricData } from './metrics.ts'
+export { DEFAULT_GEN_AI_PRICING, type GenAiPrice, type GenAiPricing, normaliseModel } from './pricing.ts'

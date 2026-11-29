@@ -1,5 +1,6 @@
 // `createHouston(options)`: logs and spans for one Worker, posted to houston as OTLP/HTTP JSON at the end of each
-// invocation (`run`), in `waitUntil`. The active span and invocation ride AsyncLocalStorage (`nodejs_compat`).
+// invocation (`run`), in `waitUntil`, with the isolate's metrics at most every `metricsIntervalMs`. The active span
+// and invocation ride AsyncLocalStorage (`nodejs_compat`).
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { errorMessage, exceptionAttributes, flattenInto, truncate } from './attributes.ts'
 import { formatTraceparent, isSpanId, isTraceId, newSpanId, newTraceId, parseTraceparent, type SpanContext } from './ids.ts'
@@ -8,6 +9,7 @@ import {
   type AttributeValue,
   type LogData,
   logsRequest,
+  metricsRequest,
   type OtlpScope,
   SEVERITY_NUMBER,
   type SeverityName,
@@ -16,6 +18,8 @@ import {
   type SpanStatusCode,
   tracesRequest,
 } from './otlp.ts'
+import { createMetrics, type Metrics } from './metrics.ts'
+import { type GenAiPricing, pricingLookup } from './pricing.ts'
 
 /** `telemetry.sdk.name` and the instrumentation scope name. */
 export const SDK_NAME = '@rocketflare/houston-otel'
@@ -24,7 +28,7 @@ export const SDK_VERSION = '0.1.1'
 
 /** What `createHouston` needs. `houstonOptionsFromEnv` builds it from a Worker's env. */
 export interface HoustonOptions {
-  /** houston's origin, e.g. `https://houston.example.com`; `/v1/logs` and `/v1/traces` are appended. */
+  /** houston's origin, e.g. `https://houston.example.com`; `/v1/logs`, `/v1/traces` and `/v1/metrics` are appended. */
   endpoint: string
   /** A houston ingest key, sent as `Authorization: Bearer …`. */
   apiKey: string
@@ -40,6 +44,15 @@ export interface HoustonOptions {
   enabled?: boolean
   /** Whether `./sql` sends `db.query.text` (redacted) when an adapter isn't told. Default true. */
   dbQueryText?: boolean
+  /**
+   * Request, SQL and gen_ai durations, gen_ai tokens and cost as metrics, from the spans the client makes. `false`
+   * records none. Default true.
+   */
+  metrics?: boolean
+  /** Least ms between two metrics exports from one isolate. Default 10 000. */
+  metricsIntervalMs?: number
+  /** USD per 1M input and output tokens by model id, over the built-in table (`DEFAULT_GEN_AI_PRICING`). */
+  genAiPricing?: GenAiPricing
   /** Log records below this are dropped. Default `trace` (everything). */
   minSeverity?: SeverityName
   /** Records per POST. Default 500. */
@@ -51,8 +64,11 @@ export interface HoustonOptions {
   /** For tests and proxies; defaults to the global `fetch`. */
   fetch?: typeof fetch
   /** Told about every failed export (the records are dropped). Must not log through houston itself. */
-  onExportError?: (error: unknown, signal: 'logs' | 'traces') => void
+  onExportError?: (error: unknown, signal: Signal) => void
 }
+
+/** What a POST carries: `/v1/<signal>`. */
+export type Signal = 'logs' | 'traces' | 'metrics'
 
 /** How `startSpan` places and describes a new span. */
 export interface StartSpanOptions {
@@ -120,7 +136,7 @@ export interface Houston {
   traceparent(): string | undefined
   /** One invocation (a request, cron tick, queue batch or workflow step): what `fn` records is sent when it settles. */
   run<T>(fn: () => Promise<T> | T, options?: RunOptions): Promise<T>
-  /** Send what the active invocation (or, outside one, the backlog) holds now. Never rejects. */
+  /** Send what the active invocation (or, outside one, the backlog) holds now, and the metrics. Never rejects. */
   flush(): Promise<void>
   /** Send finished spans recorded elsewhere (another tracer), now. Never rejects. */
   exportSpans(spans: SpanData[]): Promise<void>
@@ -137,7 +153,7 @@ interface Store {
   span?: Span
 }
 
-const DEFAULTS = { maxBatchSize: 500, maxQueueSize: 5_000, timeoutMs: 10_000 }
+const DEFAULTS = { maxBatchSize: 500, maxQueueSize: 5_000, timeoutMs: 10_000, metricsIntervalMs: 10_000 }
 const ZERO_TRACE = '0'.repeat(32)
 const ZERO_SPAN = '0'.repeat(16)
 
@@ -219,8 +235,12 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
   const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init))
   const store = new AsyncLocalStorage<Store>()
   const backlog: Batch = { logs: [], spans: [], closed: false }
+  const metrics: Metrics | null = options.metrics === false ? null : createMetrics({ price: pricingLookup(options.genAiPricing) })
+  const metricsInterval = Math.max(0, options.metricsIntervalMs ?? DEFAULTS.metricsIntervalMs)
+  // the first flush in an isolate sends its metrics at once, so a Worker that serves one request still reports
+  let metricsSentAt = -Infinity
 
-  const reportError = (error: unknown, signal: 'logs' | 'traces') => {
+  const reportError = (error: unknown, signal: Signal) => {
     try {
       options.onExportError?.(error, signal)
     } catch {
@@ -240,7 +260,7 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
     if (room(into)) into.spans.push(span)
   }
 
-  const post = async (signal: 'logs' | 'traces', body: unknown): Promise<void> => {
+  const post = async (signal: Signal, body: unknown): Promise<void> => {
     try {
       const res = await fetchImpl(`${base}/v1/${signal}`, {
         method: 'POST',
@@ -265,22 +285,37 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
     return out
   }
 
-  const send = async (logs: LogData[], spans: SpanData[]): Promise<void> => {
+  const send = async (logs: LogData[], spans: SpanData[], metricsBody?: unknown): Promise<void> => {
     const posts: Promise<void>[] = []
     for (const chunk of chunks(logs)) posts.push(post('logs', logsRequest(chunk, resource, scope)))
     for (const chunk of chunks(spans)) posts.push(post('traces', tracesRequest(chunk, resource, scope)))
+    if (metricsBody) posts.push(post('metrics', metricsBody))
     await Promise.all(posts)
   }
 
-  const drain = (batch: Batch): Promise<void> => {
+  // the isolate's metrics since the last export, once the interval has passed (or `force`)
+  const dueMetrics = (force: boolean): unknown => {
+    try {
+      if (!metrics?.pending) return undefined
+      const now = Date.now()
+      if (!force && now - metricsSentAt < metricsInterval) return undefined
+      metricsSentAt = now
+      return metricsRequest(metrics.collect(now), resource, scope)
+    } catch {
+      return undefined
+    }
+  }
+
+  const drain = (batch: Batch, force = false): Promise<void> => {
     const logs = batch.logs.splice(0)
     const spans = batch.spans.splice(0)
     if (batch !== backlog) {
       logs.push(...backlog.logs.splice(0))
       spans.push(...backlog.spans.splice(0))
     }
-    if (logs.length === 0 && spans.length === 0) return Promise.resolve()
-    return send(logs, spans).catch(() => {})
+    const metricsBody = dueMetrics(force)
+    if (logs.length === 0 && spans.length === 0 && !metricsBody) return Promise.resolve()
+    return send(logs, spans, metricsBody).catch(() => {})
   }
 
   const makeSpan = (name: string, startOptions: StartSpanOptions = {}): Span => {
@@ -336,6 +371,13 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
         ended = true
         data.endTime = endTime ?? Date.now()
         pushSpan(batch, data)
+        if (metrics) {
+          try {
+            metrics.recordSpan(data)
+          } catch {
+            // a metric is never worth a throw
+          }
+        }
       },
     }
     return span
@@ -418,7 +460,7 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
     },
     flush() {
       const batch = store.getStore()?.batch
-      return drain(batch && !batch.closed ? batch : backlog)
+      return drain(batch && !batch.closed ? batch : backlog, true)
     },
     exportSpans(spans) {
       if (spans.length === 0) return Promise.resolve()
@@ -443,7 +485,8 @@ const OFF = /^(?:0|false|off|no|disabled?)$/i
  * `HoustonOptions` from a Worker's env, or null (off) unless both `HOUSTON_OTLP_ENDPOINT` and `HOUSTON_API_KEY`
  * are set. `HOUSTON_ENABLED=false` (or `0`, `off`) turns it off with both set. `HOUSTON_SERVICE_NAME`,
  * `HOUSTON_SERVICE_VERSION` and `HOUSTON_ENVIRONMENT` override `defaults`; the version falls back to a
- * `CF_VERSION_METADATA` binding's id when there is one. `HOUSTON_DB_QUERY_TEXT=false` keeps SQL text out.
+ * `CF_VERSION_METADATA` binding's id when there is one. `HOUSTON_DB_QUERY_TEXT=false` keeps SQL text out, and
+ * `HOUSTON_METRICS=false` turns metrics off.
  */
 export function houstonOptionsFromEnv(
   env: object,
@@ -470,6 +513,8 @@ export function houstonOptionsFromEnv(
   const environment = str('HOUSTON_ENVIRONMENT') ?? defaults.environment
   const queryText = str('HOUSTON_DB_QUERY_TEXT')
   if (queryText) options.dbQueryText = !OFF.test(queryText)
+  const metricsVar = str('HOUSTON_METRICS')
+  if (metricsVar) options.metrics = !OFF.test(metricsVar)
   if (serviceVersion) options.serviceVersion = serviceVersion
   if (environment) options.environment = environment
   return options

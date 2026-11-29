@@ -1,7 +1,8 @@
 // Usage: node --experimental-strip-types scripts/otel-dogfood.ts [--url http://localhost:5299] [--key hs_…]
 // Exercises @rocketflare/houston-otel (from otel/src) end to end against a running houston: one Hono request with
-// a SQL statement, a transaction, a gen_ai call and pino logs, then a workflow step continuing its trace. Prints
-// the trace id to check with `houston trace <id>`. The key comes from --key, SEED_KEY or .seed-key.local.
+// a SQL statement, a transaction, two gen_ai calls (one priced by the built-in table) and pino logs, then a workflow
+// step continuing its trace, then the isolate's metrics (durations, tokens, cost). Prints the trace id to check with
+// `houston trace <id>`. The key comes from --key, SEED_KEY or .seed-key.local.
 import { existsSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { Hono } from 'hono'
@@ -27,8 +28,10 @@ const houston = createHouston({
     const text = await res.clone().text()
     const partial = (text ? JSON.parse(text) : {}).partialSuccess ?? {}
     const body = String(init?.body ?? '')
-    const records = new URL(String(input)).pathname === '/v1/traces' ? (body.match(/"startTimeUnixNano":/g) ?? []).length : (body.match(/"observedTimeUnixNano":/g) ?? []).length
-    answers.push({ path: new URL(String(input)).pathname, status: res.status, records, rejected: Number(partial.rejectedSpans ?? partial.rejectedLogRecords ?? 0) })
+    const path = new URL(String(input)).pathname
+    const marker = { '/v1/traces': /"kind":/g, '/v1/logs': /"observedTimeUnixNano":/g, '/v1/metrics': /"timeUnixNano":/g }[path] ?? /$^/g
+    const records = (body.match(marker) ?? []).length
+    answers.push({ path, status: res.status, records, rejected: Number(partial.rejectedSpans ?? partial.rejectedLogRecords ?? partial.rejectedDataPoints ?? 0) })
     return res
   },
   endpoint: args.url,
@@ -71,6 +74,12 @@ app.post('/api/orders/:id/summary', async (c) => {
     async () => (await wait(40), { model: 'model-a-1', usage: { in: 120, out: 48 }, stop: 'end_turn' }),
     (r) => ({ responseModel: r.model, inputTokens: r.usage.in, outputTokens: r.usage.out, finishReasons: [r.stop] }),
   )
+  await traceGenAi(
+    houston,
+    { provider: 'cloudflare.workers_ai', model: '@cf/meta/llama-3.1-8b-instruct', operation: 'chat' },
+    async () => (await wait(25), { usage: { prompt_tokens: 900, completion_tokens: 150 } }),
+    (r) => ({ inputTokens: r.usage.prompt_tokens, outputTokens: r.usage.completion_tokens }),
+  )
   log.warn('summary took a while')
   return c.json({ ok: true })
 })
@@ -85,6 +94,8 @@ await withStep(houston, 'notify', async () => {
   await db.query('insert into "notifications" ("order_id") values ($1)', ['secret-param-never-sent'])
   houston.log.info('notified')
 }, { traceparent })
+// the step's SQL duration is still in the isolate's metrics (the next export is ~10 s away): send it now
+await houston.flush()
 
 const traceId = traceparent?.split('-')[1]
 console.log(JSON.stringify({ status: res.status, traceId, exportFailures: failures, ingest: answers }, null, 1))

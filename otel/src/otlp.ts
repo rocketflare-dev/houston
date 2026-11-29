@@ -1,6 +1,7 @@
-// OTLP/HTTP JSON by hand: the records this package keeps (`LogData`, `SpanData`) and their encoding as
-// `ExportLogsServiceRequest` / `ExportTraceServiceRequest`. Ids are lowercase hex, times epoch ms turned into
-// nanosecond strings, attribute values the OTLP `AnyValue` variants. Pure, no I/O.
+// OTLP/HTTP JSON by hand: the records this package keeps (`LogData`, `SpanData`, `MetricData`) and their encoding as
+// `ExportLogsServiceRequest`, `ExportTraceServiceRequest` and `ExportMetricsServiceRequest`. Ids are lowercase hex,
+// times epoch ms turned into nanosecond strings, attribute values the OTLP `AnyValue` variants. Pure, no I/O.
+import type { MetricData } from './metrics.ts'
 
 /** An attribute value: a primitive or a homogeneous array of primitives. */
 export type AttributeValue = string | number | boolean | string[] | number[] | boolean[]
@@ -194,4 +195,73 @@ export function logsRequest(logs: LogData[], resource: Attributes, scope: OtlpSc
 /** Spans as one OTLP/JSON traces request under `resource` and `scope`. */
 export function tracesRequest(spans: SpanData[], resource: Attributes, scope: OtlpScope): OtlpTracesRequest {
   return { resourceSpans: [{ resource: { attributes: keyValues(resource) }, scopeSpans: [{ scope, spans: spans.map(toOtlpSpan) }] }] }
+}
+
+export interface OtlpHistogramDataPoint {
+  attributes: OtlpKeyValue[]
+  startTimeUnixNano: string
+  timeUnixNano: string
+  count: string
+  sum: number
+  min: number
+  max: number
+  bucketCounts: string[]
+  explicitBounds: number[]
+}
+
+export interface OtlpNumberDataPoint {
+  attributes: OtlpKeyValue[]
+  startTimeUnixNano: string
+  timeUnixNano: string
+  asDouble: number
+}
+
+export interface OtlpMetric {
+  name: string
+  unit: string
+  description: string
+  histogram?: { dataPoints: OtlpHistogramDataPoint[]; aggregationTemporality: number }
+  sum?: { dataPoints: OtlpNumberDataPoint[]; aggregationTemporality: number; isMonotonic: boolean }
+}
+
+/** The body of a POST to `/v1/metrics`. */
+export interface OtlpMetricsRequest {
+  resourceMetrics: {
+    resource: { attributes: OtlpKeyValue[] }
+    scopeMetrics: { scope: OtlpScope; metrics: OtlpMetric[] }[]
+  }[]
+}
+
+const DELTA = 1
+
+function toOtlpMetric(m: MetricData): OtlpMetric {
+  const times = { startTimeUnixNano: unixNano(m.startTime), timeUnixNano: unixNano(m.endTime) }
+  const head = { name: m.name, unit: m.unit, description: m.description }
+  if (m.kind === 'sum') {
+    return {
+      ...head,
+      sum: { aggregationTemporality: DELTA, isMonotonic: m.monotonic, dataPoints: m.points.map((p) => ({ attributes: keyValues(p.attributes), ...times, asDouble: p.value })) },
+    }
+  }
+  return {
+    ...head,
+    histogram: {
+      aggregationTemporality: DELTA,
+      dataPoints: m.points.map((p) => ({
+        attributes: keyValues(p.attributes),
+        ...times,
+        count: String(p.count),
+        sum: p.sum,
+        min: p.min,
+        max: p.max,
+        bucketCounts: p.bucketCounts.map(String),
+        explicitBounds: m.bounds,
+      })),
+    },
+  }
+}
+
+/** Metrics (delta histograms and sums) as one OTLP/JSON metrics request under `resource` and `scope`. */
+export function metricsRequest(metrics: MetricData[], resource: Attributes, scope: OtlpScope): OtlpMetricsRequest {
+  return { resourceMetrics: [{ resource: { attributes: keyValues(resource) }, scopeMetrics: [{ scope, metrics: metrics.map(toOtlpMetric) }] }] }
 }

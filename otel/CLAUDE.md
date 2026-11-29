@@ -7,14 +7,16 @@ JSON by hand over `fetch`, and the active span rides `AsyncLocalStorage` (`nodej
 
 ## Files
 - `src/index.ts`: the `.` entry. `houston.ts` has `createHouston`, `houstonOptionsFromEnv`, `disabledHouston`, the
-  logger and spans, the batch per invocation and the backlog. `otlp.ts` is the encoders, `ids.ts` the ids and
+  logger and spans, the batch per invocation and the backlog, and the metrics export. `metrics.ts` is the delta
+  aggregator fed by every finished span (instruments, semconv attributes, buckets, the cardinality cap), `pricing.ts`
+  the gen_ai price table and model id matching. `otlp.ts` is the encoders, `ids.ts` the ids and
   `traceparent`, and `attributes.ts` handles flattening, `exception.*` and `withoutBoundValues`.
   `invocations.ts` has `withRequest`, `withScheduled`, `withQueue`, `withStep` and `tracedStep`. `http.ts` is the
   SERVER span shared by `withRequest` and `/hono`.
 - `src/hono.ts` (`./hono`), `src/pino.ts` (`./pino`), `src/sql.ts` + `src/sql-text.ts` (`./sql`), `src/genai.ts`
   (`./genai`).
 - `test/*.test.ts` run in the root `npm test`. `test/contract.test.ts` posts what the package sends to houston's real
-  ingest (`worker/lib/test-app.ts`) and checks the promoted columns. It's excluded from `otel/tsconfig.json` because it
+  ingest (`worker/lib/test-app.ts`) and checks the promoted columns and the `metrics_v1` rows. It's excluded from `otel/tsconfig.json` because it
   imports the Worker.
 - `scripts/otel-dogfood.ts` (root) sends the whole thing to a running dev server (`npm run otel:dogfood`).
 
@@ -28,6 +30,16 @@ JSON by hand over `fetch`, and the active span rides `AsyncLocalStorage` (`nodej
   `params:` line is cut from every exception message, stack and status (`withoutBoundValues`). `/genai` drops
   content-looking keys (`isContentAttribute`) and never forwards a foreign span's events. Each rule has a test with a
   secret-looking value that must not appear in the payload.
+- **Metrics come from spans.** `createMetrics().recordSpan` runs on every span `end()` (never on `exportSpans`): a
+  SERVER span with `http.request.method` → `http.server.request.duration`; a CLIENT span with `gen_ai.operation.name`
+  → `gen_ai.client.operation.duration`, `gen_ai.client.token.usage` and `houston.gen_ai.cost` (only for a priced
+  model); a CLIENT span with `db.system.name` → `db.client.operation.duration`. Attributes are picked by name from a
+  fixed list per metric (`http.route` only as given, never `url.path`), so no text or value a span carries can reach
+  a metric. ≤ 200 attribute sets per metric per period, then `otel.metric.overflow`. `metrics: false` makes no
+  aggregator at all.
+- **Metrics flush with an invocation.** `drain` adds the metrics when due: the first flush in an isolate, then once
+  `metricsIntervalMs` (10 s) has passed since the last export; `flush()` forces it. They ride the same `waitUntil`
+  promise as the logs and spans. Delta: each export covers [last export, now] and resets.
 - **The promoted names** (`shared/otlp/semconv.ts`) are `service.name`, `service.version` and
   `deployment.environment.name` on the resource, and `http.request.method`, `http.route` and
   `http.response.status_code` on request spans. The contract test holds them.

@@ -59,7 +59,9 @@ service:
 ### The Workers client (recommended)
 
 [`@rocketflare/houston-otel`](../otel/README.md) is a small client with no dependencies. With it, a Worker sends its
-logs, request spans, SQL spans and AI spans to houston, all correlated in one trace per request. It covers Hono, pino,
+logs, request spans, SQL spans and AI spans to houston, all correlated in one trace per request, and metrics made
+from them: `http.server.request.duration`, `db.client.operation.duration`, `gen_ai.client.operation.duration`,
+`gen_ai.client.token.usage` and `houston.gen_ai.cost` (USD at list prices, for models it knows or you price). It covers Hono, pino,
 Drizzle on Neon or postgres.js, cron, queues and Workflows. It needs `nodejs_compat`.
 
 ```sh
@@ -78,7 +80,9 @@ app.use('*', houstonMiddleware((c) => (houston ??= createHouston(houstonOptionsF
 Set `HOUSTON_OTLP_ENDPOINT` to `https://<your-origin>` as a var. Without a key the client is off and makes no fetches.
 Spans carry the semconv names houston promotes (`http.route`, `http.response.status_code`, `service.name`,
 `deployment.environment.name`), so filters and monitors on them stay cheap. SQL parameter values, prompts and
-completions are never sent. The [README](../otel/README.md) covers SQL, AI, Workflows and configuration.
+completions are never sent. Metrics are delta histograms and sums, sent at most every 10 s per isolate with the same
+flush (`HOUSTON_METRICS=false` turns them off); the Houston overview dashboard charts them. The
+[README](../otel/README.md) covers SQL, AI, metrics, Workflows and configuration.
 
 The two options below need no code, or only a few lines.
 

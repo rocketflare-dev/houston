@@ -1,9 +1,9 @@
 # @rocketflare/houston-otel
 
 Logs, request spans, SQL spans and `gen_ai` spans from Cloudflare Workers to
-[houston](https://github.com/rocketflare-dev/houston), all in one trace per request. It speaks OTLP/HTTP JSON over
-`fetch`, has no runtime dependencies (about 5 KB gzipped for the core), and sends everything in `waitUntil` after the
-response.
+[houston](https://github.com/rocketflare-dev/houston), all in one trace per request, plus metrics made from them:
+request, SQL and gen_ai durations, gen_ai tokens and cost. It speaks OTLP/HTTP JSON over `fetch`, has no runtime
+dependencies (about 8 KB minified and gzipped for the core), and sends everything in `waitUntil` after the response.
 
 ```sh
 npm i @rocketflare/houston-otel
@@ -72,6 +72,8 @@ Leave `HOUSTON_API_KEY` unset (or set `HOUSTON_ENABLED=false`) and every call is
   `onExportError`, and the records are dropped. Memory is capped at `maxQueueSize` (5000) records per invocation.
 - **Correlated.** `houston.log.*`, pino lines and child spans anywhere below a span carry its trace and span id. An
   incoming `traceparent` is continued, and `houston.traceparent()` gives you one to pass on.
+- **Metrics without extra code.** The spans above also feed a small in-isolate aggregator (below), exported to
+  `/v1/metrics` with the same flush.
 - **The names houston promotes.** The resource has `service.name`, `service.version` and
   `deployment.environment.name`. Request spans have `http.request.method`, `http.route` and `http.response.status_code`,
   so houston filters, groups and alerts on them cheaply.
@@ -80,7 +82,7 @@ Leave `HOUSTON_API_KEY` unset (or set `HOUSTON_ENABLED=false`) and every call is
 
 | Import | What |
 | --- | --- |
-| `@rocketflare/houston-otel` | `createHouston`, `houstonOptionsFromEnv`, `disabledHouston`; `withRequest`, `withScheduled`, `withQueue`, `withStep`, `tracedStep`; `traceparent` helpers; the OTLP encoders |
+| `@rocketflare/houston-otel` | `createHouston`, `houstonOptionsFromEnv`, `disabledHouston`; `withRequest`, `withScheduled`, `withQueue`, `withStep`, `tracedStep`; `traceparent` helpers; the OTLP encoders; `INSTRUMENTS`, `DEFAULT_GEN_AI_PRICING`, `normaliseModel` |
 | `/hono` | `houstonMiddleware(houston \| (c) => houston, { logErrors, ignore, attributes })`, `routeOf(c)` |
 | `/pino` | `pinoTransmit(houston, { level, omit })` for pino's `browser.transmit` (the browser build a Worker bundle gets); `fromPinoEvent` |
 | `/sql` | `traceQuery`, `traceTransaction`; `instrumentNeonHttp`, `instrumentPgPool`, `instrumentPgClient`, `instrumentPostgresJs`, `instrumentTransactions`; `redactSql`, `summarizeSql`, `redactErrorMessage`, `serverAddressOf`, `dbErrorAttributes` |
@@ -134,6 +136,35 @@ If your app already has an AI tracer, `genAiSpanSink(h)` takes its finished span
 Each foreign root span becomes a child of the request span, so the calls sit inside the request's trace. Make the sink
 once per invocation, or pass `parent`.
 
+### Metrics
+
+Every request, SQL statement and gen_ai call the client traces is also counted, by OTel semantic-convention names:
+
+| Metric | Type | Unit | Attributes |
+| --- | --- | --- | --- |
+| `http.server.request.duration` | histogram | `s` | `http.request.method`, `http.route` (the route template, never the path), `http.response.status_code`, `error.type` |
+| `db.client.operation.duration` | histogram | `s` | `db.system.name`, `db.operation.name`, `db.collection.name`, `error.type` |
+| `gen_ai.client.operation.duration` | histogram | `s` | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `error.type` |
+| `gen_ai.client.token.usage` | histogram | `{token}` | the gen_ai ones without `error.type`, plus `gen_ai.token.type` (`input` or `output`) |
+| `houston.gen_ai.cost` | sum (monotonic) | `USD` | the gen_ai ones without `error.type`, only when the model's price is known |
+
+- **Delta, per isolate.** Values are aggregated in memory and sent with delta temporality and the semconv default
+  buckets. The first flush in an isolate sends them at once (so a Worker that serves one request still reports), then
+  at most every `metricsIntervalMs` (10 s), at the end of an invocation, in its `waitUntil`. `houston.flush()` sends
+  them now. What an isolate holds when it's evicted is lost: at most one interval.
+- **Bounded.** Each metric keeps up to 200 attribute sets per interval; the rest are counted under one
+  `otel.metric.overflow=true` set.
+- **Cost.** Input and output tokens at list prices (USD per 1M tokens) from a small built-in table
+  (`DEFAULT_GEN_AI_PRICING`, dated in the source) of popular hosted and Workers AI models. Model ids match exactly,
+  then without a provider prefix or a version or date suffix (`claude-sonnet-4-5-20250929` → `claude-sonnet-4-5`). An
+  unknown model records tokens but no cost. Pass your own prices, which win:
+
+  ```ts
+  createHouston({ ...options, genAiPricing: { 'my-model': { input: 0.5, output: 1.5 } } })
+  ```
+
+- **Off.** `metrics: false` or `HOUSTON_METRICS=false` records and sends none; logs and spans are unaffected.
+
 ## What's sent, and what never is
 
 | Sent | Never sent |
@@ -142,6 +173,7 @@ once per invocation, or pass `parent`.
 | Spans: names, timings, status, the attributes above | Literals inlined in SQL: strings, numbers and dollar-quoted bodies become `?`; comments are dropped |
 | `db.query.text` with placeholders, capped at 2048 chars (`queryText: false` or `HOUSTON_DB_QUERY_TEXT=false` turns it off) | An ORM's `params:` line in an error message or stack, wherever the error is recorded |
 | Exception type, message and (outside `/sql`) stack | Prompts, completions, tool arguments and results: content-looking keys are dropped and foreign events are never forwarded |
+| Metrics: counts, sums and buckets by the attributes in the table above | Query text, URL paths or any span attribute not in that table, in a metric |
 | `server.address` as a host name | Connection-string credentials, paths or query strings |
 
 ## Configuration
@@ -150,16 +182,18 @@ once per invocation, or pass `parent`.
 
 | Variable | |
 | --- | --- |
-| `HOUSTON_OTLP_ENDPOINT` | houston's origin. `/v1/logs` and `/v1/traces` are appended |
+| `HOUSTON_OTLP_ENDPOINT` | houston's origin. `/v1/logs`, `/v1/traces` and `/v1/metrics` are appended |
 | `HOUSTON_API_KEY` | an ingest key (secret). Unset means off |
 | `HOUSTON_ENABLED` | `false`, `0` or `off` turns it off with both set |
 | `HOUSTON_SERVICE_NAME` | `service.name` (default `defaults.serviceName`, else `unknown_service`) |
 | `HOUSTON_SERVICE_VERSION` | `service.version` (falls back to a `CF_VERSION_METADATA` binding's id) |
 | `HOUSTON_ENVIRONMENT` | `deployment.environment.name` |
 | `HOUSTON_DB_QUERY_TEXT` | `false` keeps `db.query.text` out of SQL spans |
+| `HOUSTON_METRICS` | `false` turns metrics off |
 
 `createHouston(options)` also takes `resource` (extra resource attributes), `minSeverity`, `maxBatchSize` (500),
-`maxQueueSize` (5000), `timeoutMs` (10 000), `fetch` and `onExportError`. Don't log through houston from
+`maxQueueSize` (5000), `timeoutMs` (10 000), `metrics` (true), `metricsIntervalMs` (10 000), `genAiPricing`, `fetch`
+and `onExportError` (told the signal: `logs`, `traces` or `metrics`). Don't log through houston from
 `onExportError`: the line would come back to it.
 
 ## Notes
