@@ -88,6 +88,38 @@ use the CLI.
 
 More: [docs/cli.md](docs/cli.md).
 
+## What it costs
+
+A best guess, not a quote. houston runs on your Cloudflare account, so you pay Cloudflare's usage prices on the
+Workers Paid plan ($5/month). The estimate assumes a Workers app instrumented with `@rocketflare/houston-otel`: each
+request sends about 5 spans and 2 logs (about 7 KB) in two OTLP posts. Data is kept for a year, at about 9×
+compression in Iceberg.
+
+| App traffic | Ingest Worker requests | Basin ingest | R2 storage after a year | D1 writes | Per month |
+| --- | --- | --- | --- | --- | --- |
+| 10k requests/day | 0.6M (included) | 2 GB (included) | ~0.3 GB | 0.6M (included) | ≈ $0 |
+| 100k requests/day | 6M (included) | 21 GB (included) | ~28 GB, $0.40 | 6M (included) | ≈ $0.50 |
+| 1M requests/day | 60M, $15 | 210 GB, $16 | ~280 GB, $4 | 60M, $10 | ≈ $45 |
+
+On top of that:
+
+- **Monitors** are the main cost at low volume. Each evaluation is one Basin SQL query, billed at the 10 MB minimum.
+  A monitor checked every minute is about $1.10/month, and every 5 minutes about $0.22.
+- **Searching** in the app or the CLI is about $0.000025 a query (at the minimum), and a page view runs two or three.
+  A thousand queries a day is about $0.75/month.
+- **Ask** is one Workers AI call, about $0.001 a question. **Live tail** costs nothing when nobody is watching.
+
+At high volume the costs come from the ingest requests and bytes. Trim noisy attributes, or turn SQL text off with
+`HOUSTON_DB_QUERY_TEXT=false`, to send less. The figures use Cloudflare's published prices as of late 2026:
+- Basin sink: $0.06/GB, plus up to $0.04/GB for transforms, after 50 GB/month included.
+- R2: $0.015 per GB-month.
+- Basin SQL: $2.50/TB scanned, with a 10 MB minimum per query.
+- Workers: $0.30 per million requests after 10M included.
+- D1: $1 per million writes after 50M included.
+
+Check them before you rely on them. Each query's scanned bytes are recorded in `query_stats`, and ingest volumes in
+`ingest_stats`.
+
 ## Run it locally
 
 Needs Node 24+.
