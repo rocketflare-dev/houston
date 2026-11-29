@@ -1,0 +1,40 @@
+# Publishes the CLI (cli/, @rocketflare/houston) to npm with trusted publishing (OIDC):
+# no NPM_TOKEN secret, and npm adds provenance itself. Trigger: push a tag cli-v<version>
+# matching cli/package.json, e.g. `git tag cli-v0.1.2 && git push origin cli-v0.1.2`.
+name: Publish CLI
+
+on:
+  push:
+    tags: ['cli-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for npm trusted publishing
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # ships npm 11 (trusted publishing needs npm >= 11.5.1)
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - name: Tag matches cli/package.json
+        if: github.event_name == 'push'
+        run: |
+          want="cli-v$(node -p "require('./cli/package.json').version")"
+          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "tag $GITHUB_REF_NAME != $want"; exit 1; }
+
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc -b
+
+      - name: Publish
+        working-directory: cli
+        run: npm publish --access public
