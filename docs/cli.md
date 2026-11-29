@@ -125,6 +125,7 @@ houston cube meta                                             # Logs, Spans, Met
 houston cube query '{"measures":["Spans.p95DurationMs"],"dimensions":["Spans.service"],
   "timeDimensions":[{"dimension":"Spans.ts","dateRange":"last 1 day"}]}'
 houston cube query @cpu.json --project shop                   # a file, or - for stdin; one project only
+houston cube query @cpu.json --no-cache                       # skip the cached result, run it on Basin
 houston cube sql @cpu.json                                    # the SQL it runs, with its bounds; runs nothing
 houston cube sql --analysis @cpu.json                         # the dry run: valid, cubes used, complexity
 houston cube explain @cpu.json                                # Basin's plan (files and MB it would read)
@@ -137,7 +138,8 @@ cube has `project` and `projectName` dimensions, so a query can group or filter 
 query covers every project (the profile's project is not used here); with it, only that one. The window is the query's
 `dateRange` (or an `inDateRange` filter on `ts`), else the last 24 hours, and at most 30 days (`window_too_large`, exit
 4). Metrics: filter on `name`, then `valueAvg` / `valueLast` for gauges, `valueSum` for delta sums, `valueLast` for
-cumulative sums, `histogramCount` / `histogramSum` / `histogramAvg` for histograms. Span durations are milliseconds.
+cumulative sums, `histogramCount` / `histogramSum` / `histogramAvg` for histograms. Span durations are milliseconds. Results are cached on the server for
+`CUBE_CACHE_TTL_S` (default 60 s; `results[0].cache.hit` in `--json` says when one was); `--no-cache` skips it.
 
 ## Saved queries, monitors and channels
 

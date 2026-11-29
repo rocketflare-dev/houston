@@ -27,6 +27,10 @@
   // Live tail: one object per project (worker/tail-do.ts), hibernatable WebSockets, SQLite-backed storage
   "durable_objects": { "bindings": [{ "name": "TAIL", "class_name": "Tail" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tail"] }],
+  // Cube query results (/api/cube: dashboards, notebooks, houston cube), kept CUBE_CACHE_TTL_S seconds
+  // (worker/lib/cube/kv-cache.ts). Placeholder id: wrangler kv namespace create houston-cache, then deploy.jsonc.
+  // Local dev uses Miniflare's KV. Without the binding the cache is per-isolate memory.
+  "kv_namespaces": [{ "binding": "CACHE", "id": "00000000000000000000000000000004" }],
   "d1_databases": [
     {
       "binding": "DB",
@@ -53,6 +57,9 @@
     "AI_MODEL": "@cf/mistralai/mistral-small-3.1-24b-instruct",
     // questions per user per minute for POST /api/query/ask (429 with Retry-After beyond it); empty or invalid = 20
     "ASK_RATE_PER_MIN": "20",
+    // seconds a cube result stays in the CACHE KV (default 60; KV's minimum expiry). Basin data lands ~70 s after
+    // ingest, so a minute of cache costs no freshness. Refresh / houston cube query --no-cache skip it.
+    "CUBE_CACHE_TTL_S": "60",
     // Google sign-in (next to magic links): the OAuth client id (not a secret) and the Workspace domains allowed in,
     // comma-separated. It is off (button hidden, routes 404) unless both are set and the GOOGLE_CLIENT_SECRET secret is.
     "GOOGLE_CLIENT_ID": "",

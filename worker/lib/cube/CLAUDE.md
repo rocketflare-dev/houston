@@ -26,6 +26,9 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
 - `cubes/`: `common.ts` (`scopedSql`: every cube's FROM + WHERE; `baseDims`: project, projectName, projectId (hidden),
   ts, the resource columns, raw json (hidden); `jsonDims`: a fixed list of semconv keys read with `json_get_*`, flat
   keys like `http.route`), `logs.ts`, `spans.ts`, `metrics.ts`, `index.ts` (`cubes(ns)`, once per namespace).
+- `kv-cache.ts`: `KvCacheProvider`, drizzle-cube's `CacheProvider` on the `CACHE` KV binding. An entry is
+  `{ value, cachedAt, ttlMs }` JSON put with `expirationTtl` = max(60, ttl) (KV's minimum) and also checked against
+  `ttlMs` on read; `deletePattern` lists by the glob's literal prefix (all pages), then deletes the matches.
 - `app.ts`: `requestQueries` (the queries in a request, for its window), `cubeContext` (`X-Houston-Project` →
   `getProject`, that project only, else `listProjectRefs`: every project), `cubeApp(env, ctx, waitUntil)` (the
   per-request `SemanticLayerCompiler` + `createCubeApp` with `basePath: '/api/cube'`, `mcp: { enabled: false }`,
@@ -54,11 +57,15 @@ Every cube: `count` (rows), dimensions `ts` (time), `project` (slug), `projectNa
 ## Request flow (`worker/cube.ts`)
 Read the body once, derive the window and the context (404 / 400 before anything runs), build the cube app, forward a
 fresh `Request` with the same body. Every Basin call goes through `basinQuery` and is recorded in `query_stats` as
-`'cube'` (a cross-project request is booked to the first project: `project_id` can't be null). No projects: `run`
+`'cube'` (a cross-project request with `project_id` NULL, migration 0011). No projects: `run`
 answers empty without calling Basin. drizzle-cube answers a failed query as a 500 with the message; the route rethrows
 the `BasinError` it captured so `onError` maps it (`bad_query` 400, `timeout` 504, …). `batch` reports per-query errors
-inside its 200, as drizzle-cube does. Results are cached in memory per isolate for 60 s, keyed by projects + window
-(not the user; `clearCubeCache` in tests).
+inside its 200, as drizzle-cube does. Results are cached in the `CACHE` KV (`cacheProvider`; per-isolate memory when the
+binding is missing, `clearCubeCache` in tests) for `CUBE_CACHE_TTL_S` (default 60 s: Basin lands rows ~70 s after
+ingest, so a minute costs no freshness), prefix `cube:v1:`, keyed by the query plus `cacheKeyContext` (projects +
+window, not the user or `now`). The window is snapped to the minute, so requests within a minute share a key. Only a
+miss reaches Basin, so `query_stats` counts real Basin calls. `x-cache-control: no-cache` (the dashboard's Refresh,
+`houston cube query --no-cache`) skips the read and stores the fresh result; `x-cache-max-age: <s>` caps the age.
 
 ## Basin SQL notes
 drizzle-cube's Postgres dialect runs on Basin as is for the regular query mode: `DATE_TRUNC('hour', ts::timestamp)`,
@@ -71,5 +78,7 @@ plan text (files and MB read), which drizzle-cube's Postgres parser only half un
 `basin-drizzle.test.ts` (literals, `$n`, OFFSET, column order, a typed select end to end), `window.test.ts`,
 `scope.test.ts` (the bounds test: every measure and dimension of every cube, executed and dry-run, has the project
 list, both ts bounds and the `__ingest_ts` bound; the upper `__ingest_ts` bound when due; a single-project context
-names only its project), `../cube-routes.test.ts` (routes with `fakeBasin`: auth, header scope, window, empty
-projects, Basin errors, `query_stats`, cache, batch, sql, dry-run, explain).
+names only its project), `kv-cache.test.ts` (fake KV: entry shape, expiry,
+delete, paged deletePattern), `../cube-routes.test.ts` (routes with `fakeBasin`: auth, header scope, window, empty
+projects, Basin errors, `query_stats` incl. NULL for cross-project, KV and memory cache hits with one Basin call and one
+stats row, no-cache, a stable key 10 s apart, batch, sql, dry-run, explain).

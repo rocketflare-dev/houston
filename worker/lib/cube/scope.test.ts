@@ -21,7 +21,7 @@ const ctxOf = (projects: CubeContext['projects'], window = { from: NOW - 3600_00
 
 function recorder() {
   const seen: string[] = []
-  const sl = semanticLayerFor('houston', async (sql) => (seen.push(sql), { rows: [], columns: [] }), { cache: false })
+  const sl = semanticLayerFor('houston', async (sql) => (seen.push(sql), { rows: [], columns: [] }))
   return { sl, seen }
 }
 

@@ -27,6 +27,10 @@ For other wrangler commands against production pass `--config wrangler.productio
 `npx wrangler d1 create houston` and put the id in `deploy.jsonc` (`d1_databases[0].database_id`), then
 `npm run db:migrate:remote`.
 
+## KV
+`npx wrangler kv namespace create houston-cache` and put the id in `deploy.jsonc` (`kv_namespaces[0].id`, binding
+`CACHE`). It caches cube query results (dashboards, notebooks, `houston cube`) for `CUBE_CACHE_TTL_S` seconds.
+
 ## R2
 The data bucket (binding `DATA`, default `houston-data`) is created by the Basin setup below. Put its name in
 `deploy.jsonc` (`r2_buckets` and `vars.BASIN_BUCKET`).
@@ -91,7 +95,8 @@ first monitors.
   database), `INGEST_MODE` (`fire-and-forget`, the default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with
   the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns
   "Describe what you want to see" into a query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding,
-  no other keys), `ASK_RATE_PER_MIN` (questions per user per minute, default 20), `GOOGLE_CLIENT_ID` and
+  no other keys), `ASK_RATE_PER_MIN` (questions per user per minute, default 20), `CUBE_CACHE_TTL_S` (seconds a cube
+  result stays in the `CACHE` KV, default 60), `GOOGLE_CLIENT_ID` and
   `GOOGLE_ALLOWED_DOMAINS` (Google sign-in, below), `MAGIC_LINKS_ENABLED` (`"false"` turns emailed sign-in links off;
   below).
 - Secrets (`npx wrangler secret put <NAME> --config wrangler.production.jsonc`, value on stdin): `RESEND_API_KEY`,

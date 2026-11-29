@@ -27,7 +27,7 @@ describe('applyOverlay', () => {
 
 describe('placeholders', () => {
   it('finds the placeholder ids wrangler.jsonc ships with', () => {
-    expect(placeholders(read('wrangler.jsonc')).sort()).toEqual(['d1_databases[0].database_id', 'pipelines[0].stream', 'pipelines[1].stream', 'pipelines[2].stream'])
+    expect(placeholders(read('wrangler.jsonc')).sort()).toEqual(['d1_databases[0].database_id', 'kv_namespaces[0].id', 'pipelines[0].stream', 'pipelines[1].stream', 'pipelines[2].stream'])
   })
   it('covers every placeholder in the example overlay, and finds none once its slots are filled', () => {
     const example = read('deploy.example.jsonc')

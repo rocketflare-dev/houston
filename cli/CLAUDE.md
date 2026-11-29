@@ -20,8 +20,8 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
   channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, trace, trace-errors, saved, ask),
   `tail.ts` (WebSocket, NDJSON under `--json`, reconnects with backoff), `monitors.ts`, `send.ts` (one OTLP/JSON record
   with an ingest key, `--key` or `HOUSTON_INGEST_KEY`), `cube.ts` (meta, query, sql, explain: drizzle-cube JSON inline,
-  `@file` or `-`; only an explicit `--project` sends `X-Houston-Project`, read from `ctx.flags`, so without it a query
-  covers every project).
+  `@file` or `-`; `query --no-cache` sends `x-cache-control: no-cache`; only an explicit `--project` sends
+  `X-Houston-Project`, read from `ctx.flags`, so without it a query covers every project).
 - `src/routes.ts` (the route → command manifest), `src/parity.ts` + `parity.test.ts`.
 
 ## Login

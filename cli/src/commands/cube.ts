@@ -9,7 +9,7 @@ import { fields, table } from '../output.ts'
 
 type Member = { name: string; title?: string; type: string }
 type MetaCube = { name: string; title?: string; description?: string; measures: Member[]; dimensions: Member[] }
-type LoadResult = { results: { data: Record<string, unknown>[]; annotation?: Record<string, Record<string, unknown>> }[] }
+type LoadResult = { results: { data: Record<string, unknown>[]; annotation?: Record<string, Record<string, unknown>>; cache?: { hit: boolean } }[] }
 
 const headers = (ctx: Ctx): Record<string, string> => (ctx.flags.project ? { 'X-Houston-Project': ctx.flags.project } : {})
 
@@ -72,10 +72,13 @@ export function registerCube(program: Command) {
   cube
     .command('query <query>')
     .description('run a query: houston cube query \'{"measures":["Spans.p95DurationMs"],"dimensions":["Spans.service"],"timeDimensions":[{"dimension":"Spans.ts","dateRange":"last 7 days"}]}\'')
+    .option('--no-cache', 'run it on Basin even if a cached result (≤ CUBE_CACHE_TTL_S old, default 60 s) exists')
     .action(
-      act(async (ctx, arg: string) => {
+      act(async (ctx, arg: string, o: { cache: boolean }) => {
         const query = await readQuery(arg)
-        const r = await ctx.api().request<LoadResult>('POST', '/api/cube/load', { body: { query }, headers: headers(ctx) })
+        // drizzle-cube's bypass: skip the cached read, still store the fresh result
+        const h = o.cache ? headers(ctx) : { ...headers(ctx), 'x-cache-control': 'no-cache' }
+        const r = await ctx.api().request<LoadResult>('POST', '/api/cube/load', { body: { query }, headers: h })
         const res = r.results?.[0] ?? { data: [] }
         const cols = resultColumns(res)
         ctx.print(r, () => table(res.data, cols.map((c) => ({ header: c, value: (row: Record<string, unknown>) => row[c] }))))

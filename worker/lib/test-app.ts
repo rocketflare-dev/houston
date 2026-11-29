@@ -112,3 +112,33 @@ export function fakeBasin(answer: (sql: string) => Record<string, unknown>[] | R
   }
   return { queries, fetch }
 }
+
+/** A stand-in KV namespace (get text/json, put with expirationTtl, delete, list by prefix with paging). */
+export type FakeKv = { data: Map<string, { value: string; expirationTtl?: number }>; pageSize: number } & Pick<KVNamespace, 'get' | 'put' | 'delete' | 'list'>
+export function fakeKv(): FakeKv {
+  const data = new Map<string, { value: string; expirationTtl?: number }>()
+  const kv = {
+    data,
+    pageSize: 1000,
+    async get(key: string, type?: unknown) {
+      const e = data.get(key)
+      if (!e) return null
+      return type === 'json' || (typeof type === 'object' && (type as { type?: string })?.type === 'json') ? JSON.parse(e.value) : e.value
+    },
+    async put(key: string, value: string, opts?: { expirationTtl?: number }) {
+      if (opts?.expirationTtl !== undefined && opts.expirationTtl < 60) throw new Error('expirationTtl below 60')
+      data.set(key, { value, expirationTtl: opts?.expirationTtl })
+    },
+    async delete(key: string) {
+      data.delete(key)
+    },
+    async list(opts?: { prefix?: string; cursor?: string }) {
+      const names = [...data.keys()].filter((k) => k.startsWith(opts?.prefix ?? '')).sort()
+      const start = opts?.cursor ? Number(opts.cursor) : 0
+      const page = names.slice(start, start + kv.pageSize)
+      const done = start + kv.pageSize >= names.length
+      return { keys: page.map((name) => ({ name })), list_complete: done, cursor: done ? undefined : String(start + kv.pageSize), cacheStatus: null }
+    },
+  }
+  return kv as unknown as FakeKv
+}

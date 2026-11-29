@@ -1,7 +1,7 @@
 // The semantic layer routes end to end on the real migrations, with Basin SQL faked at fetch.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { browser, fakeBasin, signedIn, testEnv, type TestEnv } from './test-app'
-import { clearCubeCache } from './cube/app'
+import { browser, fakeBasin, fakeKv, signedIn, testEnv, type TestEnv } from './test-app'
+import { cacheKeyContext, clearCubeCache, cubeContext } from './cube/app'
 
 let t: TestEnv
 let b: Awaited<ReturnType<typeof signedIn>>
@@ -118,10 +118,49 @@ describe('load', () => {
     expect(stats()).toMatchObject([{ project_id: 'p2', kind: 'cube', bytes_scanned: 1234, files_scanned: 2, rows: 1, error: null }])
   })
 
-  it('serves a repeat from the cache within the minute', async () => {
-    await b('/cube/load', { body: { query: logsQuery }, headers: project('one') })
-    await b('/cube/load', { body: { query: logsQuery }, headers: project('one') })
+  it('books a cross-project query to no project', async () => {
+    await b('/cube/load', { body: { query: logsQuery } })
+    expect(stats()).toMatchObject([{ project_id: null, kind: 'cube', error: null }])
+  })
+})
+
+describe('cache', () => {
+  const load = (headers: Record<string, string> = {}) => b('/cube/load', { body: { query: logsQuery }, headers: { ...project('one'), ...headers } })
+  const hit = async (res: Response) => ((await res.json()) as { results: { cache?: { hit: boolean } }[] }).results[0].cache?.hit === true
+
+  it('serves a repeat from the CACHE KV: one Basin call, one query_stats row', async () => {
+    const kv = fakeKv()
+    t.env = { ...t.env, CACHE: kv } as unknown as Env
+    expect(await hit(await load())).toBe(false)
+    expect(await hit(await load())).toBe(true)
     expect(basin.queries).toHaveLength(1)
+    expect(stats()).toHaveLength(1)
+    expect([...kv.data.keys()].every((k) => k.startsWith('cube:v1:'))).toBe(true)
+    expect(kv.data.size).toBeGreaterThan(0)
+  })
+
+  it('falls back to memory without the binding', async () => {
+    await load()
+    expect(await hit(await load())).toBe(true)
+    expect(basin.queries).toHaveLength(1)
+  })
+
+  it('x-cache-control: no-cache skips the read and runs the query again', async () => {
+    t.env = { ...t.env, CACHE: fakeKv() } as unknown as Env
+    await load()
+    expect(await hit(await load({ 'x-cache-control': 'no-cache' }))).toBe(false)
+    expect(basin.queries).toHaveLength(2)
+    expect(stats()).toHaveLength(2)
+  })
+
+  it('two requests 10 s apart without a stated range share a cache key', async () => {
+    const at = Date.UTC(2026, 10, 29, 9, 30, 5)
+    const r = { project: 'one', search: new URLSearchParams(), queries: [{ measures: ['Logs.count'] }], userId: 'u1' }
+    const a = await cubeContext(t.env.DB, r, at)
+    const c = await cubeContext(t.env.DB, { ...r, userId: 'u2' }, at + 10_000)
+    if ('error' in a || 'error' in c) throw new Error('no context')
+    expect(cacheKeyContext(a)).toBe(cacheKeyContext(c))
+    expect(a.window).toEqual({ from: Date.UTC(2026, 10, 28, 9, 30), to: Date.UTC(2026, 10, 29, 9, 31) })
   })
 })
 

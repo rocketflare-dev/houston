@@ -22,7 +22,7 @@ a test moves into `shared/` as a pure function. Before finishing: `npm test`, `n
   rather than mocking globals where you can.
 - Routes: `worker/lib/<area>-routes.test.ts`, the real app on the real migrations (`.claude/rules/api.md` → Route
   tests). Basin is `fakeBasin` stubbed as `fetch`; streams are `fakeStream`s (set `fail` to make `send()` throw); the
-  tail is `fakeTail`.
+  tail is `fakeTail`; KV is `fakeKv` (set it as `CACHE` in `t.env`).
 - CLI: `cli/src/api.test.ts` and `cli/src/parity.test.ts` (every route has a command).
 - Workers client: `otel/test/` (an injected recording `fetch`, a real Hono app, pino's browser build, fakes shaped like
   each SQL driver), and `otel/test/contract.test.ts`, which posts the package's output to the real ingest.

@@ -15,8 +15,9 @@ products the design draws on.**
   `not_found_handling: single-page-application`, `run_worker_first: ["/api/*", "/v1/*"]`).
 - D1 (SQLite) with plain prepared statements, no ORM. Basin streams (`LOGS`, `SPANS`, `METRICS`) write Iceberg tables
   in R2 (`DATA`); queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
-  the semantic layer under `/api/cube` (`worker/lib/cube/`: Logs, Spans, Metrics cubes). The `TAIL` Durable Object
-  (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask. Cron `* * * * *` runs the monitors.
+  the semantic layer under `/api/cube` (`worker/lib/cube/`: Logs, Spans, Metrics cubes; results cached in the `CACHE`
+  KV namespace). The `TAIL` Durable Object (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask. Cron
+  `* * * * *` runs the monitors.
 - Tailwind v4 + daisyUI 5 (themes in `src/theme.css`), zustand (`src/store/`), a hand-rolled router. Vite 8 +
   `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
 - `cli/`: the `houston` CLI, an npm workspace (commander + chalk, bundled by esbuild). `otel/`:

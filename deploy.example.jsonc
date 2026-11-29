@@ -12,6 +12,8 @@
     { "binding": "DB", "database_name": "houston", "database_id": "<d1 database id>", "migrations_dir": "migrations" }
   ],
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "houston-data" }],
+  // wrangler kv namespace create houston-cache (cube result cache)
+  "kv_namespaces": [{ "binding": "CACHE", "id": "<kv namespace id>" }],
   // the ids scripts/basin-setup.ts prints
   "pipelines": [
     { "binding": "LOGS", "stream": "<logs stream id>" },

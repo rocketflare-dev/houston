@@ -1,12 +1,13 @@
 // drizzle-cube on Basin, per request: the security context (projects, window, user), a semantic layer whose queries
 // run through basinQuery (recorded in query_stats as 'cube'), and the cube Hono app the routes in worker/cube.ts
-// forward to. The result cache is in memory, per isolate, keyed by the projects and window (not the user).
+// forward to. Results are cached in Workers KV (CACHE; in memory without it), keyed by the projects and window.
 import { createCubeApp } from 'drizzle-cube/adapters/hono'
-import { MemoryCacheProvider, SemanticLayerCompiler } from 'drizzle-cube/server'
+import { MemoryCacheProvider, SemanticLayerCompiler, type CacheProvider } from 'drizzle-cube/server'
 import { basinConfig, basinQuery, BasinError, recordQuery } from '../basin'
 import { getProject, listProjectRefs } from '../projects'
 import { basinDrizzle, type BasinRun } from './basin-drizzle'
 import { cubes } from './cubes'
+import { KvCacheProvider } from './kv-cache'
 import { tables } from './tables'
 import { requestWindow } from './window'
 import type { CubeContext } from './scope'
@@ -14,13 +15,30 @@ import type { CubeContext } from './scope'
 /** Where the routes are mounted; the cube app's basePath, so forwarded paths line up. */
 export const CUBE_BASE = '/api/cube'
 export const PROJECT_HEADER = 'X-Houston-Project'
-const CACHE_TTL_MS = 60_000
+export const CACHE_KEY_PREFIX = 'cube:v1:'
+const DEFAULT_TTL_S = 60
 
-// created on first use: a provider made at module scope would start timers in the global scope, which Workers refuse
-let cache: MemoryCacheProvider | null = null
-const cacheProvider = () => (cache ??= new MemoryCacheProvider({ defaultTtlMs: CACHE_TTL_MS, maxEntries: 500, cleanupIntervalMs: 0 }))
-/** Tests: forget cached results. */
-export const clearCubeCache = () => void (cache = null)
+/** CUBE_CACHE_TTL_S (default 60; KV's minimum expiry is 60 s, so shorter entries are dropped on read). */
+export function cacheTtlMs(env: Pick<Env, 'CUBE_CACHE_TTL_S'>): number {
+  const n = Number(env.CUBE_CACHE_TTL_S)
+  return (Number.isFinite(n) && n > 0 ? n : DEFAULT_TTL_S) * 1000
+}
+
+// the fallback when there is no CACHE binding. Created on first use: a provider made at module scope would start
+// timers in the global scope, which Workers refuse
+let memory: MemoryCacheProvider | null = null
+const memoryProvider = (ttlMs: number) => (memory ??= new MemoryCacheProvider({ defaultTtlMs: ttlMs, maxEntries: 500, cleanupIntervalMs: 0 }))
+/** Tests: forget the in-memory fallback's results. */
+export const clearCubeCache = () => void (memory = null)
+
+/** Workers KV when the CACHE binding is there, else per-isolate memory. */
+export function cacheProvider(env: Pick<Env, 'CACHE' | 'CUBE_CACHE_TTL_S'>): CacheProvider {
+  const ttl = cacheTtlMs(env)
+  return env.CACHE ? new KvCacheProvider(env.CACHE, ttl) : memoryProvider(ttl)
+}
+
+/** The part of the security context a cached result depends on: the projects and the window (not the user). */
+export const cacheKeyContext = (c: CubeContext) => JSON.stringify({ p: c.projects, w: c.window })
 
 /** The queries a cube request carries (for its window): `?query=` on GET, `{query}` / a bare query / `{queries}` on POST. */
 export function requestQueries(path: string, search: URLSearchParams, body: string | undefined): unknown[] {
@@ -65,8 +83,8 @@ export async function cubeContext(
  */
 export function cubeApp(env: Env, ctx: CubeContext, waitUntil: (p: Promise<unknown>) => void) {
   let failure: BasinError | null = null
-  // cross-project queries are booked to the first project: query_stats.project_id can't be null
-  const projectId = ctx.projectIds[0]
+  // a cross-project request is booked as NULL: every project
+  const projectId = ctx.scope === 'project' ? ctx.projectIds[0] : null
   const record = (s: { ms: number; bytesScanned: number; filesScanned: number; rows: number; error: string | null }) =>
     waitUntil(recordQuery(env.DB, { projectId, kind: 'cube', ...s }).catch((e) => console.error('query_stats', e)))
   const run: BasinRun = async (sql) => {
@@ -84,13 +102,16 @@ export function cubeApp(env: Env, ctx: CubeContext, waitUntil: (p: Promise<unkno
       throw e
     }
   }
-  const semanticLayer = semanticLayerFor(env.BASIN_NAMESPACE || 'houston', run)
+  const semanticLayer = semanticLayerFor(env.BASIN_NAMESPACE || 'houston', run, { provider: cacheProvider(env), ttlMs: cacheTtlMs(env) })
   const app = createCubeApp({ semanticLayer, extractSecurityContext: () => ctx, basePath: CUBE_BASE, mcp: { enabled: false } })
   return { app, failure: () => failure }
 }
 
-/** The compiler with houston's cubes, executing through `run`. Also used by the bounds tests (`cache: false`). */
-export function semanticLayerFor(ns: string, run: BasinRun, opts: { cache?: boolean } = {}) {
+/**
+ * The compiler with houston's cubes, executing through `run`; results cached in `cache` when given (the bounds tests
+ * run without). Only a miss reaches `run`, so query_stats counts real Basin calls only.
+ */
+export function semanticLayerFor(ns: string, run: BasinRun, cache?: { provider: CacheProvider; ttlMs: number }) {
   const schema = tables(ns)
   const semanticLayer = new SemanticLayerCompiler({
     drizzle: basinDrizzle(run, schema),
@@ -99,11 +120,12 @@ export function semanticLayerFor(ns: string, run: BasinRun, opts: { cache?: bool
     engineType: 'postgres',
     // Basin has no LATERAL: flow queries fall back to the window strategy
     databaseCapabilities: { supportsLateralJoins: false, supportsLateralSubqueriesInCTE: false },
-    cache: opts.cache === false ? undefined : {
-      provider: cacheProvider(),
-      defaultTtlMs: CACHE_TTL_MS,
-      keyPrefix: `cube:${ns}:`,
-      securityContextSerializer: (c) => JSON.stringify({ p: (c as unknown as CubeContext).projects, w: (c as unknown as CubeContext).window }),
+    cache: cache && {
+      provider: cache.provider,
+      defaultTtlMs: cache.ttlMs,
+      keyPrefix: CACHE_KEY_PREFIX,
+      includeSecurityContext: true,
+      securityContextSerializer: (c) => cacheKeyContext(c as unknown as CubeContext),
       onError: (e, op) => console.error('cube cache', op, e.message),
     },
   })

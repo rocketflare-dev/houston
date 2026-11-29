@@ -40,7 +40,7 @@ paths:
 | 0002 | `api_keys` | project_id, name, prefix (10), key_hash, created_at, last_used_at, revoked_at: ingest keys |
 | 0003 | `app_state` | key/value facts about the install (`admin_bootstrapped_at`) |
 | 0004 | `ingest_stats` | per project, day, signal: requests, accepted, rejected, failed, bytes, sent_bytes (one upsert per request) |
-| 0005 | `query_stats` | per Basin query: project, kind, at, ms, bytes/files scanned, rows, error |
+| 0005 | `query_stats` | per Basin query: project (NULL since 0011 = a cross-project cube query), kind, at, ms, bytes/files scanned, rows, error |
 | 0005 | `facet_cache` | top values per project + signal + field + window, `computed_at` (5 min) |
 | 0005 | `saved_queries` | per project, shared: name, query_json, created_by |
 | 0006 | `tail_state` | per project: `tail_until` (ingest forwards to the tail while it's in the future) |
@@ -48,6 +48,7 @@ paths:
 | 0008 | `ask_calls` | user, project, at, model, ms, outcome, error or refusal reason: the Ask rate limit and audit |
 | 0009 | `cli_logins` | device_hash, user_code (unique), name, expires_at, user_id + confirmed_at, used_at |
 | 0009 | `cli_tokens` | user_id, name, prefix (12), token_hash, last_used_at, expires_at, revoked_at |
+| 0011 | `query_stats` (rebuilt) | `project_id` nullable, same FK (ON DELETE CASCADE) and index |
 
 ## Tests
 `worker/lib/test-d1.ts`: `migratedDb()` is an in-memory node:sqlite database with every file in `migrations/` applied

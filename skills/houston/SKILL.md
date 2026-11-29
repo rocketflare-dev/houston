@@ -87,7 +87,7 @@ houston saved list|save|run|update|delete
 houston monitors list|get|create|edit|delete|mute|unmute|test|events|series
 houston send logs|spans|metrics …                           # one test record, with an ingest key
 houston cube meta --json                                    # the Logs, Spans, Metrics cubes: measures, dimensions
-houston cube query '<drizzle-cube JSON>' [--project <p>] --json   # every project unless --project
+houston cube query '<drizzle-cube JSON>' [--project <p>] [--no-cache] --json   # every project unless --project; cached ~60 s
 houston cube sql|explain '<JSON>' --json                    # the SQL (with its bounds) / Basin's plan; runs nothing
 ```
 
