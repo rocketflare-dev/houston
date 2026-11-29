@@ -37,6 +37,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   switch), `onSave` PATCHes the config (blocks and messages), "Save as Dashboard" creates a dashboard with the
   notebook's scope and opens it. `?ask=` is read once, passed as `initialPrompt` and removed from the URL (replace).
   `CubeRoot` passes `translations` so drizzle-cube's notebook copy uses houston's words (no "AI" wording).
+  Markdown cards (`.dc-markdown-content`) are restyled dense in `index.css`: 13px body, headings in body ink.
 - `Explorer.tsx` (`/explorer`): logs or spans, the top bar's time range (presets + absolute local time), filter chips (fields from the columns
   plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a
   histogram (stacked by severity or status in state colours, drag to zoom, run in parallel with the rows), the dense
