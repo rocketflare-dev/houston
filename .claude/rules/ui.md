@@ -22,7 +22,9 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   1px base-300 border and no shadow, `btn-xs` / `btn-sm`, `input-sm`, `.table-dense` (26px rows, sticky head). The rail
   (`.rail`, `--rail-*`) is a deep hue-35 tone.
 - Colour carries meaning only: state colours for severity and status (`.tone-*`, `shared/colors.ts`), `--series-1…5`
-  per service (stable by hash, distinct up to 5), primary for actions and selection. Nothing decorative.
+  per service (stable by hash, distinct up to 5), `--span-*` per span type (`shared/span-types.ts`; bars are a
+  `--bar-fill` tint with a 2px edge in the tone, self time hatched at `--bar-hatch`), primary for actions and
+  selection. Nothing decorative.
 - **Colour literals live only in `src/theme.css`.** Components and `index.css` use daisyUI classes and `var(--…)`
   tokens. The exceptions can't read tokens: the static art in `public/` (logo, favicon) and the email HTML in
   `worker/email.ts`; the inlined

@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { assignSeries, seriesVar } from '../../shared/colors'
 import { niceTicks } from '../../shared/chart'
-import { formatDuration, formatMs, formatTime, toMs } from '../../shared/format'
+import { DEFAULT_COLUMNS } from '../../shared/columns'
+import { formatDuration, formatMs, formatPercent, formatTime, toMs } from '../../shared/format'
+import { CATEGORY_INFO, categoryBreakdown, SPAN_CATEGORIES, categoryVar, spanCategory, spanChips, spanSuffix, splitAttributes, type CategoryShare, type SpanCategory } from '../../shared/span-types'
 import { stateToSearch, defaultState, valueFilter, type ExplorerState } from '../../shared/query/url'
 import { barBox, layoutWaterfall, visibleRows, type WaterfallRow } from '../../shared/waterfall'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from '../components/Detail'
-import { logColumns, ResultsTable, Service, spanTarget, Status, type Row } from '../components/Results'
+import { ResultsTable, Service, shownColumns, spanTarget, type Column, type Row } from '../components/Results'
 import { RowDetail, traceHref } from '../components/RowDetail'
 import { PageHeader } from '../components/Shell'
+import { Chips, SpanTypeIcon, SqlBlock } from '../components/SpanType'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'
 import { navigate, onLinkClick, useSearch } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
+import { useColorBy, type ColorBy } from '../store/waterfall'
 
 type Span = Row & { span_id: string; parent_span_id?: string | null; trace_id: string; ts: string }
 type TraceResult = { traceId: string; spans: Span[]; meta: { from: number; to: number; ms: number } }
@@ -35,6 +39,12 @@ export function Trace({ traceId }: { traceId: string }) {
   const color = useCallback((s: unknown) => colors.get(String(s ?? '')), [colors])
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [log, setLog] = useState<Row | null>(null)
+  const { colorBy, setColorBy } = useColorBy()
+  // a legend item picked: its spans stand out, the rest dim
+  const [focus, setFocus] = useState<SpanCategory | null>(null)
+  useEffect(() => setFocus(null), [traceId])
+  const breakdown = useMemo(() => categoryBreakdown(wf.rows, wf.total), [wf])
+  const spanById = useMemo(() => new Map(wf.rows.map((r) => [r.span.span_id, r.span])), [wf])
 
   const select = (id: string | null) => {
     const p = new URLSearchParams(location.search)
@@ -96,6 +106,22 @@ export function Trace({ traceId }: { traceId: string }) {
               <dt>Errors</dt>
               <dd className={`font-mono ${wf.errors ? 'tone-error font-semibold' : 'text-base-content'}`}>{wf.errors}</dd>
             </div>
+            {breakdown.length > 1 && (
+              <div className="flex gap-1">
+                <dt className="sr-only">Time by span type</dt>
+                <dd className="flex gap-3">
+                  {breakdown
+                    .filter((b) => b.category !== (root && spanCategory(root)))
+                    .slice(0, 3)
+                    .map((b) => (
+                      <span key={b.category} className="text-base-content flex items-center gap-1 whitespace-nowrap">
+                        <SpanTypeIcon category={b.category} labelled={false} />
+                        {CATEGORY_INFO[b.category].short} <span className="font-mono">{shareText(b)}</span>
+                      </span>
+                    ))}
+                </dd>
+              </div>
+            )}
             <div className="flex gap-1">
               <dt>Started</dt>
               <dd className="text-base-content font-mono">{formatTime(wf.start, { date: true })}</dd>
@@ -125,7 +151,17 @@ export function Trace({ traceId }: { traceId: string }) {
                   </li>
                 ))}
               </ul>
-              <span className="ms-auto flex gap-1">
+              <span className="ms-auto flex items-center gap-1">
+                <span className="text-muted" id="wf-color-by">
+                  Colour by
+                </span>
+                <span className="join" role="group" aria-labelledby="wf-color-by">
+                  {(['type', 'service'] as const).map((c) => (
+                    <button key={c} type="button" className={`btn btn-xs join-item ${colorBy === c ? 'btn-active' : ''}`} aria-pressed={colorBy === c} onClick={() => setColorBy(c)}>
+                      {c === 'type' ? 'Type' : 'Service'}
+                    </button>
+                  ))}
+                </span>
                 <button type="button" className="btn btn-ghost btn-xs" onClick={() => setCollapsed(new Set())}>
                   Expand all
                 </button>
@@ -134,7 +170,31 @@ export function Trace({ traceId }: { traceId: string }) {
                 </button>
               </span>
             </div>
-            <Waterfall rows={wf.rows} total={wf.total} collapsed={collapsed} setCollapsed={setCollapsed} selected={selected?.span.span_id ?? null} onSelect={(id) => select(id === spanParam ? null : id)} color={color} logsBySpan={logsBySpan} />
+            {breakdown.length > 0 && (
+              <ul className="type-legend flex flex-wrap items-center gap-1 border-b border-base-300 px-2 py-1 text-[12px]" aria-label="Span types: pick one to highlight its spans">
+                {[...breakdown]
+                  .sort((a, b) => SPAN_ORDER(a.category) - SPAN_ORDER(b.category))
+                  .map((b) => (
+                    <li key={b.category}>
+                      <button type="button" className="btn btn-ghost btn-xs gap-1 font-normal" aria-pressed={focus === b.category} title={`${CATEGORY_INFO[b.category].label}: ${b.count} span${b.count === 1 ? '' : 's'}, running ${formatPercent(b.share)} of the trace`} onClick={() => setFocus(focus === b.category ? null : b.category)}>
+                        <SpanTypeIcon category={b.category} labelled={false} />
+                        <span>{CATEGORY_INFO[b.category].short}</span>
+                        <span className="text-muted font-mono">
+                          {b.count} · {formatMs(b.ms)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                {focus && (
+                  <li>
+                    <button type="button" className="btn btn-ghost btn-xs text-muted font-normal" onClick={() => setFocus(null)}>
+                      Clear
+                    </button>
+                  </li>
+                )}
+              </ul>
+            )}
+            <Waterfall rows={wf.rows} total={wf.total} collapsed={collapsed} setCollapsed={setCollapsed} selected={selected?.span.span_id ?? null} onSelect={(id) => select(id === spanParam ? null : id)} color={color} logsBySpan={logsBySpan} colorBy={colorBy} focus={focus} />
             <section className="border-t border-base-300" aria-label="Logs in this trace">
               <h2 className="text-muted flex h-8 items-center gap-2 px-3 text-[11px] font-medium uppercase tracking-wide">
                 Logs in this trace
@@ -152,7 +212,7 @@ export function Trace({ traceId }: { traceId: string }) {
               ) : !logs.data.rows.length ? (
                 <Empty>No logs carry this trace id.</Empty>
               ) : (
-                <ResultsTable rows={logs.data.rows} columns={logColumns(color)} selected={log} onSelect={(r) => setLog(r === log ? null : r)} label="Logs in this trace" />
+                <ResultsTable rows={logs.data.rows} columns={logColumns(logs.data.rows, color, spanById, (id) => select(id))} selected={log} onSelect={(r) => setLog(r === log ? null : r)} label="Logs in this trace" />
               )}
             </section>
           </div>
@@ -168,6 +228,41 @@ export function Trace({ traceId }: { traceId: string }) {
 }
 
 const INDENT = 12
+const SPAN_ORDER = (c: SpanCategory) => SPAN_CATEGORIES.indexOf(c)
+/** `3 · 15 ms (88%)` */
+const shareText = (b: CategoryShare) => `${b.count} · ${formatMs(b.ms)} (${formatPercent(b.share)})`
+/** About one 11px mono character, for "does the duration fit inside the bar". */
+const CHAR_PX = 6.7
+
+/** The trace's logs: the Explorer's default columns (empty ones step aside) plus the span each came from, which selects it. */
+function logColumns(rows: Row[], color: (s: unknown) => number | undefined, spans: Map<string, Span>, onSpan: (id: string) => void): Column[] {
+  const base = shownColumns('logs', DEFAULT_COLUMNS.logs, rows, { color })
+  const span: Column = {
+    key: 'span',
+    label: 'Span',
+    className: 'w-48 max-w-48',
+    cell: (r) => {
+      const sp = spans.get(String(r.span_id ?? ''))
+      if (!sp) return r.span_id ? <span className="text-muted font-mono text-[11px]">not in trace</span> : null
+      return (
+        <button
+          type="button"
+          className="link link-hover flex max-w-full min-w-0 items-center gap-1 font-mono text-[12px]"
+          title={`Select span ${String(sp.name ?? sp.span_id)}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onSpan(sp.span_id)
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <SpanTypeIcon category={spanCategory(sp)} />
+          <span className="truncate">{String(sp.name ?? sp.span_id)}</span>
+        </button>
+      )
+    },
+  }
+  return [base[0], span, ...base.slice(1)]
+}
 
 function Waterfall({
   rows,
@@ -178,6 +273,8 @@ function Waterfall({
   onSelect,
   color,
   logsBySpan,
+  colorBy,
+  focus,
 }: {
   rows: WaterfallRow<Span>[]
   total: number
@@ -187,17 +284,29 @@ function Waterfall({
   onSelect(id: string): void
   color(s: unknown): number | undefined
   logsBySpan: Map<string, number>
+  colorBy: ColorBy
+  focus: SpanCategory | null
 }) {
   const shown = visibleRows(rows, collapsed)
   const ticks = niceTicks(total, 5).filter((t) => t === 0 || t <= total * 0.9)
   const list = useRef<HTMLUListElement>(null)
+  // the timeline's width in px, so a duration label goes inside its bar when it fits
+  const track = useRef<HTMLSpanElement>(null)
+  const [trackPx, setTrackPx] = useState(0)
+  useEffect(() => {
+    const el = track.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setTrackPx(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const toggle = (id: string, open?: boolean) => {
     const n = new Set(collapsed)
     if (open ?? n.has(id)) n.delete(id)
     else n.add(id)
     setCollapsed(n)
   }
-  // keep the selected span in view when it changes from outside (a link with &span=)
+  // keep the selected span in view when it changes from outside (a link with &span=, a log's span)
   useEffect(() => {
     if (selected) list.current?.querySelector(`[data-span="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [selected])
@@ -212,11 +321,12 @@ function Waterfall({
     else return
     e.preventDefault()
   }
+  const pct = (ms: number) => (total > 0 ? (ms / total) * 100 : 0)
   return (
     <div className="flex-none" style={{ '--wf-label': 'clamp(15rem, 42%, 30rem)' } as React.CSSProperties}>
       <div className="wf-row sticky inset-bs-0 z-[1] h-6 cursor-default border-b border-base-300 bg-[var(--surface-inset)]" aria-hidden>
         <span className="text-muted px-3 text-[11px] font-medium">Span</span>
-        <span className="relative h-full me-16">
+        <span ref={track} className="relative h-full me-16">
           {ticks.map((t) => (
             <span key={t} className="chart-tick text-muted absolute inset-bs-0 flex h-full items-center ps-1 font-mono text-[10px] whitespace-nowrap" style={{ insetInlineStart: `${(t / (total || 1)) * 100}%` }}>
               {t === 0 ? '0' : formatMs(t)}
@@ -232,10 +342,18 @@ function Waterfall({
           const isCollapsed = collapsed.has(s.span_id) && r.children > 0
           const nLogs = logsBySpan.get(s.span_id) ?? 0
           const step = color(s.service)
+          const cat = spanCategory(s)
+          const suffix = spanSuffix(s, cat)
+          const serviceVar = step ? seriesVar(step) : 'var(--text-muted)'
+          const dur = formatDuration(Number(s.duration_ns))
+          // inside the bar on type colours (body text on their tints is contrast-tested, hatched too) when it fits
+          const inside = colorBy === 'type' && (box.width / 100) * trackPx >= dur.length * CHAR_PX + 12
+          const self = r.gaps.reduce((a, g) => a + g.duration, 0)
           return (
             <li
               key={s.span_id}
               data-span={s.span_id}
+              data-dim={!!focus && focus !== cat}
               role="treeitem"
               aria-level={r.depth + 1}
               aria-expanded={r.children ? !isCollapsed : undefined}
@@ -262,10 +380,18 @@ function Waterfall({
                 ) : (
                   <span className="w-4 flex-none" />
                 )}
-                <span className="swatch" style={{ background: step ? seriesVar(step) : 'var(--text-muted)' }} aria-hidden />
-                <span className={`truncate font-mono text-[12px] ${err ? 'tone-error font-semibold' : ''}`}>{String(s.name ?? '')}</span>
+                <SpanTypeIcon category={cat} />
+                <span className="swatch" style={{ background: serviceVar }} title={String(s.service ?? '')} aria-hidden />
+                <span className={`min-w-0 shrink truncate font-mono text-[12px] ${err ? 'tone-error font-semibold' : ''}`} title={suffix.title}>
+                  {String(s.name ?? '')}
+                </span>
                 {err && <span className="sr-only">(error)</span>}
-                <span className="text-muted flex-none truncate text-[11px]">{String(s.service ?? '')}</span>
+                {suffix.text && (
+                  <span className="text-muted min-w-0 shrink-[2] truncate font-mono text-[11px]" title={suffix.title ?? suffix.text}>
+                    {suffix.text}
+                  </span>
+                )}
+                <span className="text-muted min-w-8 shrink-[3] truncate text-[11px]">{String(s.service ?? '')}</span>
                 {isCollapsed && <span className="text-muted flex-none font-mono text-[11px]">+{r.children}</span>}
                 {r.errorBelow && isCollapsed && (
                   <span className="tone-error flex-none text-[11px]" title="An error below">
@@ -283,13 +409,16 @@ function Waterfall({
                   </span>
                 )}
               </span>
-              <span className="relative h-full me-16">
+              <span className="relative h-full me-16" style={{ '--bar': colorBy === 'type' ? categoryVar(cat) : serviceVar } as React.CSSProperties}>
                 {ticks.map((t) => (
                   <span key={t} className="wf-grid" style={{ insetInlineStart: `${(t / (total || 1)) * 100}%` }} aria-hidden />
                 ))}
-                <span className="wf-bar" data-error={err} style={{ insetInlineStart: `${box.left}%`, inlineSize: `${box.width}%`, background: step ? seriesVar(step) : 'var(--text-muted)' }} />
-                <span className="text-muted absolute inset-bs-0 flex h-full items-center ps-1 font-mono text-[11px] whitespace-nowrap" style={{ insetInlineStart: `${box.left + box.width}%` }}>
-                  {formatDuration(Number(s.duration_ns))}
+                <span className="wf-bar" data-error={err} title={r.children ? `${dur}, ${formatMs(self)} of it with no child span running (striped)` : undefined} style={{ insetInlineStart: `${box.left}%`, inlineSize: `${box.width}%` }} />
+                {r.gaps.map((g, i) => (
+                  <span key={i} className="wf-self" style={{ insetInlineStart: `${pct(g.offset)}%`, inlineSize: `${pct(g.duration)}%` }} aria-hidden />
+                ))}
+                <span className={`absolute inset-bs-0 flex h-full items-center font-mono text-[11px] whitespace-nowrap pointer-events-none ${inside ? 'ps-2' : 'text-muted ps-1'}`} style={{ insetInlineStart: `${inside ? box.left : box.left + box.width}%` }}>
+                  {dur}
                 </span>
               </span>
             </li>
@@ -300,21 +429,38 @@ function Waterfall({
   )
 }
 
+/** A span status worth showing: OK when explicitly set, ERROR in the error colour; UNSET (the default) says nothing. */
+function StatusBadge({ value }: { value: unknown }) {
+  if (value === 'ERROR') return <span className="tone-error font-mono text-[11px] font-semibold">ERROR</span>
+  if (value === 'OK') return <span className="text-muted font-mono text-[11px]">OK</span>
+  return null
+}
+
+const TYPE_SECTION: Partial<Record<SpanCategory, string>> = { db: 'Database', ai: 'Gen AI', 'http-server': 'HTTP', 'http-client': 'HTTP', messaging: 'Queue', scheduled: 'Schedule', rpc: 'RPC' }
+
 function SpanDetail({ row, traceStart, project, onFilter, onClose, color, logs }: { row: WaterfallRow<Span>; traceStart: number; project: string | null; onFilter: FilterAction; onClose(): void; color(s: unknown): number | undefined; logs: number }) {
   const s = row.span
+  const cat = spanCategory(s)
   const events = Array.isArray(s.events) ? (s.events as Record<string, unknown>[]) : []
   const links = Array.isArray(s.links) ? (s.links as Record<string, unknown>[]) : []
-  const fields: [string, unknown][] = (['service', 'name', 'kind', 'status', 'status_message', 'http_method', 'http_route', 'http_status', 'env', 'host', 'service_version', 'scope', 'span_id', 'parent_span_id'] as const)
-    .filter((k) => s[k] !== null && s[k] !== undefined && s[k] !== '')
-    .map((k) => [k, s[k]])
+  const has = (k: string) => s[k] !== null && s[k] !== undefined && s[k] !== ''
+  const pick = (keys: readonly string[]): [string, unknown][] => keys.filter(has).map((k) => [k, s[k]])
+  const fields = pick(['name', 'kind', ...(s.status === 'UNSET' ? [] : ['status']), 'status_message', 'http_method', 'http_route', 'http_status'])
+  const details = pick(['service', 'env', 'host', 'service_version', 'scope', 'span_id', 'parent_span_id'])
+  const { typed, rest } = splitAttributes(s, cat)
+  const attrs = (s.attributes && typeof s.attributes === 'object' ? s.attributes : {}) as Record<string, unknown>
+  const query = cat === 'db' && typeof attrs['db.query.text'] === 'string' ? attrs['db.query.text'] : null
+  const chips = spanChips(s, cat)
   return (
     <Drawer
       label="Span details"
       onClose={onClose}
       title={
         <span className="flex min-w-0 items-center gap-2">
-          <Status value={s.status} />
-          <span className="truncate font-mono text-[12px]">{String(s.name)}</span>
+          <SpanTypeIcon category={cat} labelled={false} />
+          <span className="text-muted flex-none text-[11px] font-medium uppercase tracking-wide">{CATEGORY_INFO[cat].label}</span>
+          <StatusBadge value={s.status} />
+          <span className={`truncate font-mono text-[12px] ${s.status === 'ERROR' ? 'tone-error' : ''}`}>{String(s.name)}</span>
         </span>
       }
     >
@@ -332,11 +478,30 @@ function SpanDetail({ row, traceStart, project, onFilter, onClose, color, logs }
         {logs > 0 && <span className="text-muted">{logs} log{logs === 1 ? '' : 's'} from this span</span>}
       </div>
       {s.status === 'ERROR' && s.status_message != null && <p className="tone-error border-b border-base-300 px-3 py-2 font-mono text-[12px] break-words">{String(s.status_message)}</p>}
+      {(query || chips.length > 0) && (
+        <div className="border-b border-base-300">
+          {query && <SqlBlock text={query} />}
+          <Chips chips={chips} />
+        </div>
+      )}
+      {typed.length > 0 && (
+        <Section title={TYPE_SECTION[cat] ?? CATEGORY_INFO[cat].label}>
+          <KeyValues entries={typed} field={attrField('attr')} onFilter={onFilter} />
+        </Section>
+      )}
       <Section title="Fields">
         <KeyValues entries={fields} field={(k) => k} onFilter={onFilter} />
+        {details.length > 0 && (
+          <details className="pbs-1">
+            <summary className="text-muted cursor-pointer px-3 text-[11px]">
+              Details <span className="font-mono">{details.map(([k]) => k).join(', ')}</span>
+            </summary>
+            <KeyValues entries={details} field={(k) => k} onFilter={onFilter} />
+          </details>
+        )}
       </Section>
-      <Section title="Attributes">
-        <KeyValues entries={objectEntries(s.attributes)} field={attrField('attr')} onFilter={onFilter} empty="No attributes." />
+      <Section title={typed.length ? 'Other attributes' : 'Attributes'}>
+        <KeyValues entries={rest} field={attrField('attr')} onFilter={onFilter} empty="No attributes." />
       </Section>
       <Section title={`Events (${events.length})`}>
         {!events.length ? (

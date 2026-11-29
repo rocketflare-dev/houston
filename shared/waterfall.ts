@@ -15,6 +15,8 @@ export type WaterfallRow<S extends SpanLike> = {
   orphan: boolean
   /** an ERROR span somewhere under this one (collapsed rows still show it) */
   errorBelow: boolean
+  /** with children: the stretches of this span no child covers (its self time), as offset/duration ms */
+  gaps: { offset: number; duration: number }[]
 }
 
 export type Waterfall<S extends SpanLike> = { rows: WaterfallRow<S>[]; start: number; end: number; total: number; services: string[]; errors: number }
@@ -51,15 +53,18 @@ export function layoutWaterfall<S extends SpanLike>(spans: S[]): Waterfall<S> {
   const placed = new Set<string>()
   const visit = (s: S, depth: number): boolean => {
     placed.add(s.span_id)
-    const row: WaterfallRow<S> = { span: s, depth, offset: startOf(s) - start, duration: durMs(s), children: 0, orphan: !!s.parent_span_id && !byId.has(s.parent_span_id), errorBelow: false }
+    const row: WaterfallRow<S> = { span: s, depth, offset: startOf(s) - start, duration: durMs(s), children: 0, orphan: !!s.parent_span_id && !byId.has(s.parent_span_id), errorBelow: false, gaps: [] }
     rows.push(row)
     let err = false
+    const covered: [number, number][] = []
     for (const c of kids.get(s.span_id) ?? []) {
       if (placed.has(c.span_id)) continue
       row.children++
+      covered.push([startOf(c) - start, startOf(c) - start + durMs(c)])
       if (visit(c, depth + 1)) err = true
     }
     row.errorBelow = err
+    if (row.children) row.gaps = selfGaps([row.offset, row.offset + row.duration], covered).map(([a, b]) => ({ offset: a, duration: b - a }))
     return err || s.status === 'ERROR'
   }
   for (const r of roots) visit(r, 0)
@@ -68,6 +73,21 @@ export function layoutWaterfall<S extends SpanLike>(spans: S[]): Waterfall<S> {
 
   const services = [...new Set(list.map((s) => String(s.service ?? '')))].filter(Boolean)
   return { rows, start, end, total: Math.max(end - start, 0), services, errors: list.filter((s) => s.status === 'ERROR').length }
+}
+
+/** The parts of `span` that none of `kids` covers (kids are clipped to it). */
+export function selfGaps(span: [number, number], kids: readonly [number, number][]): [number, number][] {
+  const out: [number, number][] = []
+  let at = span[0]
+  for (const [s, e] of [...kids].sort((x, y) => x[0] - y[0])) {
+    const a = Math.max(s, span[0])
+    const b = Math.min(e, span[1])
+    if (b <= a) continue
+    if (a > at) out.push([at, a])
+    at = Math.max(at, b)
+  }
+  if (span[1] > at) out.push([at, span[1]])
+  return out
 }
 
 /** Rows left showing when the spans in `collapsed` hide their descendants. */

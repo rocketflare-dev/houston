@@ -4,7 +4,9 @@ import { addableColumns, ATTRS, attrSummary, cellValue, columnLabel, DEFAULT_COL
 import { formatDuration, formatTime, toMs } from '../../shared/format'
 import { COLUMNS } from '../../shared/query/ast'
 import { fieldOptions } from '../../shared/query/fields'
+import { spanCategory, spanTarget } from '../../shared/span-types'
 import { Popover } from './Popover'
+import { SpanTypeIcon } from './SpanType'
 
 export type Row = Record<string, unknown>
 
@@ -96,12 +98,7 @@ const time = (r: Row) => <span className="text-muted font-mono whitespace-nowrap
 
 export type Column = { key: string; label: string; className?: string; cell(r: Row): ReactNode }
 
-/** What a span name like `GET` leaves out: its route, else its URL path (when the name doesn't already say it). */
-export function spanTarget(r: Row): string | null {
-  const a = (r.attributes && typeof r.attributes === 'object' ? r.attributes : {}) as Record<string, unknown>
-  const t = r.http_route ?? a['url.path'] ?? a['url.full'] ?? a['http.target'] ?? null
-  return t == null || String(r.name ?? '').includes(String(t)) ? null : String(t)
-}
+export { spanTarget }
 
 const text = (v: unknown) => (v === undefined || v === null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? JSON.stringify(v) : String(v))
 
@@ -141,11 +138,19 @@ export function tableColumns(signal: TableSignal, ids: readonly string[], ctx: {
           cell: (r) => {
             // the route has its own column when shown and filled
             const target = routeShown && r.http_route != null ? null : spanTarget(r)
-            return (
-              <span className="block truncate font-mono text-[12px]">
+            const name = (
+              <span className="block min-w-0 truncate font-mono text-[12px]">
                 {text(r.name)}
                 {target && <span className="text-muted"> {target}</span>}
               </span>
+            )
+            return signal === 'spans' ? (
+              <span className="flex min-w-0 items-center gap-1.5">
+                <SpanTypeIcon category={spanCategory(r)} />
+                {name}
+              </span>
+            ) : (
+              name
             )
           },
         }

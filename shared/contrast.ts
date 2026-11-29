@@ -29,16 +29,38 @@ function fromOklch(s: string): Rgb | null {
   return rgb.map((c) => Math.min(1, Math.max(0, c))) as Rgb
 }
 
-/** OKLab distance (ΔEok) between two oklch() colours: about 0.02 is just noticeable. */
-export function deltaEok(x: string, y: string): number {
-  const lab = (s: string) => {
-    const m = s.trim().match(/^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/i)
-    if (!m) throw new Error(`deltaEok takes oklch(): ${s}`)
+/** OKLab [L, a, b] of an oklch() or #hex colour. */
+function oklab(s: string): [number, number, number] {
+  const m = s.trim().match(/^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/i)
+  if (m) {
     const h = (Number(m[4]) * Math.PI) / 180
     return [Number(m[1]) / (m[2] ? 100 : 1), Number(m[3]) * Math.cos(h), Number(m[3]) * Math.sin(h)]
   }
-  const [a, b] = [lab(x), lab(y)]
+  const rgb = fromHex(s.trim())
+  if (!rgb) throw new Error(`deltaEok takes oklch() or #hex: ${s}`)
+  const [r, g, b] = rgb
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const mm = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s3 = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return [
+    0.2104542553 * l + 0.793617785 * mm - 0.0040720468 * s3,
+    1.9779984951 * l - 2.428592205 * mm + 0.4505937099 * s3,
+    0.0259040371 * l + 0.7827717662 * mm - 0.808675766 * s3,
+  ]
+}
+
+/** OKLab distance (ΔEok) between two colours (oklch() or #hex): about 0.02 is just noticeable. */
+export function deltaEok(x: string, y: string): number {
+  const [a, b] = [oklab(x), oklab(y)]
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+}
+
+/** `color-mix(in oklab, x p, y)` as an oklch() string: `p` (0…1) of `x`. */
+export function mixOklab(x: string, y: string, p: number): string {
+  const [a, b] = [oklab(x), oklab(y)]
+  const [L, A, B] = a.map((v, i) => v * p + b[i] * (1 - p))
+  const h = ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360
+  return `oklch(${L.toFixed(5)} ${Math.hypot(A, B).toFixed(5)} ${h.toFixed(3)})`
 }
 
 export function luminance(colour: string): number {

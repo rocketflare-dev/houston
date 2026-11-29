@@ -17,8 +17,14 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `/api/traces/errors` lookup marks traces holding an ERROR span below an OK root; a row opens `/traces/:id?ts=` (the
   time hint is always sent).
 - `Trace.tsx`: the waterfall (`shared/waterfall.ts`: nested by parent, orphans as roots, collapse, error outline,
-  per-service `--series-*`), a span drawer (fields, attributes, events, links, resource) and the trace's logs
-  (`trace_id` eq, over the trace's time ± 1 min).
+  self time hatched) with span types (`shared/span-types.ts`: `spanCategory` by semconv and kind, icon and
+  `--span-*` tint per type, a muted suffix such as the model and tokens or the route and status). "Colour by" Type
+  (default) or Service, remembered in `store/waterfall.ts` (`hs:wf-color`). A legend of the types present (count,
+  covered time) highlights one type on click, and the header shows the time per type. The span drawer leads with
+  the type, then the SQL (`shared/sql-format.ts`, copy) and chips, the type's semconv attributes, the fields (ids and
+  scope behind Details) and the rest. The trace's logs (`trace_id` eq, ± 1 min) use the Explorer's columns plus a
+  Span link that selects the span. `components/SpanType.tsx` has the icon, `SqlBlock` and `Chips`; the Traces and
+  Explorer span tables show the icon in Name.
 - `Services.tsx` (`/services`, after Traces in the rail): `/api/services` per window; error rates and log errors link to
   filtered Traces / Explorer.
 - `Tail.tsx` (`/tail`): `worker/lib/tail/CLAUDE.md`; client `lib/tail.ts` (`TailClient`, `useTail`) and `shared/tail.ts`.

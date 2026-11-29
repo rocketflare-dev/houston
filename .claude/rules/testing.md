@@ -48,4 +48,5 @@ a test moves into `shared/` as a pure function. Before finishing: `npm test`, `n
 ## Contrast tests
 `shared/theme-contrast.test.ts` reads `src/theme.css` (`themeTokens`, `shared/contrast.ts`) and holds both themes to
 WCAG AA: 4.5:1 for text, 3:1 for controls, focus rings (main and rail) and series on their surfaces, and the series
-pairwise ΔEok ≥ 0.1. A new colour token needs a row there; a failing pair is fixed in `theme.css`, not in the test.
+pairwise ΔEok ≥ 0.1; the `--span-*` tones likewise (≥ 0.12 from the error colour, body text ≥ 4.5:1 on their bar
+tints, plain and hatched, and the tints ΔEok ≥ 0.035 apart). A new colour token needs a row there; a failing pair is fixed in `theme.css`, not in the test.

@@ -6,6 +6,7 @@ import { canonicalField, querySchema, resolveRange, type QueryInput, type Signal
 import { cliCommand, formatFilter, isFilterArg, parseAgg, parseFieldList, parseFilters, parseTimeRange, CliSyntaxError } from '../../../shared/query/cli-filters.ts'
 import { aggQuery, histogramQuery, rowsQuery, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../../shared/query/url.ts'
 import { formatBytes, formatCount, formatDuration, formatPercent } from '../../../shared/format.ts'
+import { CATEGORY_INFO, spanCategory } from '../../../shared/span-types.ts'
 import { layoutWaterfall } from '../../../shared/waterfall.ts'
 import { ApiError } from '../api.ts'
 import { act, type Ctx } from '../context.ts'
@@ -224,9 +225,11 @@ function waterfallText(t: Trace): string {
     const len = Math.max(1, w.total ? Math.round((r.duration / w.total) * W) : W)
     const barText = (' '.repeat(Math.min(start, W - 1)) + '▇'.repeat(Math.min(len, W - Math.min(start, W - 1)))).padEnd(W)
     const svc = cell(s.service).slice(0, 18).padEnd(18)
-    return `${err ? chalk.red(nm) : nm}  ${svc}  ${formatDuration(Number(s.duration_ns)).padStart(9)}  ${err ? chalk.red(barText) : barText}  ${chalk.dim(String(s.span_id))}`
+    // one character per span type (D db, A gen AI, H http in, → http out, Q queue, C cron, R rpc, · internal)
+    const mark = CATEGORY_INFO[spanCategory(s)].mark
+    return `${chalk.dim(mark)} ${err ? chalk.red(nm) : nm}  ${svc}  ${formatDuration(Number(s.duration_ns)).padStart(9)}  ${err ? chalk.red(barText) : barText}  ${chalk.dim(String(s.span_id))}`
   })
-  return [head, chalk.dim(`${'SPAN'.padEnd(nameW)}  ${'SERVICE'.padEnd(18)}  ${'DURATION'.padStart(9)}  ${'TIMELINE'.padEnd(W)}  SPAN ID`), ...lines].join('\n')
+  return [head, chalk.dim(`T ${'SPAN'.padEnd(nameW)}  ${'SERVICE'.padEnd(18)}  ${'DURATION'.padStart(9)}  ${'TIMELINE'.padEnd(W)}  SPAN ID`), ...lines].join('\n')
 }
 
 type Saved = { id: string; name: string; query: QueryInput; createdAt: number; updatedAt: number }

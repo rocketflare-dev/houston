@@ -118,6 +118,21 @@
   --series-3: oklch(0.6 0.115 85);
   --series-4: oklch(0.42 0.1 340);
   --series-5: oklch(0.55 0.085 180);
+
+  /* span types in the waterfall (shared/span-types.ts), told apart by hue and kept off the error red and the ember:
+     the strong tone is the bar's 2px edge, its icon and its self-time hatch; the bar is a pale tint of it
+     (--bar-fill of the tone over base-100) with body text on top. shared/theme-contrast.test.ts holds the tones to 3:1
+     on rows and ΔEok ≥ 0.1 apart, and body text to 4.5:1 on the tint, plain and hatched */
+  --span-db: oklch(0.5 0.15 280);
+  --span-ai: oklch(0.5 0.17 320);
+  --span-http-server: oklch(0.52 0.1 195);
+  --span-http-client: oklch(0.56 0.12 70);
+  --span-messaging: oklch(0.45 0.06 240);
+  --span-scheduled: oklch(0.52 0.14 140);
+  --span-rpc: oklch(0.42 0.14 345);
+  --span-internal: oklch(0.56 0.012 35);
+  --bar-fill: 35%;
+  --bar-hatch: 30%;
 }
 
 [data-theme="houston-dark"] {
@@ -142,6 +157,17 @@
   --series-3: oklch(0.84 0.11 88);
   --series-4: oklch(0.66 0.11 340);
   --series-5: oklch(0.8 0.085 180);
+
+  --span-db: oklch(0.7 0.13 272);
+  --span-ai: oklch(0.77 0.14 318);
+  --span-http-server: oklch(0.78 0.11 192);
+  --span-http-client: oklch(0.82 0.13 75);
+  --span-messaging: oklch(0.82 0.05 265);
+  --span-scheduled: oklch(0.8 0.15 145);
+  --span-rpc: oklch(0.68 0.16 355);
+  --span-internal: oklch(0.62 0.008 35);
+  --bar-fill: 42%;
+  --bar-hatch: 14%;
 }
 
 /* the logo mark's illustration colours (src/components/LogoMark.tsx): one set for both themes, because a

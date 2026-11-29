@@ -1,5 +1,6 @@
-// Seeds a running dev server with realistic OTLP/JSON: logs, multi-service traces (parent/child spans, HTTP and DB
-// spans, errors with correlated logs) and metrics (gauge, cumulative sum, histogram), spread over a window ending now.
+// Seeds a running dev server with realistic OTLP/JSON: logs, multi-service traces (parent/child spans, HTTP, DB with
+// transactions, gen AI calls, cron ticks and queue batches, errors with correlated logs) and metrics (gauge, cumulative
+// sum, histogram), spread over a window ending now.
 //
 //   node --experimental-strip-types scripts/seed.ts --setup                 # create project "demo" + key in local D1
 //   node --experimental-strip-types scripts/seed.ts [--logs 50000] [--traces 5000] [--minutes 60]
@@ -83,6 +84,7 @@ const SERVICES = {
   payments: { version: '0.9.7', hosts: ['pay-1'], lang: 'python' },
   inventory: { version: '5.0.2', hosts: ['inv-1', 'inv-2'], lang: 'rust' },
   'email-worker': { version: '1.1.0', hosts: ['worker-1'], lang: 'nodejs' },
+  recommender: { version: '0.4.2', hosts: ['rec-1'], lang: 'python' },
 } as const
 type Service = keyof typeof SERVICES
 const ENV = 'production'
@@ -105,6 +107,7 @@ const ROUTES = [
   { method: 'POST', route: '/api/checkout', weight: 6, downstream: ['checkout', 'payments', 'inventory'] },
   { method: 'GET', route: '/api/orders/:id', weight: 8, downstream: ['checkout'] },
   { method: 'POST', route: '/api/login', weight: 6, downstream: [] },
+  { method: 'GET', route: '/api/recommendations', weight: 8, downstream: ['recommender'] },
 ] as const
 const routeTotal = ROUTES.reduce((a, r) => a + r.weight, 0)
 const pickRoute = () => {
@@ -117,7 +120,38 @@ const DOWN_ROUTE: Record<string, { method: string; route: string; median: number
   inventory: { method: 'GET', route: '/stock/:sku', median: 12, table: 'stock' },
   checkout: { method: 'POST', route: '/carts/:id', median: 25, table: 'carts' },
   payments: { method: 'POST', route: '/charges', median: 180, table: 'charges' },
+  recommender: { method: 'POST', route: '/suggest', median: 900, table: 'purchases' },
 }
+
+const DB_HOST = 'db.internal.example.com'
+/** Statements a service runs for a request: [operation, table, query text, rows]. */
+const QUERIES: Record<string, [string, string, string, () => number][]> = {
+  inventory: [
+    ['SELECT', 'stock', 'SELECT sku, warehouse_id, quantity, reserved FROM stock WHERE sku = $1 AND warehouse_id = ANY($2) ORDER BY quantity DESC LIMIT 5', () => 1 + Math.floor(rnd() * 4)],
+    ['SELECT', 'products', 'SELECT p.id, p.name, p.price_cents FROM products p LEFT JOIN product_flags f ON f.product_id = p.id AND f.flag = $2 WHERE p.id = $1', () => 1],
+  ],
+  checkout: [
+    ['SELECT', 'carts', 'SELECT c.id, c.user_id, c.updated_at, count(i.id) AS items FROM carts c JOIN cart_items i ON i.cart_id = c.id WHERE c.id = $1 GROUP BY c.id', () => 1],
+    ['UPDATE', 'carts', 'UPDATE carts SET updated_at = now(), item_count = item_count + $2 WHERE id = $1 RETURNING item_count', () => 1],
+    ['INSERT', 'cart_items', 'INSERT INTO cart_items (cart_id, sku, quantity) VALUES ($1, $2, $3) ON CONFLICT (cart_id, sku) DO UPDATE SET quantity = cart_items.quantity + excluded.quantity', () => 1],
+  ],
+  payments: [
+    ['SELECT', 'charges', "SELECT id, status FROM charges WHERE idempotency_key = $1 AND created_at > now() - interval '1 day'", () => Math.floor(rnd() * 2)],
+    ['INSERT', 'charges', 'INSERT INTO charges (id, order_id, amount_cents, currency, status) VALUES ($1, $2, $3, $4, $5)', () => 1],
+  ],
+  recommender: [['SELECT', 'purchases', 'SELECT sku, count(*) AS n FROM purchases WHERE user_id = $1 AND created_at > $2 GROUP BY sku ORDER BY n DESC LIMIT 20', () => Math.floor(rnd() * 20)]],
+  'email-worker': [['SELECT', 'users', 'SELECT id, email_verified, locale FROM users WHERE id = $1', () => 1]],
+}
+const dbAttrs = (op: string, table: string, text: string, rows: number) => ({
+  'db.system.name': 'postgresql',
+  'db.operation.name': op,
+  'db.collection.name': table,
+  'db.query.summary': `${op} ${table}`,
+  'db.query.text': text,
+  'db.response.returned_rows': rows,
+  'server.address': DB_HOST,
+  'server.port': 5432,
+})
 const ERRORS = [
   { type: 'TimeoutError', message: 'upstream request timed out after 5000ms' },
   { type: 'ConnectionRefused', message: 'connect ECONNREFUSED 10.0.3.7:5432' },
@@ -196,8 +230,50 @@ function trace(startMs: number): { spans: Span[]; logs: Log[] } {
     const downStatus = err ? (failing!.type === 'ValidationError' ? 400 : failing!.type === 'CardDeclined' ? 402 : 503) : 200
     const clientId = span('api-gateway', gwId, `${dr.method}`, 3, c.t0, c.dur, { 'http.request.method': dr.method, 'server.address': s, 'http.response.status_code': downStatus }, downStatus >= 500 ? err : undefined)
     const srvId = span(s, clientId, `${dr.method} ${dr.route}`, 2, c.t0 + 0.3, c.dur - 0.6, { 'http.request.method': dr.method, 'http.route': dr.route, 'http.response.status_code': downStatus }, err)
-    const dbDur = Math.min(c.dur * 0.6, latency(dr.median / 3))
-    span(s, srvId, `SELECT ${dr.table}`, 3, c.t0 + 0.5, dbDur, { 'db.system.name': 'postgresql', 'db.collection.name': dr.table, 'db.operation.name': 'SELECT', 'db.query.text': `SELECT * FROM ${dr.table} WHERE id = $1` }, err && failing!.type === 'ConnectionRefused' ? err : undefined)
+    // its statements, one after another; writes go in a transaction span
+    const qs = QUERIES[s] ?? []
+    const reads = qs.filter((q) => q[0] === 'SELECT')
+    const writes = r.method === 'POST' ? qs.filter((q) => q[0] !== 'SELECT') : []
+    let at = c.t0 + 0.5
+    let dbDur = 0
+    const dbFail = err && failing!.type === 'ConnectionRefused' ? err : undefined
+    for (const [op, table, text, rows] of reads.slice(0, s === 'recommender' ? 1 : 1 + Math.floor(rnd() * reads.length))) {
+      const d = Math.min(c.dur * 0.3, latency(dr.median / 6))
+      span(s, srvId, `${op} ${table}`, 3, at, d, dbAttrs(op, table, text, rows()), dbFail)
+      at += d + 0.2
+      dbDur += d
+      if (dbFail) break
+    }
+    if (writes.length && !err) {
+      const tx = span(s, srvId, 'transaction', 1, at, 0, { 'db.transaction.settings': 'statement_timeout' })
+      const t0 = at
+      for (const [op, table, text, rows] of writes) {
+        const d = latency(dr.median / 8)
+        span(s, tx, `${op} ${table}`, 3, at + 0.3, d, dbAttrs(op, table, text, rows()))
+        at += d + 0.4
+      }
+      const txSpan = spans.find((x) => x.spanId === tx)!
+      txSpan.endTimeUnixNano = nanos(at + 0.5)
+      dbDur += at - t0
+    }
+    if (s === 'recommender' && !err) {
+      // the model call: most of the request
+      const inTok = 600 + Math.floor(rnd() * 3000)
+      const outTok = 40 + Math.floor(rnd() * 400)
+      const d = Math.max(1, c.dur - dbDur - 2)
+      span(s, srvId, 'chat chat-small-v2', 3, at + 0.5, d, {
+        'gen_ai.operation.name': 'chat',
+        'gen_ai.provider.name': 'example-ai',
+        'gen_ai.request.model': 'chat-small-v2',
+        'gen_ai.response.model': 'chat-small-v2-0915',
+        'gen_ai.request.max_tokens': 512,
+        'gen_ai.usage.input_tokens': inTok,
+        'gen_ai.usage.output_tokens': outTok,
+        'gen_ai.response.finish_reasons': rnd() < 0.9 ? 'stop' : 'length',
+        'server.address': 'models.example.net',
+      })
+      logs.push(log(s, at + d, 'INFO', `suggested ${Math.floor(rnd() * 8) + 1} products`, { 'gen_ai.usage.output_tokens': outTok }, { traceId, spanId: srvId }))
+    }
     if (s === 'payments' && !err) {
       span(s, srvId, 'POST', 3, c.t0 + dbDur + 1, c.dur * 0.3, { 'http.request.method': 'POST', 'server.address': 'psp.example.net', 'http.response.status_code': 200 })
       logs.push(log(s, c.t0 + c.dur - 1, 'INFO', `charge captured`, { 'payment.amount': Math.round(rnd() * 20000) / 100, 'payment.currency': pick(['EUR', 'USD', 'GBP']) }, { traceId, spanId: srvId }))
@@ -211,6 +287,80 @@ function trace(startMs: number): { spans: Span[]; logs: Log[] } {
   const sev = status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO'
   logs.push(log('api-gateway', startMs + gwDur, sev, `${r.method} ${path} ${status} ${Math.round(gwDur)}ms`, { 'http.request.method': r.method, 'http.route': r.route, 'http.response.status_code': status, duration_ms: Math.round(gwDur * 10) / 10 }, { traceId, spanId: gwId }))
   return { spans, logs }
+}
+
+/** A cron tick: an INTERNAL root (`faas.trigger=timer`) with reads and a transaction; now and then a write fails. */
+function cronTrace(startMs: number): { spans: Span[]; logs: Log[] } {
+  const traceId = hex(16)
+  const spans: Span[] = []
+  const logs: Log[] = []
+  const s: Service = 'inventory'
+  const mk = (parent: string | undefined, name: string, kind: number, t0: number, dur: number, a: Record<string, string | number | boolean | undefined>, error?: { type: string; message: string }) => {
+    const id = hex(8)
+    spans.push({
+      _service: s, traceId, spanId: id, ...(parent ? { parentSpanId: parent } : {}), name, kind,
+      startTimeUnixNano: nanos(t0), endTimeUnixNano: nanos(t0 + dur), attributes: attrs(a),
+      status: error ? { code: 2, message: error.message } : { code: 0 },
+      ...(error ? { events: [{ timeUnixNano: nanos(t0 + dur - 0.1), name: 'exception', attributes: attrs({ 'exception.type': error.type, 'exception.message': error.message }) }] } : {}),
+    })
+    return id
+  }
+  const cron = '*/5 * * * *'
+  const fail = rnd() < 0.2 ? { type: 'DeadlockDetected', message: 'deadlock detected while updating stock' } : undefined
+  const read = latency(25)
+  const n = 40 + Math.floor(rnd() * 300)
+  const writes = 2 + Math.floor(rnd() * 3)
+  const wDur = Array.from({ length: writes }, () => latency(6))
+  const total = 2 + read + wDur.reduce((a, b) => a + b, 0) + writes * 0.5 + 4
+  const root = mk(undefined, `cron ${cron}`, 1, startMs, total, { 'faas.trigger': 'timer', 'faas.cron': cron, job: 'stock-sync' })
+  mk(root, 'SELECT stock', 3, startMs + 1, read, dbAttrs('SELECT', 'stock', 'SELECT sku, quantity FROM stock WHERE synced_at < now() - interval \'5 minutes\' ORDER BY synced_at LIMIT 500', n))
+  let at = startMs + 2 + read
+  const tx = mk(root, 'transaction', 1, at, total - read - 3, {})
+  for (let i = 0; i < writes; i++) {
+    const last = i === writes - 1
+    mk(tx, 'UPDATE stock', 3, at + 0.3, wDur[i], dbAttrs('UPDATE', 'stock', 'UPDATE stock SET quantity = $2, synced_at = now() WHERE sku = $1 AND warehouse_id = $3', 1), last ? fail : undefined)
+    at += wDur[i] + 0.5
+    if (last && fail) logs.push(log(s, at, 'ERROR', `stock sync failed: ${fail.message}`, { 'error.type': fail.type, job: 'stock-sync' }, { traceId, spanId: tx }))
+  }
+  logs.push(log(s, startMs + total, fail ? 'WARN' : 'INFO', `stock sync: ${fail ? 0 : n} skus updated`, { job: 'stock-sync', 'job.duration_ms': Math.round(total) }, { traceId, spanId: root }))
+  return { spans, logs }
+}
+
+/** A queue batch: a CONSUMER root with `messaging.*`, a read and an outgoing HTTP call per message. */
+function queueTrace(startMs: number): { spans: Span[]; logs: Log[] } {
+  const traceId = hex(16)
+  const spans: Span[] = []
+  const logs: Log[] = []
+  const s: Service = 'email-worker'
+  const mk = (parent: string | undefined, name: string, kind: number, t0: number, dur: number, a: Record<string, string | number | boolean | undefined>) => {
+    const id = hex(8)
+    spans.push({ _service: s, traceId, spanId: id, ...(parent ? { parentSpanId: parent } : {}), name, kind, startTimeUnixNano: nanos(t0), endTimeUnixNano: nanos(t0 + dur), attributes: attrs(a), status: { code: 0 } })
+    return id
+  }
+  const msgs = 1 + Math.floor(rnd() * 3)
+  let at = startMs + 1
+  const children: [string, number, number, Record<string, string | number | boolean | undefined>][] = []
+  for (let i = 0; i < msgs; i++) {
+    const [op, table, text, rows] = QUERIES['email-worker'][0]
+    const d1 = latency(4)
+    children.push([`${op} ${table}`, 3, d1, dbAttrs(op, table, text, rows())])
+    const d2 = latency(120)
+    children.push(['POST', 3, d2, { 'http.request.method': 'POST', 'url.full': 'https://mail.example.net/v1/send', 'server.address': 'mail.example.net', 'http.response.status_code': 202 }])
+  }
+  const total = children.reduce((a, c) => a + c[2] + 0.5, 0) + 2
+  const root = mk(undefined, 'queue emails', 5, startMs, total, { 'messaging.system': 'queue', 'messaging.destination.name': 'emails', 'messaging.batch.message_count': msgs, 'messaging.operation.type': 'process' })
+  for (const [name, kind, d, a] of children) {
+    mk(root, name, kind, at, d, a)
+    at += d + 0.5
+  }
+  logs.push(log(s, startMs + total, 'INFO', `sent ${msgs} email${msgs === 1 ? '' : 's'}`, { 'messaging.destination.name': 'emails' }, { traceId, spanId: root }))
+  return { spans, logs }
+}
+
+/** One invocation of any kind: mostly requests, some cron ticks and queue batches. */
+const anyTrace = (ms: number) => {
+  const x = rnd()
+  return x < 0.07 ? cronTrace(ms) : x < 0.14 ? queueTrace(ms) : trace(ms)
 }
 
 /** Logs not tied to a request: workers, cron, health, startup. */
@@ -311,7 +461,7 @@ if (!args.follow) {
   const logs: Log[] = []
   for (let i = 0; i < nTraces; i++) {
     const ms = start + rnd() * (end - start - 10000)
-    const tr = trace(ms)
+    const tr = anyTrace(ms)
     spans.push(...tr.spans)
     logs.push(...tr.logs)
   }
@@ -345,7 +495,7 @@ if (!args.follow) {
     const spans: Span[] = []
     const traces = Math.max(1, Math.round(rate / 10))
     for (let i = 0; i < traces; i++) {
-      const tr = trace(now - 2000 + rnd() * 1000)
+      const tr = anyTrace(now - 2000 + rnd() * 1000)
       spans.push(...tr.spans)
       logs.push(...tr.logs)
     }

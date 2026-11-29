@@ -1,6 +1,7 @@
 // WCAG AA over the colours src/theme.css actually declares, in both themes.
 import { describe, expect, it } from 'vitest'
-import { contrast, deltaEok, themeTokens } from './contrast.ts'
+import { contrast, deltaEok, mixOklab, themeTokens } from './contrast.ts'
+import { SPAN_CATEGORIES } from './span-types.ts'
 
 // dynamic so the app/worker tsconfigs (no node types) still typecheck this file
 const fs = (await import('node:' + 'fs')) as { readFileSync(p: string, e: 'utf8'): string }
@@ -26,6 +27,8 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   ...['info', 'warning', 'error'].flatMap((c) => ['--surface-hover', '--surface-active'].map((bg) => [`--color-${c}`, bg, TEXT] as [string, string, number])),
   // service colours and the error bar in the waterfall, on hovered and selected rows
   ...[1, 2, 3, 4, 5, 'error'].flatMap((n) => ['--surface-hover', '--surface-active'].map((bg) => [typeof n === 'number' ? `--series-${n}` : '--color-error', bg, UI] as [string, string, number])),
+  // the SQL block in the span drawer: keywords and params on the inset surface
+  ...['primary', 'info'].map((c) => [`--color-${c}`, '--surface-inset', TEXT] as [string, string, number]),
   // controls
   ['--border-control', '--color-base-100', UI],
   ['--focus-ring', '--color-base-100', UI],
@@ -40,7 +43,12 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   ['--logo-dish', '--rail-surface', UI],
   // chart series on panels
   ...[1, 2, 3, 4, 5].map((n) => [`--series-${n}`, '--color-base-100', UI] as [string, string, number]),
+  // span types: the waterfall bar edge and icons on rows (plain, hovered, selected) and the legend on panels
+  ...SPAN_CATEGORIES.flatMap((c) => ['--color-base-100', '--surface-hover', '--surface-active'].map((bg) => [`--span-${c}`, bg, UI] as [string, string, number])),
 ]
+
+/** A `--bar-fill` / `--bar-hatch` percentage as 0…1. */
+const pct = (v: string | undefined) => Number.parseFloat(v ?? '') / 100
 
 describe.each(['houston-light', 'houston-dark'])('%s', (name) => {
   const t = themes[name] ?? {}
@@ -62,6 +70,46 @@ describe.each(['houston-light', 'houston-dark'])('%s', (name) => {
         expect(d, `--series-${i} vs --series-${j}: ΔEok ${d.toFixed(3)}`).toBeGreaterThanOrEqual(0.1)
       }
   })
+
+  const spans = SPAN_CATEGORIES.map((c) => `--span-${c}`)
+  it('span types are clearly distinct from each other (ΔEok ≥ 0.1)', () => {
+    for (let i = 0; i < spans.length; i++)
+      for (let j = i + 1; j < spans.length; j++) {
+        const d = deltaEok(t[spans[i]], t[spans[j]])
+        expect(d, `${spans[i]} vs ${spans[j]}: ΔEok ${d.toFixed(3)}`).toBeGreaterThanOrEqual(0.1)
+      }
+  })
+
+  // an error span keeps its red outline over any type colour: no type may read as the error state
+  it.each(spans)('%s is far from the error colour (ΔEok ≥ 0.12)', (c) => {
+    const d = deltaEok(t[c], t['--color-error'])
+    expect(d, `${c} vs --color-error: ΔEok ${d.toFixed(3)}`).toBeGreaterThanOrEqual(0.12)
+  })
+
+  // the bar is a tint of its tone over base-100 (src/index.css .wf-bar), hatched in the tone where it has self time;
+  // in Type mode the duration label sits on it when it fits (in Service mode it stays outside the bar)
+  const tint = (c: string) => mixOklab(t[c], t['--color-base-100'], pct(t['--bar-fill']))
+  it.each(spans)('body text on the %s bar tint ≥ 4.5:1, plain and hatched', (c) => {
+    const hatched = mixOklab(t[c], tint(c), pct(t['--bar-hatch']))
+    const plain = contrast(t['--color-base-content'], tint(c))
+    const over = contrast(t['--color-base-content'], hatched)
+    expect(plain, `text on ${c} tint is ${plain.toFixed(2)}:1`).toBeGreaterThanOrEqual(TEXT)
+    expect(over, `text on hatched ${c} is ${over.toFixed(2)}:1`).toBeGreaterThanOrEqual(TEXT)
+  })
+
+  // a tint must not wash out the bar: its strong edge still marks it on the row
+  it.each([...spans, ...[1, 2, 3, 4, 5].map((n) => `--series-${n}`)])('the %s edge on its own tint ≥ 1.5:1', (c) => {
+    expect(contrast(t[c], tint(c))).toBeGreaterThanOrEqual(1.5)
+  })
+
+  // pale tints sit side by side: neighbouring types must still read as different
+  it('span type tints are told apart (ΔEok ≥ 0.035)', () => {
+    for (let i = 0; i < spans.length; i++)
+      for (let j = i + 1; j < spans.length; j++) {
+        const d = deltaEok(tint(spans[i]), tint(spans[j]))
+        expect(d, `${spans[i]} vs ${spans[j]} tints: ΔEok ${d.toFixed(3)}`).toBeGreaterThanOrEqual(0.035)
+      }
+  })
 })
 
 describe('contrast', () => {
@@ -70,6 +118,15 @@ describe('contrast', () => {
     expect(contrast('#777777', '#ffffff')).toBeCloseTo(4.48, 1)
     expect(contrast('oklch(1 0 0)', '#ffffff')).toBeCloseTo(1, 2)
     expect(contrast('oklch(0 0 0)', '#fff')).toBeCloseTo(21, 1)
+  })
+
+  it('ΔEok reads hex as well as oklch', () => {
+    expect(deltaEok('#ffffff', 'oklch(1 0 0)')).toBeLessThan(0.001)
+    expect(deltaEok('#000000', 'oklch(0 0 0)')).toBeLessThan(0.001)
+  })
+
+  it('mixOklab blends in OKLab', () => {
+    expect(deltaEok(mixOklab('oklch(0.4 0 0)', 'oklch(0.8 0 0)', 0.5), 'oklch(0.6 0 0)')).toBeLessThan(1e-4)
   })
 
   it('ΔEok is the OKLab distance', () => {

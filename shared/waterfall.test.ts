@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barBox, layoutWaterfall, visibleRows } from './waterfall.ts'
+import { barBox, layoutWaterfall, selfGaps, visibleRows } from './waterfall.ts'
 
 const T0 = Date.UTC(2026, 10, 28, 10, 0)
 const at = (ms: number) => new Date(T0 + ms).toISOString()
@@ -52,5 +52,19 @@ describe('layoutWaterfall', () => {
     const b = barBox({ offset: 100, duration: 0 }, 100)
     expect(b.left + b.width).toBeLessThanOrEqual(100)
     expect(barBox({ offset: 0, duration: 0 }, 0)).toEqual({ left: 0, width: 100 })
+  })
+})
+
+describe('selfGaps', () => {
+  it('is the parent time no child covers, children clipped and overlaps merged', () => {
+    expect(selfGaps([0, 100], [[10, 30], [20, 40], [90, 120], [-5, 2]])).toEqual([[2, 10], [40, 90]])
+    expect(selfGaps([0, 10], [])).toEqual([[0, 10]])
+    expect(selfGaps([0, 10], [[0, 10]])).toEqual([])
+  })
+
+  it('layoutWaterfall puts them on rows with children', () => {
+    const w = layoutWaterfall([span('root', null, 0, 100), span('c', 'root', 10, 20)])
+    expect(w.rows[0].gaps).toEqual([{ offset: 0, duration: 10 }, { offset: 30, duration: 70 }])
+    expect(w.rows[1].gaps).toEqual([])
   })
 })
