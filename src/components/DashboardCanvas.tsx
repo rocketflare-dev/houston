@@ -3,7 +3,7 @@
 // modals render here. The time range is the top bar's (the cube window, also the dateRangeHint auto granularity reads);
 // Refresh and Auto refetch every card. Re-mounted per item, scope, window and theme (drizzle-cube keeps its own state
 // and palette per mount, and reads `features` once).
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   DashboardFilterBar,
   DashboardGridSurface,
@@ -72,11 +72,16 @@ function useViewerFilters(config: DashboardConfig, scoped: boolean) {
 
 function Board({ item, range, onRange, onSave, actions, palette, hint }: Props & { palette: Palette; hint: { from: string; to: string } }) {
   const { meta } = useCubeMeta()
-  const { filters, onChange } = useViewerFilters(item.config, !!item.project)
+  // drizzle-cube's edit actions (add, edit, duplicate, delete, row moves) do nothing without onConfigChange: they
+  // apply the new config through it, then call onSave. Held here so a change shows before the save returns.
+  const [config, setConfig] = useState(item.config)
+  useEffect(() => setConfig(item.config), [item.config])
+  const { filters, onChange } = useViewerFilters(config, !!item.project)
   return (
     <DashboardProvider
-      config={item.config}
+      config={config}
       editable
+      onConfigChange={setConfig}
       onSave={onSave}
       schema={meta}
       colorPalette={palette}

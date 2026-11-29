@@ -15,7 +15,8 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 - `Dashboard.tsx` (`/dashboards/:id`, or `/dashboards/overview`): title Dashboards / name; the canvas is
   `components/DashboardCanvas.tsx` in a lazy chunk (drizzle-cube, recharts, react-grid-layout and its CSS stay out of
   the main bundle). It composes drizzle-cube's pieces (`DashboardProvider`, `DashboardFilterBar`,
-  `DashboardGridSurface`, `DashboardModals`) and puts Edit / Done, Add chart, Add text, the page's actions (owner,
+  `DashboardGridSurface`, `DashboardModals`; the canvas holds the config and passes `onConfigChange`, without which
+  drizzle-cube's add, edit, duplicate and delete do nothing) and puts Edit / Done, Add chart, Add text, the page's actions (owner,
   scope, Rename, Reset to default or Delete) and the filter bar in the PageBar; viewer filter picks aren't saved. The
   top bar's time range is the cube window (`X-Houston-Range`), so dashboards state no date filter of their own; Refresh
   and Auto (the config's `refresh.intervalSeconds`, default 5 min) refetch every card. `components/CubeRoot.tsx` sets
