@@ -41,6 +41,11 @@ describe('notebookContext', () => {
     const s = notebookContext(cross)
     for (const m of ['errorRate', 'errorPercent', 'p95DurationMs', 'valueLast', 'histogramAvg', 'temporality', 'joinStrategy']) expect(s).toContain(m)
   })
+
+  it('keeps dates out of a saved dashboard and names the filter fields', () => {
+    const s = notebookContext(cross)
+    for (const m of ['save_as_dashboard', 'inDateRange', 'isUniversalTime', 'dashboardFilterMapping']) expect(s).toContain(m)
+  })
 })
 
 describe('windowNote', () => {

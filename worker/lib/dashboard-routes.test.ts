@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { browser, signedIn, testEnv, type TestEnv } from './test-app'
 import { OVERVIEW_BUILTIN } from '../../shared/dashboards/overview'
 import type { CubeItem, CubeItemSummary, OwnedLists } from '../../shared/cube-items'
+import { agentDashboard, RELATIVE } from '../../shared/dashboards/agent-dashboard.fixture'
+import { stated } from './cube/window'
 
 let t: TestEnv
 let a: Awaited<ReturnType<typeof signedIn>>
@@ -173,5 +175,29 @@ describe('the builtin overview', () => {
     const o = await overview()
     t.sqlite.prepare('DELETE FROM dashboards WHERE id = ?').run(o.id)
     expect((await overview()).id).not.toBe(o.id)
+  })
+})
+
+describe('time is the top bar’s', () => {
+  type Dash = { portlets: { analysisConfig: { query: object } }[]; filters: { id: string }[] }
+  const ranges = (c: Dash) => c.portlets.flatMap((p) => stated(p.analysisConfig.query, Date.now()))
+
+  it('a dashboard saved from a notebook keeps no time range of its own', async () => {
+    const d = await create(a, '/dashboards', { name: 'From a notebook', config: agentDashboard(RELATIVE) })
+    expect(ranges(d.config as Dash)).toEqual([])
+    expect((d.config as Dash).filters.map((f) => f.id)).toEqual(['service', 'route'])
+  })
+
+  it('an update drops them too', async () => {
+    const d = await create(a, '/dashboards', { name: 'x' })
+    const res = await json<{ dashboard: CubeItem<Dash> }>(await a(`/dashboards/${d.id}`, { method: 'PATCH', body: { config: agentDashboard() } }))
+    expect(ranges(res.dashboard.config)).toEqual([])
+  })
+
+  it('a dashboard stored with ranges opens without them', async () => {
+    const d = await create(a, '/dashboards', { name: 'x' })
+    t.sqlite.prepare('UPDATE dashboards SET config_json = ? WHERE id = ?').run(JSON.stringify(agentDashboard()), d.id)
+    const res = await json<{ dashboard: CubeItem<Dash> }>(await a(`/dashboards/${d.id}`))
+    expect(ranges(res.dashboard.config)).toEqual([])
   })
 })

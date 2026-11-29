@@ -151,7 +151,7 @@ houston dashboards list --cross                              # cross-project one
 houston dashboards get overview                              # by id, or Houston overview by name; --config for the JSON
 houston dashboards create --name "Checkout" --project shop   # scoped to one project; --cross (default) covers every project
 houston dashboards create --name "Copy" --config @dash.json  # a drizzle-cube dashboard config: file, inline or - for stdin
-houston dashboards update <id> --name "…" --cross --config @dash.json
+houston dashboards update <id> --name "…" --cross --config @dash.json  # date filters and dateRanges are dropped: the window is the time
 houston dashboards delete <id>                               # Houston’s own can’t be deleted (409, exit 4)
 houston dashboards reset overview                            # Houston overview back to how houston ships it
 houston notebooks list|get|create|update|delete              # the same, for notebooks

@@ -2,8 +2,10 @@
 // created_by only splits the lists into Mine and Others. Scope is `projectId` in the body (id or slug; null =
 // cross-project); `?project=` and `?scope=` on the list are filters only. Builtin dashboards: reset, never deleted.
 import { Hono, type Context } from 'hono'
+import type { DashboardConfig } from 'drizzle-cube/client'
 import type { AppEnv } from './auth'
 import { groupByOwner } from '../shared/cube-items'
+import { ownTimeless } from '../shared/dashboards/normalize'
 import { newDashboardConfig } from '../shared/dashboards/overview'
 import { getProject } from './lib/projects'
 import { createItem, deleteItem, getItem, listItems, updateItem, type ItemPatch, type ItemTable } from './lib/cube-items'
@@ -45,7 +47,8 @@ async function parse(c: Context<AppEnv>, t: ItemTable, b: Body, create: boolean)
   } else if (create) patch.projectId = null
   if (b.config !== undefined) {
     if (!configOk(t, b.config) || JSON.stringify(b.config).length > MAX_CONFIG_BYTES) return bad('invalid_config')
-    patch.config = b.config
+    // the top bar owns a dashboard's time: drop the ranges a saved config states (the notebook agent writes some)
+    patch.config = t === 'dashboards' ? ownTimeless(b.config as DashboardConfig) : b.config
   } else if (create) patch.config = t === 'dashboards' ? newDashboardConfig() : { blocks: [], messages: [] }
   return { ok: true, patch }
 }
@@ -80,7 +83,10 @@ function itemRoutes(t: ItemTable) {
   r.get('/:id', async (c) => {
     const id = c.req.param('id')
     const item = (await getItem(c.env.DB, t, id)) ?? (t === 'dashboards' ? await getBuiltin(c.env.DB, id) : null)
-    return item ? c.json({ [one]: item }) : notFound(c)
+    if (!item) return notFound(c)
+    // a dashboard saved before ranges were dropped on write opens without them too
+    if (t === 'dashboards' && isObject(item.config) && Array.isArray(item.config.portlets)) item.config = ownTimeless(item.config as unknown as DashboardConfig)
+    return c.json({ [one]: item })
   })
 
   r.post('/', async (c) => {

@@ -40,7 +40,7 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
 - `agent.ts` (pure): the notebook agent's houston side. `notebookContext(ctx)` is the text drizzle-cube appends to its
   system prompt: how to spend the turns, the scope (one project, or every project's slug and name), the window and now
   in UTC (leave `dateRange` out; granularity by span), what the measures mean (`errorRate` 0–1 vs `errorPercent`,
-  ms durations, metrics by type and temporality) and Basin's limits. `windowNote(ctx)` notes a tool call whose query
+  ms durations, metrics by type and temporality), what a saved dashboard may state (no date filters, `dateRange` or time dashboard filter; filters on dimensions, mappings to its own filter ids) and Basin's limits. `windowNote(ctx)` notes a tool call whose query
   states a range past the window (clipped by `scopedWhere`; a portlet's own `dateRange` would show instead of the
   window). `notebookAgent` is the `agent` block for `createCubeApp`: `NOTEBOOK_MAX_TURNS` 8, `NOTEBOOK_MAX_TOKENS` 8192
   (`save_as_dashboard` writes every portlet in one call), `DEFAULT_NOTEBOOK_MODEL` (`docs/notebook-bench.md`;
