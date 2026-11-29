@@ -17,22 +17,33 @@ Sign-in is by emailed link or Google, invite only.
 
 **Status:** early, but usable end to end. Not yet run in production for long.
 
+![Houston overview, the built-in dashboard across every project: requests, error rate, p95 latency, log lines, error logs and services, then requests by project, request latency percentiles, span error rate by service and log lines by severity over the last hour](docs/images/dashboard.png)
+
 ![A trace in houston: a checkout request across five services, with spans coloured by type (HTTP in, HTTP out, database, internal), hatched self time, and the drawer open on an INSERT showing its formatted SQL](docs/images/trace.png)
 
 ## What it does
 
 - **Ingest:** OTLP/HTTP logs, traces and metrics (protobuf or JSON, gzip) at `/v1/*`, one API key per project.
-- **Home:** an ask box, the dashboards and notebooks, and the monitors firing, one click from everything else.
-- **Explorer:** search and filter logs and spans, a histogram you can drag to zoom, aggregates (count, percentiles,
-  error rate) grouped by any field, a detail drawer, and saved queries.
+- **Home:** a big "Houston, do we have a problem?" box that opens a notebook with your question, then link cards to
+  everything else: the Explorer, Traces, Services, Live tail, the latest dashboards and notebooks, and the monitors
+  firing.
+- **The app:** the same two-row header on every page (title, project, time range and Refresh, then the page's
+  toolbar), a grouped menu (Home; Analysis; Observability; Settings), and light and dark themes.
+- **Explorer** (`/explorer`): search and filter logs and spans, a histogram you can drag to zoom, aggregates (count,
+  percentiles, error rate) grouped by any field, a detail drawer, and saved queries.
 - **Questions:** describe what you want to see in plain words and get an editable query back (Workers AI).
 - **Traces:** recent traces, a waterfall per trace with each span's logs alongside.
-- **Dashboards:** shared charts over logs, spans and metrics, across projects or for one, editable by everyone;
-  Houston overview is the default (requests, errors, latency, logs and metrics at a glance).
-- **Notebooks:** ask a question ("Houston, do we have a problem?" on Home, or `houston notebook ask`) and get an
-  answer with the queries, charts and notes behind it, over one project or all of them (Workers AI); save one as a
-  dashboard.
+- **Dashboards:** charts on a semantic layer over logs, spans and metrics
+  ([drizzle-cube](https://www.npmjs.com/package/drizzle-cube)), across projects or for one. Houston overview is built
+  in (requests, errors, latency, logs, SQL and gen AI across every project). Mine and Others lists, Add chart and Add
+  text, editable by everyone; query results are cached in KV for a minute.
+- **Notebooks:** ask a question ("Houston, do we have a problem?" on Home, or `houston notebook ask`) and an agent
+  queries the cubes and answers with the queries, charts and notes behind it, over one project or all of them (Workers
+  AI); save one as a dashboard.
 - **Services:** spans, error rate, p50 and p95 latency and error logs per service, linked to Explorer and Traces.
+- **Metrics:** OTLP metrics are charted on dashboards. The Workers client (`@rocketflare/houston-otel` 0.2) sends
+  request, SQL and gen_ai duration, gen_ai token usage and gen_ai cost in USD by model, on by default; Houston
+  overview charts them.
 - **Live tail:** logs and spans as they arrive, with the same filters as the Explorer.
 - **Monitors:** thresholds on any aggregate, per group, checked every minute; alerts by email or Slack, with history
   and mute.
