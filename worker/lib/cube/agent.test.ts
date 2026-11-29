@@ -42,6 +42,11 @@ describe('notebookContext', () => {
     for (const m of ['errorRate', 'errorPercent', 'p95DurationMs', 'valueLast', 'histogramAvg', 'temporality', 'joinStrategy']) expect(s).toContain(m)
   })
 
+  it('names the Workers client metrics, their units and the measures for them', () => {
+    const s = notebookContext(cross)
+    for (const m of ['http.server.request.duration', 'db.client.operation.duration', 'gen_ai.client.operation.duration', 'gen_ai.client.token.usage', 'houston.gen_ai.cost', 'USD', 'histogramAvgMs', 'tokenType']) expect(s).toContain(m)
+  })
+
   it('keeps dates out of a saved dashboard and names the filter fields', () => {
     const s = notebookContext(cross)
     for (const m of ['save_as_dashboard', 'inDateRange', 'isUniversalTime', 'dashboardFilterMapping']) expect(s).toContain(m)

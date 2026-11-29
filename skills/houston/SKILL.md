@@ -135,7 +135,8 @@ houston monitors create --name "Server error rate" --signal spans 'kind=SERVER' 
 ```
 
 **Metrics, or a number across projects**: the cubes (`houston cube meta --json` lists the members). Filter metrics on
-`name`; gauges take `valueAvg` or `valueLast`, delta sums `valueSum`, histograms `histogramAvg`. Always give a
+`name`; gauges take `valueAvg` or `valueLast`, delta sums `valueSum`, histograms `histogramAvg` (`histogramAvgMs` for
+durations in seconds, e.g. `http.server.request.duration`); `tokens` and `cost` (USD) need no name filter. Always give a
 `dateRange` (≤ 30 days; the default is the last 24 h):
 ```sh
 houston cube query '{"measures":["Metrics.valueAvg"],"dimensions":["Metrics.service"],"filters":[{"member":"Metrics.name","operator":"equals","values":["process.cpu.utilization"]}],"timeDimensions":[{"dimension":"Metrics.ts","granularity":"hour","dateRange":"today"}]}' --json

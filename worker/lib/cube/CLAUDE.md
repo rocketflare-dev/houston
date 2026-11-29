@@ -57,7 +57,9 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
 Every cube: `count` (rows), dimensions `ts` (time), `project` (slug), `projectName`, `service`, `env`, `host`,
 `serviceVersion`, `scope`, `cloudRegion`, `sdkLanguage`, `k8sNamespace`; hidden `projectId`, `resourceRaw`,
 `attributesRaw`.
-- `Logs`: measures `count`, `errorCount` (`severity_number >= 17`). Dimensions `severity`, `severityNumber`,
+- `Logs`: measures `count`, `errorCount` (`severity_number >= 17`), and one count per severity tone, so a chart's
+  series are fixed and ordered: `severityError` (ERROR and FATAL), `severityWarn`, `severityInfo`, `severityDebug`
+  (DEBUG, TRACE and no severity). Dimensions `severity`, `severityNumber`,
   `severityText`, `body`, `eventName`, `traceId`, `spanId`, `httpMethod`, `httpRoute`, `httpStatus`, `exceptionType`,
   `codeFunction`.
 - `Spans`: measures `count`, `requests` (`kind = 'SERVER'`), `services` (`approx_distinct(service)`), `errorCount`,
@@ -68,13 +70,23 @@ Every cube: `count` (rows), dimensions `ts` (time), `project` (slug), `projectNa
   `eventsRaw`, `linksRaw`.
 - `Metrics` (one row per data point): measures `count` (data points), `valueSum`, `valueAvg`, `valueMin`, `valueMax`,
   `valueLast` (`last_value(value ORDER BY ts)`), `histogramCount`, `histogramSum` (sums of `count` / `sum`),
-  `histogramAvg`. Dimensions `name`, `type`, `unit`, `description`, `temporality`, `monotonic`, `httpRoute`,
-  `httpMethod`, `httpStatus`; hidden `startTs`, `bucketsRaw`. Which suits which: gauge → valueAvg or valueLast; delta
-  sum → valueSum; cumulative sum → valueLast (no rate conversion yet); histogram → histogram*. Filter on `name` first.
+  `histogramAvg`, `histogramSumMs` / `histogramAvgMs` (`sum` × 1000 where unit is `s`); and, each filtered to its
+  Workers client metric, `tokens` (`gen_ai.client.token.usage` sum), `cost` (`houston.gen_ai.cost` value, USD),
+  `genAiCalls` / `genAiAvgMs` (`gen_ai.client.operation.duration`), `sqlOperations` / `sqlAvgMs`
+  (`db.client.operation.duration`). Dimensions
+  `name`, `type`, `unit`, `description`, `temporality`, `monotonic`, `httpRoute`, `httpMethod`, `httpStatus`,
+  `dbSystem`, `dbOperation`, `genAiModel` (`gen_ai.request.model`), `genAiProvider`, `genAiOperation`, `tokenType`,
+  `errorType`; hidden `startTs`, `bucketsRaw`. Which suits which: gauge → valueAvg or valueLast; delta sum → valueSum;
+  cumulative sum → valueLast (no rate conversion yet); histogram → histogram* (durations in s → histogramAvgMs).
+  Filter on `name` first (the client-metric measures filter themselves). No percentile from buckets: it needs the json
+  bucket arrays summed element-wise across rows and walked cumulatively, which is no single aggregate in Basin SQL;
+  span percentiles (`Spans.p95DurationMs`) cover it. The Workers client's metrics: `otel/README.md` → Metrics.
 - A dimension's or measure's `sql` is a function, so each query gets fresh SQL objects (drizzle mutates reused ones).
 
 ## The built-in dashboards (`shared/dashboards/overview.ts`)
-Houston overview's portlets query these members; `overview.test.ts` checks every member exists, every portlet sits in
+Houston overview's portlets query these members (rows: KPIs, traffic and latency, errors, hot spots, request duration
+by route, then Gen AI and SQL: cost, tokens, calls and SQL KPIs, SQL and gen_ai duration, tokens and cost by model,
+all from the Workers client's metrics and empty for a project that sends none); `overview.test.ts` checks every member exists, every portlet sits in
 one row, the rows add up to 12 columns, every dashboard filter maps to a member of the portlet's cube and every portlet
 query dry-runs. KPI tiles use the compact layout (`hideHeader`), so the measure titles are their labels: keep them
 short.

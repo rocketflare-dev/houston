@@ -7,7 +7,7 @@ type DashboardFilter = NonNullable<DashboardConfig['filters']>[number]
 
 export const OVERVIEW_BUILTIN = 'overview'
 export const OVERVIEW_NAME = 'Houston overview'
-export const OVERVIEW_DESCRIPTION = 'Requests, latency, errors, logs and metrics across every project.'
+export const OVERVIEW_DESCRIPTION = 'Requests, latency, errors, logs, SQL and gen AI across every project.'
 /** The palette registered from the houston series tokens (src/components/CubeRoot.tsx). */
 export const HOUSTON_PALETTE = 'houston'
 export const REFRESH_SECONDS = 300
@@ -65,11 +65,27 @@ const span = (cube: Cube) => [{ dimension: `${cube}.ts` }]
 const hourly = (cube: Cube) => [{ dimension: `${cube}.ts`, granularity: 'hour' }]
 const server = [{ member: 'Spans.kind', operator: 'equals' as const, values: ['SERVER'] }]
 
+// the metrics the Workers client sends (otel/src/metrics.ts)
+const HTTP_DURATION = 'http.server.request.duration'
+const DB_DURATION = 'db.client.operation.duration'
+const GEN_AI_DURATION = 'gen_ai.client.operation.duration'
+const TOKEN_USAGE = 'gen_ai.client.token.usage'
+const COST = 'houston.gen_ai.cost'
+const metric = (name: string) => ({ member: 'Metrics.name', operator: 'equals' as const, values: [name] })
+
+/**
+ * Log lines by severity as one measure per tone (shared/colors.ts severityTone), so the series are fixed and in this
+ * order whatever the data: errors at the bottom of the stack. drizzle-cube's bar, line and area charts colour a
+ * series by its index in the dashboard palette only (they ignore `displayConfig.colors`, and there is no map from a
+ * series to a colour), so the state colours can't be used: the order puts WARN on the palette's amber.
+ */
+const SEVERITY_MEASURES = ['Logs.severityError', 'Logs.severityWarn', 'Logs.severityInfo', 'Logs.severityDebug']
+
 /** 1.5 row units (120 px): the compact KPI layout (label, 30 px value) plus the card padding; rows keep the fraction */
 const KPI_H = 1.5
 const ms = { label: 'ms' }
 
-function kpi(id: string, title: string, cube: Cube, measure: string, x: number, display: ChartDisplayConfig = {}, filters?: CubeQuery['filters']): PortletConfig {
+function kpi(id: string, title: string, cube: Cube, measure: string, x: number, display: ChartDisplayConfig = {}, filters?: CubeQuery['filters'], y = 0): PortletConfig {
   return portlet({
     id,
     title,
@@ -80,7 +96,7 @@ function kpi(id: string, title: string, cube: Cube, measure: string, x: number, 
     // a metric strip: no card header, a small label (the measure's title) over a fixed-size value
     display: { layout: 'compact', hideHeader: true, decimals: 0, ...display },
     x,
-    y: 0,
+    y,
     w: 2,
     h: KPI_H,
   })
@@ -142,8 +158,8 @@ const PORTLETS: PortletConfig[] = [
     title: 'Log lines by severity',
     cube: 'Logs',
     chart: 'bar',
-    query: { measures: ['Logs.count'], dimensions: ['Logs.severity'], timeDimensions: hourly('Logs') },
-    axes: { xAxis: ['Logs.ts'], yAxis: ['Logs.count'], series: ['Logs.severity'] },
+    query: { measures: SEVERITY_MEASURES, timeDimensions: hourly('Logs') },
+    axes: { xAxis: ['Logs.ts'], yAxis: SEVERITY_MEASURES },
     display: { showLegend: true, stackType: 'normal' },
     x: 6,
     y: 6,
@@ -192,55 +208,102 @@ const PORTLETS: PortletConfig[] = [
     h: 5,
   }),
 
-  // 5. metrics
+  // 5. request duration from the Workers client's metrics
   portlet({
-    id: 'metric-points',
-    title: 'Metric data points by service',
-    cube: 'Metrics',
-    chart: 'area',
-    query: { measures: ['Metrics.count'], dimensions: ['Metrics.service'], timeDimensions: hourly('Metrics') },
-    axes: { xAxis: ['Metrics.ts'], yAxis: ['Metrics.count'], series: ['Metrics.service'] },
-    display: { showLegend: true, stackType: 'normal' },
-    x: 0,
-    y: 15,
-    w: 4,
-    h: 5,
-  }),
-  portlet({
-    id: 'top-metrics',
-    title: 'Top metrics',
-    cube: 'Metrics',
-    chart: 'table',
-    query: {
-      measures: ['Metrics.count', 'Metrics.valueLast'],
-      dimensions: ['Metrics.name', 'Metrics.type', 'Metrics.unit', 'Metrics.service'],
-      timeDimensions: span('Metrics'),
-      order: { 'Metrics.count': 'desc' },
-      limit: 15,
-    },
-    axes: { xAxis: ['Metrics.name', 'Metrics.type', 'Metrics.unit', 'Metrics.service'], yAxis: ['Metrics.count', 'Metrics.valueLast'] },
-    table: true,
-    x: 4,
-    y: 15,
-    w: 4,
-    h: 5,
-  }),
-  portlet({
-    id: 'http-duration-metric',
-    title: 'http.server.request.duration avg (ms) by service',
+    id: 'request-duration-by-route',
+    title: 'Request duration avg by route (ms)',
     cube: 'Metrics',
     chart: 'line',
     query: {
-      measures: ['Metrics.histogramAvg'],
-      dimensions: ['Metrics.service'],
+      measures: ['Metrics.histogramAvgMs'],
+      dimensions: ['Metrics.httpRoute'],
       timeDimensions: hourly('Metrics'),
-      filters: [{ member: 'Metrics.name', operator: 'equals', values: ['http.server.request.duration'] }],
+      filters: [metric(HTTP_DURATION), { member: 'Metrics.httpRoute', operator: 'set', values: [] }],
     },
-    axes: { xAxis: ['Metrics.ts'], yAxis: ['Metrics.histogramAvg'], series: ['Metrics.service'] },
+    axes: { xAxis: ['Metrics.ts'], yAxis: ['Metrics.histogramAvgMs'], series: ['Metrics.httpRoute'] },
     display: { showLegend: true, showPoints: false, leftYAxisFormat: ms },
-    x: 8,
+    x: 0,
     y: 15,
-    w: 4,
+    w: 12,
+    h: 5,
+  }),
+
+  // 6. gen AI and SQL: KPIs
+  // (each measure is filtered to its metric in the cube; the compact KPI's label is the measure's title)
+  kpi('kpi-ai-cost', 'Cost (USD)', 'Metrics', 'Metrics.cost', 0, { decimals: 3, prefix: '$' }, [metric(COST)], 20),
+  kpi('kpi-ai-tokens', 'Tokens', 'Metrics', 'Metrics.tokens', 2, {}, [metric(TOKEN_USAGE)], 20),
+  kpi('kpi-ai-calls', 'Gen AI calls', 'Metrics', 'Metrics.genAiCalls', 4, {}, [metric(GEN_AI_DURATION)], 20),
+  kpi('kpi-ai-avg', 'Gen AI avg', 'Metrics', 'Metrics.genAiAvgMs', 6, { suffix: 'ms' }, [metric(GEN_AI_DURATION)], 20),
+  kpi('kpi-sql-ops', 'SQL queries', 'Metrics', 'Metrics.sqlOperations', 8, {}, [metric(DB_DURATION)], 20),
+  kpi('kpi-sql-avg', 'SQL avg', 'Metrics', 'Metrics.sqlAvgMs', 10, { decimals: 1, suffix: 'ms' }, [metric(DB_DURATION)], 20),
+
+  // 7. gen AI and SQL: durations
+  portlet({
+    id: 'sql-duration-by-operation',
+    title: 'SQL duration avg by operation (ms)',
+    cube: 'Metrics',
+    chart: 'line',
+    query: { measures: ['Metrics.sqlAvgMs'], dimensions: ['Metrics.dbOperation'], timeDimensions: hourly('Metrics'), filters: [metric(DB_DURATION)] },
+    axes: { xAxis: ['Metrics.ts'], yAxis: ['Metrics.sqlAvgMs'], series: ['Metrics.dbOperation'] },
+    display: { showLegend: true, showPoints: false, leftYAxisFormat: ms },
+    x: 0,
+    y: 22,
+    w: 6,
+    h: 5,
+  }),
+  portlet({
+    id: 'ai-duration-by-model',
+    title: 'Gen AI duration avg by model (ms)',
+    cube: 'Metrics',
+    chart: 'line',
+    query: { measures: ['Metrics.genAiAvgMs'], dimensions: ['Metrics.genAiModel'], timeDimensions: hourly('Metrics'), filters: [metric(GEN_AI_DURATION)] },
+    axes: { xAxis: ['Metrics.ts'], yAxis: ['Metrics.genAiAvgMs'], series: ['Metrics.genAiModel'] },
+    display: { showLegend: true, showPoints: false, leftYAxisFormat: ms },
+    x: 6,
+    y: 22,
+    w: 6,
+    h: 5,
+  }),
+
+  // 8. gen AI: tokens and cost by model
+  portlet({
+    id: 'ai-tokens-by-model',
+    title: 'Tokens by model',
+    cube: 'Metrics',
+    chart: 'bar',
+    query: {
+      measures: ['Metrics.tokens'],
+      dimensions: ['Metrics.genAiModel', 'Metrics.tokenType'],
+      timeDimensions: span('Metrics'),
+      filters: [metric(TOKEN_USAGE)],
+      order: { 'Metrics.tokens': 'desc' },
+      limit: 20,
+    },
+    axes: { xAxis: ['Metrics.genAiModel'], yAxis: ['Metrics.tokens'], series: ['Metrics.tokenType'] },
+    display: { showLegend: true, stackType: 'normal', showAllXLabels: true },
+    x: 0,
+    y: 27,
+    w: 6,
+    h: 5,
+  }),
+  portlet({
+    id: 'ai-cost-by-model',
+    title: 'Gen AI cost by model (USD)',
+    cube: 'Metrics',
+    chart: 'bar',
+    query: {
+      measures: ['Metrics.cost'],
+      dimensions: ['Metrics.genAiModel'],
+      timeDimensions: span('Metrics'),
+      filters: [metric(COST)],
+      order: { 'Metrics.cost': 'desc' },
+      limit: 10,
+    },
+    axes: { xAxis: ['Metrics.genAiModel'], yAxis: ['Metrics.cost'] },
+    display: { showLegend: false, showAllXLabels: true, leftYAxisFormat: { label: 'USD', decimals: 4 } },
+    x: 6,
+    y: 27,
+    w: 6,
     h: 5,
   }),
 ]

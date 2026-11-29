@@ -24,7 +24,6 @@ export function jsonGet(col: AnyColumn, key: string, kind: Kind = 'string'): SQL
   return sql`CASE WHEN octet_length(${col}) <= ${sql.raw(String(JSON_GET_MAX_BYTES))} THEN ${sql.raw(fn)}(${col}, ${sql.raw(str(key))}) END`
 }
 
-
 export type Dims = Record<string, Omit<Dimension, 'name'>>
 export type Measures = Record<string, Omit<Measure, 'name'>>
 
@@ -77,6 +76,13 @@ const ATTRIBUTE_KEYS: Record<'logs' | 'spans' | 'metrics', [string, string, stri
     ['httpRoute', 'http.route', 'HTTP route'],
     ['httpMethod', 'http.request.method', 'HTTP method'],
     ['httpStatus', 'http.response.status_code', 'HTTP status', 'number'],
+    ['dbSystem', 'db.system.name', 'Database system'],
+    ['dbOperation', 'db.operation.name', 'Database operation'],
+    ['genAiModel', 'gen_ai.request.model', 'Gen AI model'],
+    ['genAiProvider', 'gen_ai.provider.name', 'Gen AI provider'],
+    ['genAiOperation', 'gen_ai.operation.name', 'Gen AI operation'],
+    ['tokenType', 'gen_ai.token.type', 'Token type'],
+    ['errorType', 'error.type', 'Error type'],
   ],
 }
 
