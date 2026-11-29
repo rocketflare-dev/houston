@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { assignSeries } from '../../shared/colors'
 import { formatBytes, formatCount, formatDuration, formatMs, formatPercent } from '../../shared/format'
-import { defaultState, stateToSearch, type ExplorerState } from '../../shared/query/url'
+import { defaultState, EXPLORER_PATH, stateToSearch, type ExplorerState } from '../../shared/query/url'
 import { durationMs, type Filter } from '../../shared/query/ast'
 import { parseServicesWindow, servicesWindow } from '../../shared/query/range'
 import { Service } from '../components/Results'
@@ -107,11 +107,11 @@ export function Services() {
                     <td className="text-end font-mono">{formatDuration(s.p95Ns)}</td>
                     <td className="text-end font-mono">{formatCount(s.logs)}</td>
                     <td className={`text-end font-mono ${s.logErrors ? 'tone-error' : 'text-muted'}`}>
-                      {s.logErrors ? <a className="link link-hover" href={link('/', 'logs', s.service, [{ field: 'severity_number', op: 'gte', value: 17 }])} onClick={onLinkClick}>{formatCount(s.logErrors)}</a> : '0'}
+                      {s.logErrors ? <a className="link link-hover" href={link(EXPLORER_PATH, 'logs', s.service, [{ field: 'severity_number', op: 'gte', value: 17 }])} onClick={onLinkClick}>{formatCount(s.logErrors)}</a> : '0'}
                     </td>
                     <td className="whitespace-nowrap text-end">
                       {s.logs > 0 && (
-                        <a className="btn btn-ghost btn-xs" href={link('/', 'logs', s.service)} onClick={onLinkClick} aria-label={`Logs for ${s.service}`}>
+                        <a className="btn btn-ghost btn-xs" href={link(EXPLORER_PATH, 'logs', s.service)} onClick={onLinkClick} aria-label={`Logs for ${s.service}`}>
                           Logs
                         </a>
                       )}

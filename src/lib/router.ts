@@ -1,7 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 export type Route =
+  | { name: 'home' }
   | { name: 'explorer' }
+  | { name: 'dashboards' }
+  | { name: 'dashboard'; id: string }
   | { name: 'traces' }
   | { name: 'trace'; traceId: string }
   | { name: 'services' }
@@ -22,7 +25,12 @@ export type Route =
 
 export function parse(path: string): Route {
   path = path.replace(/\/+$/, '') || '/'
-  if (path === '/') return { name: 'explorer' }
+  if (path === '/') return { name: 'home' }
+  if (path === '/explorer') return { name: 'explorer' }
+  if (path === '/dashboards') return { name: 'dashboards' }
+  // an id, or a builtin's name (/dashboards/overview)
+  const d = path.match(/^\/dashboards\/([0-9a-f-]{36}|[a-z][a-z0-9-]{0,31})$/)
+  if (d) return { name: 'dashboard', id: d[1] }
   if (path === '/traces') return { name: 'traces' }
   const t = path.match(/^\/traces\/([0-9a-fA-F]{32})$/)
   if (t) return { name: 'trace', traceId: t[1].toLowerCase() }

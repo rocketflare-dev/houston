@@ -47,7 +47,11 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   `RowDetail` / `Detail`, `Popover`, `States` (`Loading`, `Empty`, `ErrorState`), `Icon`.
 - Logic that can be pure goes in `shared/` with a test: chart maths (`shared/chart.ts`), waterfall layout
   (`shared/waterfall.ts`), formatting (`shared/format.ts`), colours, URL state, field kinds. Components render.
-- Charts are hand-rolled SVG (`TimeChart`); no chart library.
+- Charts are hand-rolled SVG (`TimeChart`); no chart library, except on dashboard (and notebook) pages: drizzle-cube
+  with recharts, loaded lazily (`components/DashboardCanvas.tsx`) so the rest of the app never pays for it.
+- drizzle-cube's look comes from its `--dc-*` variables, mapped per theme in `src/theme.css`
+  (`:root[data-theme="houston-…"]`, which beats its own `:root` / `.dark` blocks) mostly onto houston's tokens; its
+  dark mode follows the theme store through `.dark` on `<html>`. `--series-6…8` exist for dashboard charts only.
 
 ## Accessibility
 - Real elements: `<button>` for actions, `<a href>` for navigation, labelled inputs; icon-only buttons get an

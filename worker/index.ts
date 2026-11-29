@@ -6,6 +6,7 @@ import { crossOriginWrite } from './lib/auth-utils'
 import { ingest } from './ingest'
 import { query } from './query'
 import { cube } from './cube'
+import { dashboards, notebooks } from './dashboards'
 import { tail } from './tail'
 import { channelList, monitors } from './monitors'
 import { runMonitors } from './lib/monitors/run'
@@ -39,6 +40,8 @@ app.route('/tail', tail) // WebSocket upgrade, proxied to the project's Tail obj
 app.route('/monitors', monitors) // ?project= on every route
 app.route('/channels', channelList) // the picker; writes are /admin/channels
 app.route('/cube', cube) // drizzle-cube's REST surface; scope from X-Houston-Project, else every project
+app.route('/dashboards', dashboards) // shared by everyone; scope in the body, ?project= / ?scope= filter the list
+app.route('/notebooks', notebooks)
 app.route('/', query) // ?project= on every route: /query, /query/histogram, /traces/:id, /facets/:field, /services, /saved-queries
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404))

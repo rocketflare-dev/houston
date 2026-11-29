@@ -69,7 +69,7 @@ export function Monitors() {
         ) : !monitors.length ? (
           <Empty>
             No monitors in this project yet. Create one here, or from a query in the{' '}
-            <a className="link" href={`/?project=${encodeURIComponent(project ?? '')}`} onClick={onLinkClick}>
+            <a className="link" href={`/explorer?project=${encodeURIComponent(project ?? '')}`} onClick={onLinkClick}>
               Explorer
             </a>{' '}
             (Create monitor).

@@ -9,6 +9,10 @@ import { Projects } from './pages/Projects'
 import { ProjectSettings } from './pages/ProjectSettings'
 import { Verify } from './pages/Verify'
 import { Explorer } from './pages/Explorer'
+import { Home } from './pages/Home'
+import { Dashboards } from './pages/Dashboards'
+import { Dashboard } from './pages/Dashboard'
+import { legacyExplorerRedirect } from '../shared/query/url'
 import { Traces } from './pages/Traces'
 import { Trace } from './pages/Trace'
 import { Services } from './pages/Services'
@@ -20,11 +24,17 @@ import { Channels } from './pages/Channels'
 import { Account } from './pages/Account'
 import { CliConfirm } from './pages/CliConfirm'
 
-/** Settings pages: admins only; anyone else is sent to the Explorer. */
+/** Settings pages: admins only; anyone else is sent Home. */
 const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers']
 
 function Page({ route }: { route: Route }) {
   switch (route.name) {
+    case 'home':
+      return <Home />
+    case 'dashboards':
+      return <Dashboards />
+    case 'dashboard':
+      return <Dashboard key={route.id} id={route.id} />
     case 'explorer':
       return <Explorer />
     case 'traces':
@@ -67,12 +77,18 @@ export function App() {
   }, [load])
 
   const open = route.name === 'login' || route.name === 'verify'
+  // an Explorer link from before Home took / (/?project=…&f=…): the same query on /explorer
+  const legacy = route.name === 'home' ? legacyExplorerRedirect(location.search) : null
+  useEffect(() => {
+    if (legacy) navigate(legacy, true)
+  }, [legacy])
   useEffect(() => {
     if (loaded && !user && !open) navigate(`/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`, true)
     if (loaded && user && route.name === 'login') navigate('/', true)
     if (loaded && user && !user.isAdmin && ADMIN_ONLY.includes(route.name)) navigate('/', true)
   }, [loaded, user, open, route.name])
 
+  if (legacy) return null
   if (route.name === 'verify') return <Verify />
   if (route.name === 'login') return <Login />
   if (!loaded || !user) return null

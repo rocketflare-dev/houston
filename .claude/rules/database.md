@@ -49,6 +49,8 @@ paths:
 | 0009 | `cli_logins` | device_hash, user_code (unique), name, expires_at, user_id + confirmed_at, used_at |
 | 0009 | `cli_tokens` | user_id, name, prefix (12), token_hash, last_used_at, expires_at, revoked_at |
 | 0011 | `query_stats` (rebuilt) | `project_id` nullable, same FK (ON DELETE CASCADE) and index |
+| 0012 | `dashboards` | name, description, project_id (NULL = cross-project; ON DELETE CASCADE), config_json (drizzle-cube), builtin (unique name of houston's own, e.g. `overview`), created_by (ON DELETE SET NULL). Visible to everyone |
+| 0012 | `notebooks` | the same without builtin; config_json holds blocks and messages |
 
 ## Tests
 `worker/lib/test-d1.ts`: `migratedDb()` is an in-memory node:sqlite database with every file in `migrations/` applied

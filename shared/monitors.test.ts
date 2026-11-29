@@ -282,9 +282,11 @@ describe('display', () => {
 
   it('links to the Explorer with the monitor’s query, or one group of it', () => {
     const m = { ...spec, agg: { fn: 'error_ratio' as const }, filters: [{ field: 'service', op: 'eq' as const, value: 'api' }], groupBy: 'http_route' }
-    const st = parseState(explorerPath(m, { from: 1000, to: 2000 }, 'demo').slice(2))
+    const path = explorerPath(m, { from: 1000, to: 2000 }, 'demo')
+    expect(path.startsWith('/explorer?')).toBe(true)
+    const st = parseState(path.slice(path.indexOf('?')))
     expect(st).toMatchObject({ project: 'demo', signal: 'logs', range: { from: 1000, to: 2000 }, agg: { fn: 'error_ratio' }, groupBy: ['http_route'] })
-    const one = parseState(explorerPath(m, { from: 1000, to: 2000 }, 'demo', '/users').slice(2))
+    const one = parseState(explorerPath(m, { from: 1000, to: 2000 }, 'demo', '/users').split('?')[1])
     expect(one.filters).toEqual([m.filters[0], { field: 'http_route', op: 'eq', value: '/users' }])
     expect(one.groupBy).toEqual([])
   })

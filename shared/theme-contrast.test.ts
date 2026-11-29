@@ -1,6 +1,6 @@
 // WCAG AA over the colours src/theme.css actually declares, in both themes.
 import { describe, expect, it } from 'vitest'
-import { contrast, deltaEok, mixOklab, themeTokens } from './contrast.ts'
+import { contrast, deltaEok, mixOklab, themeTokens, toHex } from './contrast.ts'
 import { SPAN_CATEGORIES } from './span-types.ts'
 
 // dynamic so the app/worker tsconfigs (no node types) still typecheck this file
@@ -43,6 +43,22 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   ['--logo-dish', '--rail-surface', UI],
   // chart series on panels
   ...[1, 2, 3, 4, 5].map((n) => [`--series-${n}`, '--color-base-100', UI] as [string, string, number]),
+  // drizzle-cube (dashboards): text and muted text on its surfaces, actions, state text on its tints, member chips
+  ...['--dc-surface', '--dc-surface-secondary', '--dc-surface-tertiary', '--dc-surface-hover', '--dc-card-bg', '--dc-accent-bg', '--dc-muted-bg'].flatMap(
+    (bg) => [['--dc-text', bg, TEXT], ['--dc-text-secondary', bg, TEXT], ['--dc-text-muted', bg, TEXT]] as [string, string, number][],
+  ),
+  ['--dc-primary', '--dc-surface', TEXT],
+  ['--dc-primary', '--dc-surface-secondary', TEXT],
+  ['--dc-primary-content', '--dc-primary', TEXT],
+  ['--dc-primary-content', '--dc-primary-hover', TEXT],
+  ['--dc-accent-text', '--dc-accent', TEXT],
+  ['--dc-accent-text', '--dc-accent-hover', TEXT],
+  ['--dc-border-secondary', '--dc-surface', UI],
+  ...['success', 'warning', 'error', 'info'].flatMap((c) => [[`--dc-${c}`, `--dc-${c}-bg`, TEXT], [`--dc-${c}`, '--dc-surface', TEXT]] as [string, string, number][]),
+  ['--dc-danger', '--dc-danger-bg', TEXT],
+  ...['measure', 'dimension', 'time-dimension', 'filter'].flatMap((k) => [[`--dc-${k}-text`, `--dc-${k}-bg`, TEXT], [`--dc-${k}-border`, '--dc-surface', UI]] as [string, string, number][]),
+  // the chart palette's extra series (dashboards only) on panels and tooltips
+  ...[6, 7, 8].flatMap((n) => ['--color-base-100', '--surface-inset'].map((bg) => [`--series-${n}`, bg, UI] as [string, string, number])),
   // span types: the waterfall bar edge and icons on rows (plain, hovered, selected) and the legend on panels
   ...SPAN_CATEGORIES.flatMap((c) => ['--color-base-100', '--surface-hover', '--surface-active'].map((bg) => [`--span-${c}`, bg, UI] as [string, string, number])),
 ]
@@ -62,10 +78,10 @@ describe.each(['houston-light', 'houston-dark'])('%s', (name) => {
     expect(r, `${fg} ${t[fg]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(floor)
   })
 
-  // services sit side by side in the waterfall and stacked charts: every pair of series must be told apart
+  // services sit side by side in the waterfall and stacked charts (dashboards use all eight): every pair must be told apart
   it('series steps are clearly distinct from each other (ΔEok ≥ 0.1)', () => {
-    for (let i = 1; i <= 5; i++)
-      for (let j = i + 1; j <= 5; j++) {
+    for (let i = 1; i <= 8; i++)
+      for (let j = i + 1; j <= 8; j++) {
         const d = deltaEok(t[`--series-${i}`], t[`--series-${j}`])
         expect(d, `--series-${i} vs --series-${j}: ΔEok ${d.toFixed(3)}`).toBeGreaterThanOrEqual(0.1)
       }
@@ -123,6 +139,18 @@ describe('contrast', () => {
   it('ΔEok reads hex as well as oklch', () => {
     expect(deltaEok('#ffffff', 'oklch(1 0 0)')).toBeLessThan(0.001)
     expect(deltaEok('#000000', 'oklch(0 0 0)')).toBeLessThan(0.001)
+  })
+
+  it('toHex gives sRGB hex for oklch and hex', () => {
+    expect(toHex('oklch(1 0 0)')).toBe('#ffffff')
+    expect(toHex('oklch(0 0 0)')).toBe('#000000')
+    expect(toHex('#AbC')).toBe('#aabbcc')
+    expect(deltaEok(toHex('oklch(0.52 0.13 35)'), 'oklch(0.52 0.13 35)')).toBeLessThan(0.01)
+  })
+
+  it('themeTokens resolves var() aliases', () => {
+    const t = themeTokens('[data-theme="x"] { --a: #fff; --b: var(--a); --c: var(--b); }')
+    expect(t.x['--c']).toBe('#fff')
   })
 
   it('mixOklab blends in OKLab', () => {

@@ -7,7 +7,7 @@
 // A failed query sets the monitor (not its groups) to `error`; groups keep their state, so nothing re-notifies.
 import { z } from 'zod'
 import { filterSchema, parseField, querySchema, type AggFn, type Filter, type Query, type QueryInput, type TimeRange } from './query/ast.ts'
-import { stateToSearch, type ExplorerState } from './query/url.ts'
+import { EXPLORER_PATH, stateToSearch, type ExplorerState } from './query/url.ts'
 import { SEARCH_LAG_MS } from './freshness.ts'
 
 export const MONITOR_SIGNALS = ['logs', 'spans'] as const
@@ -282,4 +282,4 @@ export function explorerState(m: SpecLike, range: TimeRange, project?: string, g
   const filters = m.groupBy && group !== undefined ? [...m.filters, groupFilter(m.signal, m.groupBy, group)] : m.filters
   return { ...(project && { project }), signal: m.signal, range, filters, search: m.search ?? '', agg: m.agg, groupBy: m.groupBy && group === undefined ? [m.groupBy] : [] }
 }
-export const explorerPath = (m: SpecLike, range: TimeRange, project?: string, group?: string) => '/?' + stateToSearch(explorerState(m, range, project, group))
+export const explorerPath = (m: SpecLike, range: TimeRange, project?: string, group?: string) => EXPLORER_PATH + '?' + stateToSearch(explorerState(m, range, project, group))

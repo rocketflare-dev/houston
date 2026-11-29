@@ -60,7 +60,7 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
 ```
 
 ## URL layout
-- SPA (`src/lib/router.ts`): `/` Explorer, `/traces`, `/traces/:traceId`, `/services`, `/tail`, `/monitors`,
+- SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`, `/traces/:traceId`, `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name: `/dashboards/overview`), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/monitors/channels`, `/account` (your CLI sessions),
   `/cli?code=` (confirms `houston login`), `/login`, `/auth/verify`. Admin only (others are sent to `/`): `/projects`,
   `/projects/:slug` (settings and keys), `/admin/users` (also `/admin`). Query pages keep their state in the query
@@ -73,7 +73,7 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
 ## Data model (`migrations/`, details in `.claude/rules/database.md`)
 Times are epoch ms. Users and sign-in: `users`, `sessions`, `magic_links`, `app_state`, `cli_logins`, `cli_tokens`.
 Projects: `projects`, `api_keys` (ingest keys), `ingest_stats`. Query: `query_stats`, `facet_cache`, `saved_queries`.
-Tail: `tail_state`. Monitors: `channels`, `monitors`, `monitor_channels`, `monitor_state`, `monitor_groups`,
+Tail: `tail_state`. Dashboards and notebooks: `dashboards`, `notebooks`. Monitors: `channels`, `monitors`, `monitor_channels`, `monitor_state`, `monitor_groups`,
 `alert_events`. Ask: `ask_calls`. Telemetry itself lives in Basin, one shared table per signal (`logs_v1`, `spans_v1`,
 `metrics_v1`), every row carrying `project_id`.
 

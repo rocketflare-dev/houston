@@ -141,6 +141,24 @@ query covers every project (the profile's project is not used here); with it, on
 cumulative sums, `histogramCount` / `histogramSum` / `histogramAvg` for histograms. Span durations are milliseconds. Results are cached on the server for
 `CUBE_CACHE_TTL_S` (default 60 s; `results[0].cache.hit` in `--json` says when one was); `--no-cache` skips it.
 
+## Dashboards and notebooks
+
+```sh
+houston dashboards list                                      # Mine and Others (with owner); --mine, --others
+houston dashboards list --project shop                       # cross-project ones plus the shop project's
+houston dashboards list --cross                              # cross-project ones only
+houston dashboards get overview                              # by id, or Houston overview by name; --config for the JSON
+houston dashboards create --name "Checkout" --project shop   # scoped to one project; --cross (default) covers every project
+houston dashboards create --name "Copy" --config @dash.json  # a drizzle-cube dashboard config: file, inline or - for stdin
+houston dashboards update <id> --name "…" --cross --config @dash.json
+houston dashboards delete <id>                               # Houston’s own can’t be deleted (409, exit 4)
+houston dashboards reset overview                            # Houston overview back to how houston ships it
+houston notebooks list|get|create|update|delete              # the same, for notebooks
+```
+
+Dashboards and notebooks are shared: everyone can open, edit and delete any of them; the owner only splits the list
+into Mine and Others. A project one shows that project only; a cross-project one covers all of them.
+
 ## Saved queries, monitors and channels
 
 ```sh

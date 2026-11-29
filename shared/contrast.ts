@@ -63,6 +63,14 @@ export function mixOklab(x: string, y: string, p: number): string {
   return `oklch(${L.toFixed(5)} ${Math.hypot(A, B).toFixed(5)} ${h.toFixed(3)})`
 }
 
+/** An oklch() or #hex colour as #rrggbb (sRGB, clamped): drizzle-cube's chart palettes take hex only. */
+export function toHex(colour: string): string {
+  const rgb = fromHex(colour.trim()) ?? fromOklch(colour.trim())
+  if (!rgb) throw new Error(`unsupported colour: ${colour}`)
+  const enc = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)
+  return '#' + rgb.map((c) => Math.round(Math.min(1, Math.max(0, enc(c))) * 255).toString(16).padStart(2, '0')).join('')
+}
+
 export function luminance(colour: string): number {
   const rgb = fromHex(colour.trim()) ?? fromOklch(colour.trim())
   if (!rgb) throw new Error(`unsupported colour: ${colour}`)
@@ -76,7 +84,8 @@ export function contrast(a: string, b: string): number {
 
 /**
  * Custom properties of each theme in a stylesheet: the daisyUI `@plugin "daisyui/theme"` block named `name`,
- * plus any `[data-theme="name"]` block, over the `:root` tokens every theme shares. Values are as written (comments stripped).
+ * plus any `[data-theme="name"]` block, over the `:root` tokens every theme shares. Values are as written (comments stripped),
+ * except a plain `var(--x)` alias, which takes the value of `--x`.
  */
 export function themeTokens(css: string): Record<string, Record<string, string>> {
   const src = css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -92,5 +101,13 @@ export function themeTokens(css: string): Record<string, Record<string, string>>
   for (const m of src.matchAll(/\[data-theme="([^"]+)"\]\s*\{([^}]*)\}/g)) add(m[1], m[2])
   const root = [...src.matchAll(/:root\s*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)])
   for (const name of Object.keys(out)) for (const m of root) out[name][m[1]] ??= m[2].trim()
+  // aliases (`--dc-text: var(--color-base-content)`) resolve to the colour they name
+  for (const t of Object.values(out))
+    for (const k of Object.keys(t))
+      for (let i = 0; i < 8; i++) {
+        const m = t[k].match(/^var\((--[\w-]+)\)$/)
+        if (!m || !t[m[1]]) break
+        t[k] = t[m[1]]
+      }
   return out
 }

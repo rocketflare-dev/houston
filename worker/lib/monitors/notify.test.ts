@@ -27,7 +27,7 @@ describe('formatNotices', () => {
   it('links to the Explorer with the monitor’s query over the window, and to the monitor', () => {
     const m = formatNotices(ctx(), [t('firing', 0.034)])
     const url = /Explorer: (\S+)/.exec(m.text)![1]
-    expect(url.startsWith('https://houston.example.com/?')).toBe(true)
+    expect(url.startsWith('https://houston.example.com/explorer?')).toBe(true)
     const st = parseState(new URL(url).search)
     expect(st).toMatchObject({ project: 'demo', signal: 'logs', range: W, agg: { fn: 'error_ratio' }, filters: [{ field: 'service', op: 'eq', value: 'api' }] })
     expect(m.text).toContain('https://houston.example.com/monitors/m1?project=demo')

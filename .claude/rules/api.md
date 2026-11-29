@@ -36,6 +36,10 @@ The exception is `/api/cube/*` (`worker/cube.ts`): drizzle-cube's client appends
 in the optional `X-Houston-Project` header (id or slug; unknown `404 project_not_found`) and means that project only;
 without it a request covers every project (`project_id IN (…)` over all of them).
 
+Dashboards and notebooks (`worker/dashboards.ts`) are not project routes: their scope is a stored property, set with
+`projectId` in the body (id or slug, null = cross-project; unknown 400 `project_not_found`), and `?project=` /
+`?scope=` on their lists are filters only.
+
 ## Responses
 - Errors are `c.json({ error: '<snake_code>', message? }, status)`; `message` is plain English for the user when it
   helps (`unanswerable`, `rate_limited`, `busy`). Extra fields are fine (`issues` for a bad AST, `retryAfter`). Codes in

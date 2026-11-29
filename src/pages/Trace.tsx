@@ -4,7 +4,7 @@ import { niceTicks } from '../../shared/chart'
 import { DEFAULT_COLUMNS } from '../../shared/columns'
 import { formatDuration, formatMs, formatPercent, formatTime, toMs } from '../../shared/format'
 import { CATEGORY_INFO, categoryBreakdown, SPAN_CATEGORIES, categoryVar, spanCategory, spanChips, spanSuffix, splitAttributes, type CategoryShare, type SpanCategory } from '../../shared/span-types'
-import { stateToSearch, defaultState, valueFilter, type ExplorerState } from '../../shared/query/url'
+import { EXPLORER_PATH, stateToSearch, defaultState, valueFilter, type ExplorerState } from '../../shared/query/url'
 import { barBox, layoutWaterfall, visibleRows, type WaterfallRow } from '../../shared/waterfall'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from '../components/Detail'
 import { ResultsTable, Service, shownColumns, spanTarget, type Column, type Row } from '../components/Results'
@@ -70,7 +70,7 @@ export function Trace({ traceId }: { traceId: string }) {
   }
   const onLogFilter: FilterAction = (field, value, exclude) => {
     const st: ExplorerState = { ...defaultState('logs'), project: project ?? undefined, range: { from: Math.floor(wf.start - 30 * 60_000), to: Math.ceil(wf.end + 30 * 60_000) }, filters: [valueFilter(field, value, exclude)] }
-    navigate('/?' + stateToSearch(st))
+    navigate(EXPLORER_PATH + '?' + stateToSearch(st))
   }
 
   const root = wf.rows[0]?.span
@@ -200,7 +200,7 @@ export function Trace({ traceId }: { traceId: string }) {
                 Logs in this trace
                 {logs.data && <span className="font-mono normal-case">{logs.data.rows.length}</span>}
                 {logs.data && project && (
-                  <a className="link ms-auto text-[12px] font-normal normal-case tracking-normal" onClick={onLinkClick} href={'/?' + stateToSearch({ ...defaultState('logs'), project, range: logsBody!.timeRange, filters: [{ field: 'trace_id', op: 'eq', value: traceId }] })}>
+                  <a className="link ms-auto text-[12px] font-normal normal-case tracking-normal" onClick={onLinkClick} href={EXPLORER_PATH + '?' + stateToSearch({ ...defaultState('logs'), project, range: logsBody!.timeRange, filters: [{ field: 'trace_id', op: 'eq', value: traceId }] })}>
                     Open in Explorer
                   </a>
                 )}

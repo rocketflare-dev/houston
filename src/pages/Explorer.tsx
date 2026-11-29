@@ -5,7 +5,7 @@ import { cleanColumns, isDefaultColumns } from '../../shared/columns'
 import { formatBytes, formatCount, formatMs } from '../../shared/format'
 import { parseField, type AggFn, type QueryInput } from '../../shared/query/ast'
 import { facetWindow } from '../../shared/query/fields'
-import { addFilter, aggQuery, histogramQuery, rowsQuery, stateFromQuery, stateToSearch, tailHref, valueFilter, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
+import { addFilter, aggQuery, EXPLORER_PATH, histogramQuery, rowsQuery, stateFromQuery, stateToSearch, tailHref, valueFilter, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
 import { AggControls, aggLabel } from '../components/AggControls'
 import { AskBar } from '../components/AskBar'
 import { FilterBar } from '../components/FilterBar'
@@ -106,7 +106,7 @@ export function Explorer() {
           onOpen={(q, cols) => {
             setSelected(null)
             const next = stateFromQuery(q, project ?? undefined)
-            navigate('/?' + stateToSearch({ ...next, columns: cleanColumns(next.signal, cols) ?? undefined }))
+            navigate(EXPLORER_PATH + '?' + stateToSearch({ ...next, columns: cleanColumns(next.signal, cols) ?? undefined }))
           }}
         />
       </PageHeader>

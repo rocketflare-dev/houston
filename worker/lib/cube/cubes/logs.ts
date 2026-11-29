@@ -25,7 +25,7 @@ export function logsCube(t: Tables['logs']): Cube {
       ...jsonDims(t, 'logs'),
     }),
     measures: named({
-      count: { ...countAll(t), title: 'Log count', synonyms: ['logs', 'volume'] },
+      count: { ...countAll(t), title: 'Log lines', synonyms: ['logs', 'log count', 'volume'] },
       errorCount: { title: 'Error logs', type: 'count', sql: col(t.ts), filters: [() => sql`${t.severityNumber} >= 17`], synonyms: ['errors'] },
     }),
   })

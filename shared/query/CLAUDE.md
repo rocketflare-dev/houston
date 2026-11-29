@@ -25,7 +25,8 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
   `agg=fn[:field]`, `by=a,b`, `all=1` (Traces: every span, not only roots). Trace pages use
   `?project=&ts=<hint ms>&span=<id>`; Services `?window=`; the Tail only `project`, `signal`, `f`, `q`. Anything that
   doesn't parse is dropped, never thrown. Also the queries built from state (`rowsQuery`, `aggQuery`,
-  `histogramQuery`), filter helpers, `parseValueInput` (the typed value box), `tailHref` / `explorerHref`.
+  `histogramQuery`), filter helpers, `parseValueInput` (the typed value box), `tailHref` / `explorerHref` (the Explorer lives at
+  `EXPLORER_PATH`, `/explorer`; `legacyExplorerRedirect` maps an old `/?<state>` link there, keeping only `EXPLORER_KEYS`).
 - `range.ts`: the app-wide range: `rangeFromSearch` / `withRange` (URL ⇄ range, null when none), `pickRange` (the
   URL's range wins and is remembered; without one, the remembered range is filled in), `parseStoredRange` /
   `storeRange` (`{v:1, range}`; anything else gives `DEFAULT_RANGE`), `servicesWindow` (relative only, ≤ 7d).

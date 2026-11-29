@@ -50,6 +50,19 @@ export const ROUTE_COMMANDS: Record<string, string> = {
   'POST /api/cube/dry-run': 'cube sql',
   'POST /api/cube/explain': 'cube explain',
 
+  // dashboards and notebooks (scope in the body; ?project= / ?scope= / ?owner= filter the list)
+  'GET /api/dashboards': 'dashboards list',
+  'POST /api/dashboards': 'dashboards create',
+  'GET /api/dashboards/:id': 'dashboards get',
+  'PATCH /api/dashboards/:id': 'dashboards update',
+  'DELETE /api/dashboards/:id': 'dashboards delete',
+  'POST /api/dashboards/:id/reset': 'dashboards reset',
+  'GET /api/notebooks': 'notebooks list',
+  'POST /api/notebooks': 'notebooks create',
+  'GET /api/notebooks/:id': 'notebooks get',
+  'PATCH /api/notebooks/:id': 'notebooks update',
+  'DELETE /api/notebooks/:id': 'notebooks delete',
+
   // tail
   'GET /api/tail': 'tail',
 

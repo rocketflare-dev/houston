@@ -42,7 +42,7 @@ Every cube: `count` (rows), dimensions `ts` (time), `project` (slug), `projectNa
   `severityText`, `body`, `eventName`, `traceId`, `spanId`, `httpMethod`, `httpRoute`, `httpStatus`, `exceptionType`,
   `codeFunction`.
 - `Spans`: measures `count`, `requests` (`kind = 'SERVER'`), `services` (`approx_distinct(service)`), `errorCount`,
-  `errorRate` (`status = 'ERROR'`, 0–1), `avgDurationMs`, `p50DurationMs`, `p95DurationMs`, `p99DurationMs`
+  `errorRate` (`status = 'ERROR'`, 0–1), `errorPercent` (the same, 0–100: number tiles and tables), `avgDurationMs`, `p50DurationMs`, `p95DurationMs`, `p99DurationMs`
   (`approx_percentile_cont`, type `number`). Dimensions `spanId` (primary key), `traceId`, `parentSpanId`, `name`,
   `kind`, `status`, `statusMessage`, `durationMs`, `httpMethod`, `httpRoute`, `httpStatus`, `urlPath`, `serverAddress`,
   `dbSystem`, `dbOperation`, `rpcMethod`, `errorType`, `genAiModel`, `genAiInputTokens`, `genAiOutputTokens`; hidden
@@ -53,6 +53,12 @@ Every cube: `count` (rows), dimensions `ts` (time), `project` (slug), `projectNa
   `httpMethod`, `httpStatus`; hidden `startTs`, `bucketsRaw`. Which suits which: gauge → valueAvg or valueLast; delta
   sum → valueSum; cumulative sum → valueLast (no rate conversion yet); histogram → histogram*. Filter on `name` first.
 - A dimension's or measure's `sql` is a function, so each query gets fresh SQL objects (drizzle mutates reused ones).
+
+## The built-in dashboards (`shared/dashboards/overview.ts`)
+Houston overview's portlets query these members; `overview.test.ts` checks every member exists, every portlet sits in
+one row, the rows add up to 12 columns, every dashboard filter maps to a member of the portlet's cube and every portlet
+query dry-runs. KPI tiles use the compact layout (`hideHeader`), so the measure titles are their labels: keep them
+short.
 
 ## Request flow (`worker/cube.ts`)
 Read the body once, derive the window and the context (404 / 400 before anything runs), build the cube app, forward a

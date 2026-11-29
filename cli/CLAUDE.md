@@ -21,7 +21,9 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
   `tail.ts` (WebSocket, NDJSON under `--json`, reconnects with backoff), `monitors.ts`, `send.ts` (one OTLP/JSON record
   with an ingest key, `--key` or `HOUSTON_INGEST_KEY`), `cube.ts` (meta, query, sql, explain: drizzle-cube JSON inline,
   `@file` or `-`; `query --no-cache` sends `x-cache-control: no-cache`; only an explicit `--project` sends
-  `X-Houston-Project`, read from `ctx.flags`, so without it a query covers every project).
+  `X-Houston-Project`, read from `ctx.flags`, so without it a query covers every project), `dashboards.ts`
+  (`dashboards` and `notebooks`: list, get, create, update, delete, plus `dashboards reset`; scope is `projectId` in
+  the body from `--project` / `--cross`).
 - `src/routes.ts` (the route → command manifest), `src/parity.ts` + `parity.test.ts`.
 
 ## Login

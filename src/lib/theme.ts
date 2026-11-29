@@ -16,3 +16,13 @@ export function applyTheme(choice: ThemeChoice) {
   const light = choice === 'light' || (choice === 'system' && prefersLight.matches)
   document.documentElement.dataset.theme = light ? 'houston-light' : 'houston-dark'
 }
+
+/** The theme in effect (`houston-dark` / `houston-light`), following `data-theme` on <html> as it changes. */
+export function currentTheme(): string {
+  return document.documentElement.dataset.theme ?? 'houston-dark'
+}
+export function watchTheme(on: (theme: string) => void): () => void {
+  const mo = new MutationObserver(() => on(currentTheme()))
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  return () => mo.disconnect()
+}

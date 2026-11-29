@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { querySchema } from './ast.ts'
-import { addFilter, aggQuery, explorerHref, tailHref, tailSearch, decodeFilter, defaultState, encodeFilter, histogramQuery, parseState, parseValueInput, ROOT_FILTER, rowsQuery, stateFromQuery, stateToSearch, valueFilter, type ExplorerState } from './url.ts'
+import { addFilter, aggQuery, EXPLORER_KEYS, explorerHref, legacyExplorerRedirect, tailHref, tailSearch, decodeFilter, defaultState, encodeFilter, histogramQuery, parseState, parseValueInput, ROOT_FILTER, rowsQuery, stateFromQuery, stateToSearch, valueFilter, type ExplorerState } from './url.ts'
 import { rangeFromSearch } from './range.ts'
 
 describe('URL ↔ state', () => {
@@ -117,8 +117,27 @@ describe('Explorer ⇄ Tail', () => {
 
   it('the explorer link opens the same filters and leaves the range to the remembered one', () => {
     const href = explorerHref({ project: 'demo', signal: 'spans', filters: st.filters, search: 'GET' })
-    expect(href.startsWith('/?')).toBe(true)
-    expect(rangeFromSearch(href.slice(2))).toBeNull()
-    expect(parseState(href.slice(1))).toEqual({ ...defaultState('spans'), project: 'demo', filters: st.filters, search: 'GET' })
+    expect(href.startsWith('/explorer?')).toBe(true)
+    const q = href.slice(href.indexOf('?'))
+    expect(rangeFromSearch(q)).toBeNull()
+    expect(parseState(q)).toEqual({ ...defaultState('spans'), project: 'demo', filters: st.filters, search: 'GET' })
+  })
+})
+
+describe('legacyExplorerRedirect', () => {
+  it('sends an old /?<explorer state> link to /explorer with the same query', () => {
+    const search = '?' + stateToSearch({ ...defaultState('spans'), project: 'demo', search: 'GET' })
+    const to = legacyExplorerRedirect(search)!
+    expect(to.startsWith('/explorer?')).toBe(true)
+    expect(parseState(to.slice(to.indexOf('?')))).toEqual(parseState(search))
+  })
+
+  it('takes any one Explorer key', () => {
+    for (const k of EXPLORER_KEYS) expect(legacyExplorerRedirect(`?${k}=x`), k).toBe(`/explorer?${k}=x`)
+  })
+
+  it('leaves plain Home alone', () => {
+    expect(legacyExplorerRedirect('')).toBeNull()
+    expect(legacyExplorerRedirect('?utm=1')).toBeNull()
   })
 })

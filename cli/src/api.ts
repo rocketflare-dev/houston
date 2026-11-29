@@ -24,6 +24,10 @@ const KNOWN: Record<string, { message: string; hint?: string }> = {
   no_sign_in_method: { message: 'No sign-in method is on (magic links and Google are both off), so nobody could accept an invite.' },
   invalid_webhook: { message: 'Slack webhooks must be https://hooks.slack.com/services/…' },
   invalid_address: { message: 'One of the email addresses isn’t valid.' },
+  builtin: { message: 'Houston’s own dashboards can’t be deleted.', hint: 'Restore it with `houston dashboards reset <id>`.' },
+  not_builtin: { message: 'Only houston’s own dashboards can be reset.' },
+  invalid_config: { message: 'That config isn’t a drizzle-cube config (a dashboard needs portlets; a notebook blocks and messages).' },
+  invalid_name: { message: 'Give it a name (at most 200 characters).' },
   email_disabled: { message: 'Email isn’t set up on this server.' },
 }
 

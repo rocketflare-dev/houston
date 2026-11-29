@@ -34,11 +34,12 @@ export function spansCube(t: Tables['spans']): Cube {
       requests: { title: 'Requests', type: 'count', sql: col(t.ts), filters: [() => sql`${t.kind} = 'SERVER'`], description: 'SERVER spans: requests a service answered', synonyms: ['server spans', 'rpm'] },
       services: { title: 'Services', type: 'number', sql: () => sql`approx_distinct(${t.service})`, description: 'Distinct services (approximate)' },
       errorCount: { title: 'Error spans', type: 'count', sql: col(t.ts), filters: [() => sql`${t.status} = 'ERROR'`], synonyms: ['errors'] },
-      errorRate: { title: 'Error rate', type: 'calculated', calculatedSql: '1.0 * {errorCount} / NULLIF({count}, 0)', format: 'percent', description: 'Error spans / spans (0–1)' },
-      avgDurationMs: { title: 'Avg duration (ms)', type: 'avg', sql: ms, synonyms: ['latency', 'mean latency'] },
-      p50DurationMs: { title: 'p50 duration (ms)', type: 'number', sql: pct(0.5), synonyms: ['median latency'] },
-      p95DurationMs: { title: 'p95 duration (ms)', type: 'number', sql: pct(0.95), synonyms: ['p95 latency'] },
-      p99DurationMs: { title: 'p99 duration (ms)', type: 'number', sql: pct(0.99), synonyms: ['p99 latency'] },
+      errorRate: { title: 'Error ratio', type: 'calculated', calculatedSql: '1.0 * {errorCount} / NULLIF({count}, 0)', format: 'percent', description: 'Error spans / spans (0–1)' },
+      errorPercent: { title: 'Error rate', synonyms: ['error %', 'error percentage'], type: 'calculated', calculatedSql: '100.0 * {errorCount} / NULLIF({count}, 0)', description: 'Error spans / spans as a percentage (0–100): for number tiles and tables' },
+      avgDurationMs: { title: 'Avg latency', description: 'Milliseconds', type: 'avg', sql: ms, synonyms: ['latency', 'mean latency'] },
+      p50DurationMs: { title: 'p50 latency', description: 'Milliseconds', type: 'number', sql: pct(0.5), synonyms: ['median latency', 'p50 duration'] },
+      p95DurationMs: { title: 'p95 latency', description: 'Milliseconds', type: 'number', sql: pct(0.95), synonyms: ['p95 duration'] },
+      p99DurationMs: { title: 'p99 latency', description: 'Milliseconds', type: 'number', sql: pct(0.99), synonyms: ['p99 duration'] },
     }),
   })
 }

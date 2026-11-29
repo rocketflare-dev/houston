@@ -206,9 +206,24 @@ export function tailSearch(st: Pick<ExplorerState, 'project' | 'signal' | 'filte
 /** Explorer → Tail: the same filters, live. */
 export const tailHref = (st: ExplorerState) => '/tail' + (tailSearch(st) ? '?' + tailSearch(st) : '')
 
+/** The Explorer's page (`/` is Home). */
+export const EXPLORER_PATH = '/explorer'
+
+/** Every query-string key the Explorer reads (parseState). */
+export const EXPLORER_KEYS = ['project', 'signal', 'last', 'from', 'to', 'f', 'q', 'agg', 'by', 'all', 'cols'] as const
+
+/**
+ * An old Explorer link (`/?<explorer state>`, from before Home took `/`) → the same query on /explorer; null when the
+ * search carries none of the Explorer's keys (plain Home).
+ */
+export function legacyExplorerRedirect(search: string): string | null {
+  const p = new URLSearchParams(search)
+  return EXPLORER_KEYS.some((k) => p.has(k)) ? `${EXPLORER_PATH}?${p}` : null
+}
+
 /** Tail → Explorer: the same filters, no range (the Explorer uses the remembered one). */
 export function explorerHref(st: Pick<ExplorerState, 'project' | 'signal' | 'filters' | 'search' | 'columns'>): string {
   const p = new URLSearchParams(stateToSearch({ ...defaultState(st.signal), project: st.project, filters: st.filters, search: st.search, columns: st.columns }))
   p.delete('last')
-  return '/?' + p.toString()
+  return `${EXPLORER_PATH}?${p}`
 }

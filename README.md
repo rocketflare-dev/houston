@@ -25,6 +25,8 @@ Sign-in is by emailed link or Google, invite only.
   error rate) grouped by any field, a detail drawer, and saved queries.
 - **Questions:** describe what you want to see in plain words and get an editable query back (Workers AI).
 - **Traces:** recent traces, a waterfall per trace with each span's logs alongside.
+- **Dashboards:** shared charts over logs, spans and metrics, across projects or for one, editable by everyone;
+  Houston overview is the default (requests, errors, latency, logs and metrics at a glance).
 - **Services:** spans, error rate, p50 and p95 latency and error logs per service, linked to Explorer and Traces.
 - **Live tail:** logs and spans as they arrive, with the same filters as the Explorer.
 - **Monitors:** thresholds on any aggregate, per group, checked every minute; alerts by email or Slack, with history

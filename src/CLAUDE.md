@@ -5,7 +5,19 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 `.claude/rules/ui.md`. Pure helpers it uses live in `shared/` with tests.
 
 ## Pages (`pages/`)
-- `Explorer.tsx` (`/`): logs or spans, time range (presets + absolute local time), filter chips (fields from the columns
+- `Home.tsx` (`/`): link cards, dense: Explore (Explorer, Traces, Services, Live tail), Dashboards (Houston overview,
+  then the 5 latest), Monitors (firing in the current project). `components/HomeAsk.tsx` ("Houston, do we have a
+  problem?" → a cross-project notebook) and a Notebooks card wait behind `ASK_ENABLED` for the notebook pages. An old
+  Explorer link (`/?project=…&f=…`) is redirected to `/explorer` by `App.tsx` (`legacyExplorerRedirect`).
+- `Dashboards.tsx` (`/dashboards`) and `components/CubeItemList.tsx` (shared with notebooks): Default (houston's own),
+  Mine, Others (with owner); scope filter All / This project / Cross-project (`?scope=`); New (name + scope).
+- `Dashboard.tsx` (`/dashboards/:id`, or `/dashboards/overview`): header with scope, owner, Rename, Reset to default
+  (houston's own) or Delete; the canvas is `components/DashboardCanvas.tsx` in a lazy chunk (drizzle-cube,
+  recharts, react-grid-layout and its CSS stay out of the main bundle). `components/CubeRoot.tsx` sets up
+  `CubeProvider` on `/api/cube` (`X-Houston-Project` only for a project dashboard), registers the `houston` palette from
+  `--series-1…8` and toggles `.dark` on `<html>` with the theme. The rail's Dashboards link opens the last one
+  (`lib/dashboards.ts`, localStorage `hs:dashboard`).
+- `Explorer.tsx` (`/explorer`): logs or spans, time range (presets + absolute local time), filter chips (fields from the columns
   plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a
   histogram (stacked by severity or status in state colours, drag to zoom, run in parallel with the rows), the dense
   table and a right-hand drawer (fields, attributes, resource; + filter / − exclude; open trace). Aggregate mode: fn,
@@ -61,5 +73,5 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 
 ## Gotchas
 - Every query API call needs `withProject()`; a missing project is a 400, not an empty result.
-- Metrics are stored but not charted: query pages are logs and spans only.
+- Metrics are charted only on dashboards (the cubes); the query pages are logs and spans.
 - No component tests: move logic worth testing into `shared/`.

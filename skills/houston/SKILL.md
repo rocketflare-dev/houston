@@ -89,6 +89,8 @@ houston send logs|spans|metrics …                           # one test record,
 houston cube meta --json                                    # the Logs, Spans, Metrics cubes: measures, dimensions
 houston cube query '<drizzle-cube JSON>' [--project <p>] [--no-cache] --json   # every project unless --project; cached ~60 s
 houston cube sql|explain '<JSON>' --json                    # the SQL (with its bounds) / Basin's plan; runs nothing
+houston dashboards list|get|create|update|delete|reset --json   # shared dashboards (drizzle-cube configs); get overview
+houston notebooks list|get|create|update|delete --json     # shared notebooks
 ```
 
 Every search command takes `--url`, which prints the browser link for the same query so you can give it to a human.

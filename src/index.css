@@ -516,3 +516,23 @@ pre,
 .input input:focus-visible {
   outline: none;
 }
+
+/* Home's link rows */
+.home-row:hover {
+  background: var(--surface-hover);
+}
+
+/* dashboards: drizzle-cube's Sankey labels fill with its tokens (its fill-dc-text utilities are not generated) */
+.dc\:fill-dc-text {
+  fill: var(--dc-text);
+}
+.dc\:fill-dc-text-secondary {
+  fill: var(--dc-text-secondary);
+}
+
+/* dashboards: time-axis ticks lie flat (drizzle-cube angles them -45deg and the first ones clip at the plot's left);
+   recharts already spaces ticks by their flat width, so they don't overlap */
+.dash-canvas .recharts-xAxis-tick-labels text {
+  transform: none;
+  text-anchor: middle;
+}

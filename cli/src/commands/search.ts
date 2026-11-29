@@ -4,7 +4,7 @@ import chalk from 'chalk'
 import type { Command } from 'commander'
 import { canonicalField, querySchema, resolveRange, type QueryInput, type Signal } from '../../../shared/query/ast.ts'
 import { cliCommand, formatFilter, isFilterArg, parseAgg, parseFieldList, parseFilters, parseTimeRange, CliSyntaxError } from '../../../shared/query/cli-filters.ts'
-import { aggQuery, histogramQuery, rowsQuery, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../../shared/query/url.ts'
+import { aggQuery, EXPLORER_PATH, histogramQuery, rowsQuery, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../../shared/query/url.ts'
 import { formatBytes, formatCount, formatDuration, formatPercent } from '../../../shared/format.ts'
 import { CATEGORY_INFO, spanCategory } from '../../../shared/span-types.ts'
 import { layoutWaterfall } from '../../../shared/waterfall.ts'
@@ -77,7 +77,7 @@ export function checked(q: QueryInput): QueryInput {
   return q
 }
 
-const explorerUrl = (ctx: Ctx, st: ExplorerState, page = '/', def: ExplorerSignal = 'logs') => `${ctx.cfg.url}${page}?${stateToSearch({ ...st, project: ctx.project() }, def)}`
+const explorerUrl = (ctx: Ctx, st: ExplorerState, page = EXPLORER_PATH, def: ExplorerSignal = 'logs') => `${ctx.cfg.url}${page}?${stateToSearch({ ...st, project: ctx.project() }, def)}`
 
 export const metaNote = (ctx: Ctx, n: number, m: Meta | undefined) => {
   if (!ctx.json && m) ctx.note(`${n} row${n === 1 ? '' : 's'} · ${formatDuration(m.ms * 1e6)} · ${formatBytes(m.bytesScanned)} scanned`)
