@@ -1,0 +1,29 @@
+// Production config. Copy to deploy.jsonc (gitignored) and fill in every <...>. scripts/deploy-config.ts lays it over
+// wrangler.jsonc and writes wrangler.production.jsonc (gitignored), which `npm run deploy` builds and deploys.
+// `vars` is merged key by key with wrangler.jsonc's; any other key here replaces wrangler.jsonc's value whole.
+{
+  "account_id": "<account id>",
+  // a Worker custom domain (the zone must be on the same account); the workers.dev and preview URLs are turned off
+  "routes": [{ "pattern": "<houston.your-domain>", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // wrangler d1 create houston
+  "d1_databases": [
+    { "binding": "DB", "database_name": "houston", "database_id": "<d1 database id>", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "houston-data" }],
+  // the ids scripts/basin-setup.ts prints
+  "pipelines": [
+    { "binding": "LOGS", "stream": "<logs stream id>" },
+    { "binding": "SPANS", "stream": "<spans stream id>" },
+    { "binding": "METRICS", "stream": "<metrics stream id>" }
+  ],
+  "vars": {
+    "APP_URL": "<https://houston.your-domain>",
+    "EMAIL_FROM": "<houston <houston@your-sending-domain>>",
+    "ADMIN_EMAIL": "<first admin email>",
+    "CF_ACCOUNT_ID": "<account id>",
+    "BASIN_BUCKET": "houston-data",
+    "BASIN_NAMESPACE": "houston"
+  }
+}

@@ -24,6 +24,8 @@ export default defineConfig(({ command }) => {
       react(),
       tailwindcss(),
       cloudflare({
+        // npm run deploy builds from the generated production config (scripts/deploy-config.ts); otherwise wrangler.jsonc
+        configPath: process.env.WRANGLER_CONFIG || undefined,
         // dev only: pipelines with a DEV_STREAM_* id become remote bindings to that stream; the rest stay local
         // stand-ins. Edited in place: a returned config is merged with defu, which would append to the array.
         config: (cfg) => {

@@ -14,10 +14,10 @@
   // every minute: evaluates the monitors that are due (worker/lib/monitors/run.ts)
   "triggers": { "crons": ["* * * * *"] },
   "ai": { "binding": "AI" },
-  // Placeholders: create your own and put the names/ids here (docs/self-host.md).
+  // Placeholders: production values go in deploy.jsonc (gitignored; deploy.example.jsonc, docs/self-host.md).
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "houston-data" }],
   // Basin streams, one per signal (basin/*.schema.json). Placeholders: run scripts/basin-setup.ts and put the stream
-  // ids it prints here (docs/self-host.md). In local dev the binding is a stand-in that discards rows, unless .dev.vars
+  // ids it prints in deploy.jsonc (docs/self-host.md). In local dev the binding is a stand-in that discards rows, unless .dev.vars
   // names a real dev stream (DEV_STREAM_LOGS etc.; vite.config.ts makes it a remote binding).
   "pipelines": [
     { "binding": "LOGS", "stream": "00000000000000000000000000000001" },

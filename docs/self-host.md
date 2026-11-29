@@ -9,12 +9,27 @@ Resend account for email.
   Without `RESEND_API_KEY`, production refuses sign-in requests (503 `email_disabled`) and counts every monitor email as
   a failed delivery (logged as `email_disabled`); Slack channels still work.
 
+## Production config
+`wrangler.jsonc` is tracked and holds placeholders only. Your real values (account id, domain, D1 id, stream ids,
+vars) go in `deploy.jsonc`, which is gitignored:
+
+1. `cp deploy.example.jsonc deploy.jsonc` and fill in every `<...>` as you go through the steps below.
+2. `npm run deploy:config` (run for you by `npm run deploy` and `npm run db:migrate:remote`) lays `deploy.jsonc` over
+   `wrangler.jsonc` and writes `wrangler.production.jsonc` (gitignored, don't edit it). `vars` merge key by key, so a
+   var added to `wrangler.jsonc` later reaches production with its default; every other key in `deploy.jsonc` replaces
+   the whole value. It stops if `deploy.jsonc` is missing or a placeholder is left.
+3. `npm run deploy` builds from `wrangler.production.jsonc` (`WRANGLER_CONFIG`, read by `vite.config.ts`) and deploys.
+   The vars live in `deploy.jsonc`, so every deploy sets the same ones; secrets aren't touched by a deploy.
+
+For other wrangler commands against production pass `--config wrangler.production.jsonc`.
+
 ## D1
-Create a database and put its id in `wrangler.jsonc` (`d1_databases[0].database_id`), then
+`npx wrangler d1 create houston` and put the id in `deploy.jsonc` (`d1_databases[0].database_id`), then
 `npm run db:migrate:remote`.
 
 ## R2
-Create a bucket for the data and put its name in `wrangler.jsonc` (`r2_buckets`, binding `DATA`).
+The data bucket (binding `DATA`, default `houston-data`) is created by the Basin setup below. Put its name in
+`deploy.jsonc` (`r2_buckets` and `vars.BASIN_BUCKET`).
 
 ## Basin
 Ingest writes to three Basin streams, each with a catalog sink (an Iceberg table in your bucket) and a pass-through
@@ -30,9 +45,16 @@ once created, so a schema change is a new version (`logs_v2`), not an edit.
    node --experimental-strip-types scripts/basin-setup.ts --bucket <your-bucket> --dry-run   # show what it would do
    node --experimental-strip-types scripts/basin-setup.ts --bucket <your-bucket>
    ```
-   Options: `--namespace` (default `houston`), `--roll-interval` seconds (default 60), `--compaction-mb` (64/128/256/512).
-3. It prints the stream ids. Put them in `wrangler.jsonc` under `pipelines` (bindings `LOGS`, `SPANS`, `METRICS`), then
-   `npm run cf-typegen` and deploy.
+   Options: `--prefix` (see below), `--namespace` (default `houston`), `--roll-interval` seconds (default 60),
+   `--compaction-mb` (64/128/256/512).
+3. It prints the stream ids. Put them in `deploy.jsonc` under `pipelines` (bindings `LOGS`, `SPANS`, `METRICS`), then
+   deploy.
+
+Stream, sink and pipeline names are account-wide. If one account holds two installs (a dev bucket and production),
+give the second its own names with `--prefix`: `--prefix houston_` creates `houston_logs_v1`, `houston_logs_v1_sink` and
+`houston_logs_v1_pipeline` (and so on for spans and metrics). Without a prefix the names are the plain ones above. Table
+names never take the prefix: a table belongs to its bucket's catalog, so `houston.logs_v1` in the production bucket
+doesn't clash with the dev bucket's, and queries always name `<BASIN_NAMESPACE>.logs_v1`.
 
 A sink creates its own table, so the table name must not exist yet. The first rows show up 1–3 minutes after the first
 send.
@@ -65,17 +87,21 @@ Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at 
 first monitors.
 
 ## Vars and secrets
-- Vars (`wrangler.jsonc`): `APP_URL` (your public origin), `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per
+- Vars (defaults in `wrangler.jsonc`, production values in `deploy.jsonc`): `APP_URL` (your public origin), `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per
   database), `INGEST_MODE` (`fire-and-forget`, the default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with
   the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns
   "Describe what you want to see" into a query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding,
   no other keys), `ASK_RATE_PER_MIN` (questions per user per minute, default 20).
-- Secrets (`wrangler secret put`): `RESEND_API_KEY`, `BASIN_SQL_TOKEN` (an account API token with SQL Read and R2 read;
-  queries answer 503 `not_configured` without it).
+- Secrets (`npx wrangler secret put <NAME> --config wrangler.production.jsonc`, value on stdin): `RESEND_API_KEY`,
+  `BASIN_SQL_TOKEN` (an account API token with SQL Read and R2 read; queries answer 503 `not_configured` without it).
+  Set them once after the first deploy; deploys keep them.
 - Setup only (`.dev.vars` or the shell, never deployed): `BASIN_TOKEN`, optionally `BASIN_BUCKET`. They are left out of `.dev.vars.example`, which `cf-typegen` reads for the Worker's `Env`.
 
 ## Deploy
-`npm run deploy`, then sign in as `ADMIN_EMAIL` and invite the rest of your team.
+`npm run deploy`, then set the secrets (first time only), sign in as `ADMIN_EMAIL` and invite the rest of your team.
+With a `routes` entry `{ "pattern": "<hostname>", "custom_domain": true }` in `deploy.jsonc` the first deploy attaches
+the custom domain (its zone must be on the same account, with no other record for that hostname).
+`deploy.example.jsonc` turns the `workers.dev` and preview URLs off, so the custom domain is the only origin.
 
 The live tail's Durable Object (`TAIL`, class `Tail`) needs no setup: the first deploy creates it from the migration in
 `wrangler.jsonc`. Run `npm run db:migrate:remote` after pulling new migrations (the tail uses `tail_state`).

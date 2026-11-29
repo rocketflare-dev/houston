@@ -23,7 +23,11 @@ the monitors, see Monitors).
   `.dev.vars.example`, not `.dev.vars`, so local-only settings stay out of `Env`).
 - `node --experimental-strip-types scripts/gen-otlp.ts` regenerates `shared/otlp/gen/` (committed) from a pinned
   opentelemetry-proto tag; `scripts/basin-setup.ts` creates the Basin resources (`docs/self-host.md`).
-- `npm run deploy` (build + `wrangler deploy`).
+- `npm run deploy` (build + `wrangler deploy`). Production values live in gitignored `deploy.jsonc` (template
+  `deploy.example.jsonc`), laid over `wrangler.jsonc` into gitignored `wrangler.production.jsonc` by `npm run deploy:config`
+  (`scripts/deploy-config.ts`); deploy and `db:migrate:remote` use it. Other production wrangler commands:
+  `--config wrangler.production.jsonc`. `basin-setup.ts --prefix houston_` gives a second install in one account its own
+  stream/sink/pipeline names (tables keep theirs).
 - Dev data (`docs/self-host.md`): `DEV_STREAM_LOGS|SPANS|METRICS=<id>` in `.dev.vars` make `vite.config.ts` bind those
   real `houston-dev` streams (`remote: true`, dev only; `wrangler.jsonc` keeps placeholders). With `npm run dev` up:
   `scripts/seed.ts --setup` (local project "demo", key in `.seed-key.local`), `scripts/seed.ts` (50k logs, 5k traces,

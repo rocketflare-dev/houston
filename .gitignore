@@ -7,6 +7,9 @@ coverage
 .env
 .env.*
 !.dev.vars.example
+# production config (docs/self-host.md): the overlay and the config generated from it
+deploy.jsonc
+wrangler.production.jsonc
 *.local
 *.log
 .DS_Store
