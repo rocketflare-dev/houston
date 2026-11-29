@@ -123,7 +123,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <div className="flex flex-col gap-3">
           {NAV.filter((g) => !g.admin || user?.isAdmin).map((g) => (
             <div key={g.heading ?? 'home'} className="flex flex-col gap-0.5">
-              {g.heading && <span className="rail-muted px-1.5 pb-0.5 text-[11px] font-bold uppercase tracking-wider">{g.heading}</span>}
+              {g.heading && <span className="rail-heading px-1.5 pb-0.5 text-[11px] font-bold uppercase tracking-wider">{g.heading}</span>}
               <ul className="flex flex-col gap-0.5" aria-label={g.heading}>
                 {g.items.map((n) => (
                   <li key={n.label}>

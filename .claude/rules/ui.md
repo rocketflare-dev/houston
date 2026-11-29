@@ -14,22 +14,29 @@ paths:
 React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUDE.md`.
 
 ## Look (`src/theme.css`, `src/index.css`)
-- Themes `houston-dark` (default) and `houston-light`, daisyUI themes on the ember hue 35. The switch (`ThemeSwitch`,
-  in the rail and on the sign-in pages; `src/lib/theme.ts`, `src/store/theme.ts`) is system / light / dark, saved as
-  `hs:theme`; `index.html` applies it before first paint and follows `prefers-color-scheme` while it's system.
+- Themes `houston-dark` (default) and `houston-light`, daisyUI themes on the Rocketflare blue (hue ~250): cool blue
+  surfaces (light: #f2fafe canvas, white panels; dark: #0c182a canvas, #16273d panels), navy ink, primary #2e6fb0 /
+  #6fb2e8. The switch (`ThemeSwitch`, in the rail and on the sign-in pages; `src/lib/theme.ts`, `src/store/theme.ts`)
+  is system / light / dark, saved as `hs:theme`; `index.html` applies it before first paint and follows
+  `prefers-color-scheme` while it's system.
 - Type: IBM Plex Sans + JetBrains Mono (`@fontsource-variable`), 13px body; mono for ids, timestamps, durations, JSON.
 - Sharp and dense: radius 3px controls / 4px panels and popovers (`--radius-*` tokens), `.panel` = base-100 with a
   1px base-300 border and no shadow, `btn-xs` / `btn-sm`, `input-sm`, `.table-dense` (26px rows, sticky head). The rail
-  (`.rail`, `--rail-*`) is a deep hue-35 tone.
+  (`.rail`, `--rail-*`) is deep navy (#10243a) in both themes: group headings brightest (`.rail-heading`,
+  `--rail-heading`), items a step dimmer, the current page a bright blue block with navy text. Overlays (the detail
+  drawers, popovers, `.dropdown-content`, `.modal-box`) sit on `--surface-raised` with a `--border-raised` edge and
+  the only shadows in the app (`--shadow-drawer`, `--shadow-popover`), so they read apart from the page.
+- Text reads well above AA on the blue surfaces: body and muted text (placeholders too, in `--text-muted`) ≥ 7:1, rail
+  text ≥ 9:1 (`shared/theme-contrast.test.ts`).
 - Colour carries meaning only: state colours for severity and status (`.tone-*`, `shared/colors.ts`), `--series-1…5`
   per service (stable by hash, distinct up to 5), `--span-*` per span type (`shared/span-types.ts`; bars are a
   `--bar-fill` tint with a 2px edge in the tone, self time hatched at `--bar-hatch`), primary for actions and
   selection. Nothing decorative.
 - **Colour literals live only in `src/theme.css`.** Components and `index.css` use daisyUI classes and `var(--…)`
   tokens. The exceptions can't read tokens: the static art in `public/` (logo, favicon) and the email HTML in
-  `worker/email.ts`; the inlined
-  `LogoMark` uses `currentColor` and the `--logo-*` tokens. `shared/theme-contrast.test.ts` holds every pair to WCAG AA
-  (`.claude/rules/testing.md`): add a row for a new token.
+  `worker/email.ts` and `worker/lib/monitors/notify.ts` (the same blues); the inlined `LogoMark` uses `currentColor`
+  and the `--logo-*` tokens. `shared/theme-contrast.test.ts` holds every pair to WCAG AA (`.claude/rules/testing.md`):
+  add a row for a new token.
 - Copy is English, inline (an internal tool, no i18n). No "AI" wording for Ask or notebooks (drizzle-cube's notebook
   copy is overridden through `translations` in `components/CubeRoot.tsx`).
 

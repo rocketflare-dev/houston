@@ -62,13 +62,13 @@ export function formatNotices(ctx: NoticeCtx, notices: Transition[]): Message {
     .map((t) => `<tr><td style="padding:2px 12px 2px 0;font-weight:600">${esc(HEAD[t.notice!])}</td>${m.groupBy ? `<td style="padding:2px 12px 2px 0;font-family:monospace">${esc(t.group === '' ? '(none)' : t.group)}</td>` : ''}<td style="padding:2px 0;font-family:monospace">${esc(val(t.value))}</td></tr>`)
     .join('')
   const html = `<!doctype html>
-<html lang="en"><body style="margin:0;padding:24px;background:#f6f4f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#2d2926">
-<table role="presentation" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #ddd8d4;border-radius:4px;padding:20px">
+<html lang="en"><body style="margin:0;padding:24px;background:#f2fafe;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#17304a">
+<table role="presentation" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #d3e6f2;border-radius:4px;padding:20px">
 <tr><td style="font-size:15px;font-weight:600;padding-bottom:4px">${esc(m.name)}</td></tr>
-<tr><td style="font-size:12px;color:#6b625c;padding-bottom:12px">${esc(ctx.project.name)} · ${esc(condition)}</td></tr>
+<tr><td style="font-size:12px;color:#4c6984;padding-bottom:12px">${esc(ctx.project.name)} · ${esc(condition)}</td></tr>
 <tr><td style="padding-bottom:12px"><table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px">${rows}</table></td></tr>
-<tr><td style="font-size:12px;color:#6b625c;padding-bottom:16px">Threshold ${esc(limit)} · window ${esc(windowText(ctx.window))}</td></tr>
-<tr><td style="font-size:13px"><a href="${esc(explorer(one ? sorted[0].group : undefined))}" style="color:#9a4a2c">Open in Explorer</a> · <a href="${esc(monitorUrl)}" style="color:#9a4a2c">Monitor</a></td></tr>
+<tr><td style="font-size:12px;color:#4c6984;padding-bottom:16px">Threshold ${esc(limit)} · window ${esc(windowText(ctx.window))}</td></tr>
+<tr><td style="font-size:13px"><a href="${esc(explorer(one ? sorted[0].group : undefined))}" style="color:#2e6fb0">Open in Explorer</a> · <a href="${esc(monitorUrl)}" style="color:#2e6fb0">Monitor</a></td></tr>
 </table></body></html>`
 
   const slackLines = sorted.slice(0, 20).map((t) => `*${HEAD[t.notice!]}*${m.groupBy ? ` \`${slackEsc(t.group === '' ? '(none)' : t.group)}\`` : ''} ${slackEsc(val(t.value))}`)
@@ -92,7 +92,7 @@ export function formatNotices(ctx: NoticeCtx, notices: Transition[]): Message {
 export function testMessage(channel: Pick<Channel, 'name'>, origin: string): Message {
   const subject = `Test from houston: ${channel.name}`
   const text = `This is a test notification for the channel "${channel.name}". Monitors that use it will alert here.\n\n${origin}/monitors\n`
-  const html = `<!doctype html><html lang="en"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#2d2926;padding:24px"><p>${esc(text.split('\n')[0])}</p><p><a href="${esc(origin)}/monitors" style="color:#9a4a2c">Monitors</a></p></body></html>`
+  const html = `<!doctype html><html lang="en"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#17304a;padding:24px"><p>${esc(text.split('\n')[0])}</p><p><a href="${esc(origin)}/monitors" style="color:#2e6fb0">Monitors</a></p></body></html>`
   return { subject, text, html, slack: { text: subject, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `${slackEsc(text.split('\n')[0])} <${origin}/monitors|Monitors>` } }] } }
 }
 

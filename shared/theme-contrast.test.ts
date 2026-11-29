@@ -10,11 +10,14 @@ const themes = themeTokens(css)
 
 const TEXT = 4.5
 const UI = 3
+// body and muted text sit well above AA on the blue surfaces: the dark blues read dim at 4.5
+const READ = 7
+const RAIL = 9
 
-const SURFACES = ['--color-base-100', '--color-base-200', '--surface-inset', '--surface-hover', '--surface-active']
+const SURFACES = ['--color-base-100', '--color-base-200', '--surface-inset', '--surface-hover', '--surface-active', '--surface-raised', '--surface-raised-hover']
 const pairs: [fg: string, bg: string, floor: number][] = [
   // body and muted text on every surface it sits on
-  ...SURFACES.flatMap((bg) => [['--color-base-content', bg, TEXT], ['--text-muted', bg, TEXT]] as [string, string, number][]),
+  ...SURFACES.flatMap((bg) => [['--color-base-content', bg, READ], ['--text-muted', bg, READ]] as [string, string, number][]),
   // each daisyUI colour with its -content
   ...['primary', 'secondary', 'accent', 'neutral', 'info', 'success', 'warning', 'error'].map(
     (c) => [`--color-${c}-content`, `--color-${c}`, TEXT] as [string, string, number],
@@ -32,12 +35,21 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   // controls
   ['--border-control', '--color-base-100', UI],
   ['--focus-ring', '--color-base-100', UI],
+  // overlays (drawers, popovers, modals): their edge stands off the page; values and links in them read
+  ['--border-raised', '--color-base-100', UI],
+  ['--border-raised', '--surface-raised', UI],
+  ...['primary', 'info', 'success', 'warning', 'error'].map((c) => [`--color-${c}`, '--surface-raised', TEXT] as [string, string, number]),
+  ['--focus-ring', '--surface-raised', UI],
   // the rail
-  ['--rail-text', '--rail-surface', TEXT],
-  ['--rail-text', '--rail-hover', TEXT],
-  ['--rail-text-muted', '--rail-surface', TEXT],
-  ['--rail-active-text', '--rail-active', TEXT],
+  ['--rail-heading', '--rail-surface', RAIL],
+  ['--rail-text', '--rail-surface', RAIL],
+  ['--rail-text', '--rail-hover', RAIL],
+  ['--rail-text-muted', '--rail-surface', RAIL],
+  ['--rail-active-text', '--rail-active', READ],
   ['--rail-focus-ring', '--rail-surface', UI],
+  // the current page stands out from the rail as a block, not just by its text
+  ['--rail-active', '--rail-surface', UI],
+  ['--rail-text-muted', '--rail-hover', READ],
   // the logo's dish, the bulk of the mark, where the mark sits: the sign-in panels and the rail
   ['--logo-dish', '--color-base-100', UI],
   ['--logo-dish', '--rail-surface', UI],
@@ -45,7 +57,7 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   ...[1, 2, 3, 4, 5].map((n) => [`--series-${n}`, '--color-base-100', UI] as [string, string, number]),
   // drizzle-cube (dashboards): text and muted text on its surfaces, actions, state text on its tints, member chips
   ...['--dc-surface', '--dc-surface-secondary', '--dc-surface-tertiary', '--dc-surface-hover', '--dc-card-bg', '--dc-accent-bg', '--dc-muted-bg'].flatMap(
-    (bg) => [['--dc-text', bg, TEXT], ['--dc-text-secondary', bg, TEXT], ['--dc-text-muted', bg, TEXT]] as [string, string, number][],
+    (bg) => [['--dc-text', bg, READ], ['--dc-text-secondary', bg, READ], ['--dc-text-muted', bg, READ]] as [string, string, number][],
   ),
   ['--dc-primary', '--dc-surface', TEXT],
   ['--dc-primary', '--dc-surface-secondary', TEXT],

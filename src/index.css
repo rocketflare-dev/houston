@@ -26,6 +26,15 @@ pre,
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
+/* placeholders in the muted ink (contrast-tested), not daisyUI's half-transparent text */
+input::placeholder,
+textarea::placeholder,
+.input input::placeholder,
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
 
 /* unlayered so they win over daisyUI's component layer */
 .panel {
@@ -34,10 +43,15 @@ pre,
   border-radius: var(--radius-panel);
   box-shadow: none;
 }
-.card,
+.card {
+  box-shadow: none;
+}
+/* overlays sit raised off the page: their own surface, a stronger edge, a soft shadow (the one place for one) */
 .dropdown-content,
 .modal-box {
-  box-shadow: none;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-raised);
+  box-shadow: var(--shadow-popover);
 }
 .input,
 .select {
@@ -78,6 +92,9 @@ pre,
 .rail-muted {
   color: var(--rail-text-muted);
 }
+.rail-heading {
+  color: var(--rail-heading);
+}
 .rail-item {
   display: flex;
   align-items: center;
@@ -106,7 +123,7 @@ pre,
   border-radius: var(--radius-control);
 }
 
-/* popovers: under their trigger, sharp, no shadow */
+/* popovers: under their trigger, sharp, raised */
 .popover-panel {
   position: absolute;
   inset-block-start: calc(100% + 4px);
@@ -114,9 +131,10 @@ pre,
   z-index: 30;
   min-inline-size: 16rem;
   padding: 0.625rem;
-  background: var(--color-base-100);
-  border: 1px solid var(--border-control);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-raised);
   border-radius: var(--radius-popover);
+  box-shadow: var(--shadow-popover);
 }
 .popover-panel[data-align="end"] {
   inset-inline-start: auto;
@@ -230,8 +248,12 @@ pre,
   display: flex;
   flex-direction: column;
   min-block-size: 0;
-  border-inline-start: 1px solid var(--color-base-300);
-  background: var(--color-base-100);
+  border-inline-start: 1px solid var(--border-raised);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-drawer);
+  /* above the results so the shadow falls on them */
+  position: relative;
+  z-index: 1;
 }
 .drawer-pane > .drawer-body {
   flex: 1;
@@ -378,7 +400,7 @@ pre,
 }
 @media (hover: hover) and (pointer: fine) {
   .kv-row:hover {
-    background: var(--surface-hover);
+    background: var(--surface-raised-hover);
   }
 }
 .kv-actions {
@@ -520,6 +542,19 @@ pre,
 /* Home's link rows */
 .home-row:hover {
   background: var(--surface-hover);
+}
+
+/* dashboards: recharts' default greys (#666 ticks, #ccc grid) on houston's tokens, so axes read on the blue surfaces */
+.recharts-cartesian-axis-tick-value,
+.recharts-label {
+  fill: var(--dc-text-muted);
+}
+.recharts-cartesian-grid line {
+  stroke: var(--color-base-300);
+}
+.recharts-cartesian-axis-line,
+.recharts-cartesian-axis-tick-line {
+  stroke: var(--border-control);
 }
 
 /* dashboards: drizzle-cube's Sankey labels fill with its tokens (its fill-dc-text utilities are not generated) */

@@ -1,5 +1,5 @@
-/* The look: two daisyUI themes on one ember hue (35), the warm charcoal ink and fixed state colours.
-   Dark by default; light when the system prefers it (index.html sets data-theme).
+/* The look: two daisyUI themes on Rocketflare's blue (hue ~250): cool blue surfaces, navy ink, a deep navy rail and
+   fixed state colours. Dark by default; light when the system prefers it (index.html sets data-theme).
    Colour literals live here and nowhere else; shared/theme-contrast.test.ts holds them to WCAG AA. */
 @plugin "daisyui" {
   themes: false;
@@ -19,27 +19,27 @@
   name: "houston-light";
   color-scheme: light;
 
-  --color-primary: oklch(0.5 0.108 35); /* actions and selection only */
-  --color-primary-content: oklch(0.99 0.003 35);
-  --color-secondary: oklch(0.43 0.016 35);
-  --color-secondary-content: oklch(0.99 0.003 35);
-  --color-accent: oklch(0.5 0.068 340);
-  --color-accent-content: oklch(0.99 0.003 35);
-  --color-neutral: oklch(0.3 0.016 35); /* the ink */
-  --color-neutral-content: oklch(0.97 0.005 35);
+  --color-primary: #2e6fb0; /* actions and selection only */
+  --color-primary-content: #ffffff;
+  --color-secondary: #52708a;
+  --color-secondary-content: #ffffff;
+  --color-accent: #6e4fcb;
+  --color-accent-content: #ffffff;
+  --color-neutral: #10243a; /* the navy ink */
+  --color-neutral-content: #f2fafe;
 
-  --color-base-100: oklch(0.995 0.002 35); /* panels */
-  --color-base-200: oklch(0.962 0.006 35); /* the canvas behind them */
-  --color-base-300: oklch(0.885 0.01 35); /* borders, lines */
-  --color-base-content: oklch(0.3 0.016 35);
+  --color-base-100: #ffffff; /* panels */
+  --color-base-200: #f2fafe; /* the canvas behind them */
+  --color-base-300: #d3e6f2; /* borders, lines */
+  --color-base-content: #10243a;
 
-  --color-info: #0369a1;
+  --color-info: oklch(0.5 0.09 225);
   --color-info-content: #ffffff;
-  --color-success: #147a3a;
+  --color-success: oklch(0.5 0.11 160);
   --color-success-content: #ffffff;
-  --color-warning: #854d0e;
+  --color-warning: oklch(0.52 0.12 65);
   --color-warning-content: #ffffff;
-  --color-error: #be123c;
+  --color-error: oklch(0.52 0.19 28);
   --color-error-content: #ffffff;
 
   --radius-selector: 3px;
@@ -59,28 +59,28 @@
   prefersdark: true;
   color-scheme: dark;
 
-  --color-primary: oklch(0.75 0.088 35);
-  --color-primary-content: oklch(0.22 0.032 35);
-  --color-secondary: oklch(0.84 0.01 35);
-  --color-secondary-content: oklch(0.22 0.016 35);
-  --color-accent: oklch(0.8 0.068 340);
-  --color-accent-content: oklch(0.22 0.032 340);
-  --color-neutral: oklch(0.84 0.01 35);
-  --color-neutral-content: oklch(0.22 0.016 35);
+  --color-primary: #6fb2e8;
+  --color-primary-content: #0c182a;
+  --color-secondary: #8aa5c0;
+  --color-secondary-content: #0c182a;
+  --color-accent: #b39bf5;
+  --color-accent-content: #0c182a;
+  --color-neutral: #c4d8ec;
+  --color-neutral-content: #10243a;
 
-  --color-base-100: oklch(0.245 0.011 35);
-  --color-base-200: oklch(0.195 0.01 35);
-  --color-base-300: oklch(0.37 0.014 35);
-  --color-base-content: oklch(0.95 0.005 35);
+  --color-base-100: #16273d;
+  --color-base-200: #0f1d31;
+  --color-base-300: #24405f;
+  --color-base-content: #eff6fd;
 
-  --color-info: #7dd3fc;
-  --color-info-content: #082f49;
-  --color-success: #86efac;
-  --color-success-content: #052e16;
-  --color-warning: #fcd34d;
-  --color-warning-content: #451a03;
-  --color-error: #fda4af;
-  --color-error-content: #4c0519;
+  --color-info: #7fd6ee;
+  --color-info-content: #0c182a;
+  --color-success: #6fd6a5;
+  --color-success-content: #0c182a;
+  --color-warning: #f5d371;
+  --color-warning-content: #0c182a;
+  --color-error: oklch(0.74 0.15 27);
+  --color-error-content: #0c182a;
 
   --radius-selector: 3px;
   --radius-field: 3px;
@@ -94,86 +94,101 @@
 
 /* ------------------------------------------------- Shell tokens (non-daisyUI) */
 [data-theme="houston-light"] {
-  --surface-inset: oklch(0.945 0.008 35); /* table heads, inset boxes */
-  --surface-hover: oklch(0.962 0.006 35);
-  --surface-active: oklch(0.95 0.02 35); /* selected row */
-  --border-control: oklch(0.6 0.016 35); /* inputs: ≥3:1 */
-  --text-muted: oklch(0.505 0.014 35);
-  --focus-ring: oklch(0.5 0.108 35);
+  --surface-inset: #eaf4fb; /* table heads, inset boxes */
+  --surface-hover: #f2fafe;
+  --surface-active: #e1eefa; /* selected row */
+  --border-control: oklch(0.62 0.05 245); /* inputs: ≥3:1 */
+  --text-muted: #344d68;
+  --focus-ring: #2e6fb0;
 
-  /* the rail: the deepest tone of the hue, light text */
-  --rail-surface: oklch(0.285 0.032 35);
-  --rail-border: oklch(0.355 0.032 35);
-  --rail-text: oklch(0.95 0.008 35);
-  --rail-text-muted: oklch(0.78 0.02 35);
-  --rail-hover: oklch(0.335 0.036 35);
-  --rail-active: oklch(0.5 0.108 35);
-  --rail-active-text: oklch(0.99 0.003 35);
-  --rail-focus-ring: oklch(0.78 0.08 35);
+  /* overlays (the detail drawers, popovers, modals): raised off the page by a stronger edge and a soft shadow */
+  --surface-raised: #ffffff;
+  --surface-raised-hover: #e8f2fa;
+  --border-raised: #6f93b4;
+  --shadow-drawer: -10px 0 24px -14px rgb(16 36 58 / 0.35);
+  --shadow-popover: 0 10px 28px -10px rgb(16 36 58 / 0.35);
 
-  /* chart / per-service series: the ember first, then hues spread round the wheel (slate, ochre, plum, teal)
-     at mixed lightness, so neighbours differ (ΔEok ≥ 0.1, shared/theme-contrast.test.ts) */
-  --series-1: oklch(0.52 0.13 35);
-  --series-2: oklch(0.5 0.1 265);
-  --series-3: oklch(0.6 0.115 85);
-  --series-4: oklch(0.42 0.1 340);
-  --series-5: oklch(0.55 0.085 180);
+  /* the rail: deep navy in both themes, light text, the bright blue block for the current page */
+  --rail-surface: #10243a;
+  --rail-border: #1f3a58;
+  --rail-text: #eff6fd;
+  --rail-text-muted: #c4d8ec; /* nav items: a step under the headings */
+  --rail-heading: #f4f9fe; /* group headings, the brightest ink on the rail */
+  --rail-hover: #1a3350;
+  --rail-active: #6fb2e8;
+  --rail-active-text: #0c182a;
+  --rail-focus-ring: #6fb2e8;
+
+  /* chart / per-service series: the blue first, then hues spread round the wheel (orange, green, purple, cyan) at
+     mixed lightness, so neighbours differ (ΔEok ≥ 0.1, shared/theme-contrast.test.ts); none sits on the error red */
+  --series-1: oklch(0.53 0.125 250);
+  --series-2: oklch(0.6 0.15 58);
+  --series-3: oklch(0.54 0.12 158);
+  --series-4: oklch(0.5 0.18 295);
+  --series-5: oklch(0.6 0.1 212);
   /* 6–8 only in drizzle-cube charts (more series than the waterfall's five) */
-  --series-6: oklch(0.44 0.12 130);
-  --series-7: oklch(0.63 0.14 300);
-  --series-8: oklch(0.37 0.07 230);
+  --series-6: oklch(0.6 0.12 105);
+  --series-7: oklch(0.55 0.18 345);
+  --series-8: oklch(0.37 0.07 245);
 
-  /* span types in the waterfall (shared/span-types.ts), told apart by hue and kept off the error red and the ember:
+  /* span types in the waterfall (shared/span-types.ts), told apart by hue and kept off the error red:
      the strong tone is the bar's 2px edge, its icon and its self-time hatch; the bar is a pale tint of it
      (--bar-fill of the tone over base-100) with body text on top. shared/theme-contrast.test.ts holds the tones to 3:1
      on rows and ΔEok ≥ 0.1 apart, and body text to 4.5:1 on the tint, plain and hatched */
   --span-db: oklch(0.5 0.15 280);
-  --span-ai: oklch(0.5 0.17 320);
+  --span-ai: oklch(0.53 0.17 318);
   --span-http-server: oklch(0.52 0.1 195);
-  --span-http-client: oklch(0.56 0.12 70);
-  --span-messaging: oklch(0.45 0.06 240);
-  --span-scheduled: oklch(0.52 0.14 140);
-  --span-rpc: oklch(0.42 0.14 345);
-  --span-internal: oklch(0.56 0.012 35);
+  --span-http-client: oklch(0.58 0.13 65);
+  --span-messaging: oklch(0.46 0.07 250);
+  --span-scheduled: oklch(0.52 0.14 145);
+  --span-rpc: oklch(0.44 0.15 350);
+  --span-internal: oklch(0.58 0.025 245);
   --bar-fill: 35%;
   --bar-hatch: 30%;
 }
 
 [data-theme="houston-dark"] {
-  --surface-inset: oklch(0.215 0.01 35);
-  --surface-hover: oklch(0.29 0.013 35);
-  --surface-active: oklch(0.32 0.04 35);
-  --border-control: oklch(0.58 0.016 35);
-  --text-muted: oklch(0.73 0.013 35);
-  --focus-ring: oklch(0.75 0.088 35);
+  --surface-inset: #122136;
+  --surface-hover: #1b2e48;
+  --surface-active: #1f3a5c;
+  --border-control: oklch(0.56 0.05 250);
+  --text-muted: #c4d6e8;
+  --focus-ring: #6fb2e8;
 
-  --rail-surface: oklch(0.17 0.019 35);
-  --rail-border: oklch(0.24 0.016 35);
-  --rail-text: oklch(0.93 0.006 35);
-  --rail-text-muted: oklch(0.74 0.016 35);
-  --rail-hover: oklch(0.215 0.018 35);
-  --rail-active: oklch(0.38 0.072 35);
-  --rail-active-text: oklch(0.97 0.005 35);
-  --rail-focus-ring: oklch(0.75 0.088 35);
+  --surface-raised: #1f3552;
+  --surface-raised-hover: #273f60;
+  --border-raised: #5a8cbf;
+  --shadow-drawer: -12px 0 28px -12px rgb(2 6 14 / 0.75);
+  --shadow-popover: 0 12px 32px -8px rgb(2 6 14 / 0.75);
 
-  --series-1: oklch(0.72 0.12 35);
-  --series-2: oklch(0.72 0.09 265);
-  --series-3: oklch(0.84 0.11 88);
-  --series-4: oklch(0.66 0.11 340);
-  --series-5: oklch(0.8 0.085 180);
-  --series-6: oklch(0.7 0.15 125);
-  --series-7: oklch(0.82 0.09 300);
-  --series-8: oklch(0.57 0.11 235);
+  --rail-surface: #10243a;
+  --rail-border: #1f3a58;
+  --rail-text: #eff6fd;
+  --rail-text-muted: #c4d8ec; /* nav items: a step under the headings */
+  --rail-heading: #f4f9fe; /* group headings, the brightest ink on the rail */
+  --rail-hover: #1a3350;
+  --rail-active: #6fb2e8;
+  --rail-active-text: #0c182a;
+  --rail-focus-ring: #6fb2e8;
 
-  --span-db: oklch(0.7 0.13 272);
+  --series-1: oklch(0.74 0.105 245);
+  --series-2: oklch(0.78 0.13 60);
+  --series-3: oklch(0.8 0.13 158);
+  --series-4: oklch(0.72 0.14 295);
+  --series-5: oklch(0.88 0.08 205);
+  --series-6: oklch(0.88 0.13 100);
+  --series-7: oklch(0.72 0.16 350);
+  --series-8: oklch(0.6 0.06 245);
+
+  --span-db: oklch(0.7 0.13 280);
   --span-ai: oklch(0.77 0.14 318);
   --span-http-server: oklch(0.78 0.11 192);
-  --span-http-client: oklch(0.82 0.13 75);
-  --span-messaging: oklch(0.82 0.05 265);
+  --span-http-client: oklch(0.81 0.15 68);
+  --span-messaging: oklch(0.82 0.05 250);
   --span-scheduled: oklch(0.8 0.15 145);
-  --span-rpc: oklch(0.68 0.16 355);
-  --span-internal: oklch(0.62 0.008 35);
-  --bar-fill: 42%;
+  --span-rpc: oklch(0.66 0.16 348);
+  --span-internal: oklch(0.64 0.025 245);
+  --bar-fill: 38%;
   --bar-hatch: 14%;
 }
 
@@ -192,38 +207,38 @@
   --dc-border-secondary: var(--border-control);
   --dc-border-hover: var(--border-control);
   --dc-primary: var(--color-primary);
-  --dc-primary-hover: oklch(0.44 0.1 35);
+  --dc-primary-hover: oklch(0.46 0.12 250);
   --dc-primary-content: var(--color-primary-content);
   --dc-success: var(--color-success);
-  --dc-success-bg: oklch(0.95 0.035 150);
+  --dc-success-bg: oklch(0.955 0.035 160);
   --dc-success-border: var(--color-success);
   --dc-warning: var(--color-warning);
-  --dc-warning-bg: oklch(0.95 0.045 85);
+  --dc-warning-bg: oklch(0.955 0.045 75);
   --dc-warning-border: var(--color-warning);
   --dc-error: var(--color-error);
-  --dc-error-bg: oklch(0.95 0.03 15);
+  --dc-error-bg: oklch(0.955 0.03 25);
   --dc-error-border: var(--color-error);
   --dc-info: var(--color-info);
-  --dc-info-bg: oklch(0.95 0.025 235);
+  --dc-info-bg: oklch(0.955 0.025 220);
   --dc-info-border: var(--color-info);
   --dc-danger: var(--color-error);
   --dc-danger-hover: var(--color-error);
-  --dc-danger-bg: oklch(0.95 0.03 15);
-  /* member kinds in the query builder: measure ember, dimension teal, time slate, filter plum */
-  --dc-measure-bg: oklch(0.94 0.03 35);
-  --dc-measure-text: oklch(0.45 0.12 35);
+  --dc-danger-bg: oklch(0.955 0.03 25);
+  /* member kinds in the query builder: measure blue, dimension green, time orange, filter purple (their series) */
+  --dc-measure-bg: oklch(0.945 0.03 250);
+  --dc-measure-text: oklch(0.45 0.12 250);
   --dc-measure-border: var(--series-1);
-  --dc-dimension-bg: oklch(0.94 0.03 180);
-  --dc-dimension-text: oklch(0.42 0.07 180);
-  --dc-dimension-border: var(--series-5);
-  --dc-time-dimension-bg: oklch(0.94 0.025 265);
-  --dc-time-dimension-text: oklch(0.42 0.1 265);
+  --dc-dimension-bg: oklch(0.945 0.035 158);
+  --dc-dimension-text: oklch(0.42 0.09 158);
+  --dc-dimension-border: var(--series-3);
+  --dc-time-dimension-bg: oklch(0.945 0.04 60);
+  --dc-time-dimension-text: oklch(0.45 0.11 55);
   --dc-time-dimension-border: var(--series-2);
-  --dc-filter-bg: oklch(0.94 0.03 340);
-  --dc-filter-text: oklch(0.42 0.1 340);
+  --dc-filter-bg: oklch(0.945 0.035 295);
+  --dc-filter-text: oklch(0.44 0.15 295);
   --dc-filter-border: var(--series-4);
-  --dc-overlay: oklch(0.2 0.02 35 / 0.6);
-  --dc-overlay-light: oklch(0.2 0.02 35 / 0.4);
+  --dc-overlay: oklch(0.2 0.045 255 / 0.6);
+  --dc-overlay-light: oklch(0.2 0.045 255 / 0.4);
   /* flat, like every houston panel */
   --dc-shadow-sm: none;
   --dc-shadow: none;
@@ -236,7 +251,7 @@
   --dc-card-border: var(--color-base-300);
   --dc-card-border-hover: var(--border-control);
   --dc-accent: var(--color-primary);
-  --dc-accent-hover: oklch(0.44 0.1 35);
+  --dc-accent-hover: oklch(0.46 0.12 250);
   --dc-accent-bg: var(--surface-active);
   --dc-accent-border: var(--color-primary);
   --dc-accent-text: var(--color-primary-content);
@@ -267,38 +282,38 @@
   --dc-border-secondary: var(--border-control);
   --dc-border-hover: var(--border-control);
   --dc-primary: var(--color-primary);
-  --dc-primary-hover: oklch(0.8 0.08 35);
+  --dc-primary-hover: oklch(0.8 0.09 245);
   --dc-primary-content: var(--color-primary-content);
   --dc-success: var(--color-success);
-  --dc-success-bg: oklch(0.3 0.045 150);
+  --dc-success-bg: oklch(0.31 0.05 160);
   --dc-success-border: var(--color-success);
   --dc-warning: var(--color-warning);
-  --dc-warning-bg: oklch(0.3 0.045 85);
+  --dc-warning-bg: oklch(0.31 0.05 85);
   --dc-warning-border: var(--color-warning);
   --dc-error: var(--color-error);
-  --dc-error-bg: oklch(0.3 0.05 15);
+  --dc-error-bg: oklch(0.31 0.06 24);
   --dc-error-border: var(--color-error);
   --dc-info: var(--color-info);
-  --dc-info-bg: oklch(0.3 0.04 235);
+  --dc-info-bg: oklch(0.31 0.05 220);
   --dc-info-border: var(--color-info);
   --dc-danger: var(--color-error);
   --dc-danger-hover: var(--color-error);
-  --dc-danger-bg: oklch(0.3 0.05 15);
-  /* member kinds in the query builder: measure ember, dimension teal, time slate, filter plum */
-  --dc-measure-bg: oklch(0.31 0.045 35);
-  --dc-measure-text: oklch(0.82 0.09 35);
+  --dc-danger-bg: oklch(0.31 0.06 24);
+  /* member kinds in the query builder: measure blue, dimension green, time orange, filter purple (their series) */
+  --dc-measure-bg: oklch(0.33 0.06 250);
+  --dc-measure-text: oklch(0.84 0.08 245);
   --dc-measure-border: var(--series-1);
-  --dc-dimension-bg: oklch(0.3 0.035 180);
-  --dc-dimension-text: oklch(0.85 0.07 180);
-  --dc-dimension-border: var(--series-5);
-  --dc-time-dimension-bg: oklch(0.3 0.04 265);
-  --dc-time-dimension-text: oklch(0.84 0.07 265);
+  --dc-dimension-bg: oklch(0.32 0.05 158);
+  --dc-dimension-text: oklch(0.86 0.1 158);
+  --dc-dimension-border: var(--series-3);
+  --dc-time-dimension-bg: oklch(0.32 0.05 60);
+  --dc-time-dimension-text: oklch(0.86 0.09 65);
   --dc-time-dimension-border: var(--series-2);
-  --dc-filter-bg: oklch(0.3 0.04 340);
-  --dc-filter-text: oklch(0.84 0.08 340);
+  --dc-filter-bg: oklch(0.32 0.07 295);
+  --dc-filter-text: oklch(0.85 0.08 295);
   --dc-filter-border: var(--series-4);
-  --dc-overlay: oklch(0.1 0.01 35 / 0.7);
-  --dc-overlay-light: oklch(0.1 0.01 35 / 0.5);
+  --dc-overlay: oklch(0.1 0.03 255 / 0.7);
+  --dc-overlay-light: oklch(0.1 0.03 255 / 0.5);
   /* flat, like every houston panel */
   --dc-shadow-sm: none;
   --dc-shadow: none;
@@ -311,7 +326,7 @@
   --dc-card-border: var(--color-base-300);
   --dc-card-border-hover: var(--border-control);
   --dc-accent: var(--color-primary);
-  --dc-accent-hover: oklch(0.8 0.08 35);
+  --dc-accent-hover: oklch(0.8 0.09 245);
   --dc-accent-bg: var(--surface-active);
   --dc-accent-border: var(--color-primary);
   --dc-accent-text: var(--color-primary-content);
@@ -330,8 +345,8 @@
 /* the logo mark's illustration colours (src/components/LogoMark.tsx): one set for both themes, because a
    mark keeps its colours; its ink parts follow currentColor */
 :root {
-  --logo-dish: #d9774f;
-  --logo-dish-shine: #f4f1e8;
+  --logo-dish: #3b82c4;
+  --logo-dish-shine: #eff6fd;
   --logo-signal: #f2c94c;
 }
 
