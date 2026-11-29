@@ -1,7 +1,7 @@
 {
   "name": "@rocketflare/houston-otel",
-  "version": "0.1.1",
-  "description": "Logs, request spans, SQL spans and gen_ai spans from Cloudflare Workers to houston over OTLP/HTTP JSON, batched in waitUntil, with no runtime dependencies",
+  "version": "0.2.0",
+  "description": "Logs, request spans, SQL spans and gen_ai spans from Cloudflare Workers to houston over OTLP/HTTP JSON, with request, SQL and gen_ai metrics (durations, tokens, cost), batched in waitUntil, with no runtime dependencies",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -43,7 +43,8 @@
     "hono",
     "pino",
     "tracing",
-    "logs"
+    "logs",
+    "metrics"
   ],
   "scripts": {
     "build": "node build.mjs",
