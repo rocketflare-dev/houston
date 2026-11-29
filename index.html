@@ -5,12 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- the canvas (base-200) of each theme -->
+    <meta name="theme-color" content="#f6f1f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#191312" media="(prefers-color-scheme: dark)" />
     <title>houston</title>
-    <!-- dark unless the system prefers light; follows changes -->
+    <!-- the saved choice (hs:theme, src/lib/theme.ts), else dark unless the system prefers light; follows changes -->
     <script>
       ;(() => {
         const m = matchMedia('(prefers-color-scheme: light)')
-        const set = () => (document.documentElement.dataset.theme = m.matches ? 'houston-light' : 'houston-dark')
+        const set = () => {
+          let c = null
+          try { c = localStorage.getItem('hs:theme') } catch {}
+          document.documentElement.dataset.theme = c === 'light' || (c !== 'dark' && m.matches) ? 'houston-light' : 'houston-dark'
+        }
         set()
         m.addEventListener('change', set)
       })()

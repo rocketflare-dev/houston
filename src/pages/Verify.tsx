@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { AuthFrame } from '../components/AuthFrame'
+import { Icon } from '../components/Icon'
 import { api, errorText } from '../lib/api'
 import { navigate } from '../lib/router'
 import { useSession } from '../store/session'
@@ -22,24 +24,28 @@ export function Verify() {
   }
 
   return (
-    <div className="flex h-full items-center justify-center p-4">
-      <div className="panel flex w-full max-w-xs flex-col gap-3 p-5">
-        <h1 className="text-[15px] font-semibold">houston</h1>
-        {error ? (
-          <>
-            <p className="text-error" role="alert">
-              {error}
-            </p>
-            <a href="/login" className="btn btn-sm">
-              Back to sign in
-            </a>
-          </>
-        ) : (
-          <button type="button" className="btn btn-primary btn-sm" onClick={confirm} disabled={busy}>
-            Continue signing in
+    <AuthFrame>
+      {error ? (
+        <div className="text-center">
+          <Icon name="warning" className="tone-error mx-auto mb-3 size-9" />
+          <h1 className="mb-1 text-lg font-semibold tracking-tight">Can’t sign in with this link</h1>
+          <p className="text-muted mb-5" role="alert">
+            {error}
+          </p>
+          <a href="/login" className="btn btn-sm w-full">
+            Back to sign in
+          </a>
+        </div>
+      ) : (
+        <div className="text-center">
+          <Icon name="envelopeOpen" className="text-muted mx-auto mb-3 size-9" />
+          <h1 className="mb-1 text-lg font-semibold tracking-tight">Finish signing in</h1>
+          <p className="text-muted mb-5">One click and you’re in houston.</p>
+          <button type="button" className="btn btn-primary btn-sm w-full" onClick={confirm} disabled={busy}>
+            {busy ? 'Signing in…' : 'Continue signing in'}
           </button>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+    </AuthFrame>
   )
 }

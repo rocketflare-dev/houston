@@ -1,0 +1,18 @@
+/** Light, dark or follow the system. index.html applies the saved choice before first paint and keeps
+    following `prefers-color-scheme` while the choice is system; this mirrors it for changes in the app. */
+export type ThemeChoice = 'system' | 'light' | 'dark'
+
+export const THEME_KEY = 'hs:theme'
+const prefersLight = matchMedia('(prefers-color-scheme: light)')
+
+export function savedTheme(): ThemeChoice {
+  const v = localStorage.getItem(THEME_KEY)
+  return v === 'light' || v === 'dark' ? v : 'system'
+}
+
+export function applyTheme(choice: ThemeChoice) {
+  if (choice === 'system') localStorage.removeItem(THEME_KEY)
+  else localStorage.setItem(THEME_KEY, choice)
+  const light = choice === 'light' || (choice === 'system' && prefersLight.matches)
+  document.documentElement.dataset.theme = light ? 'houston-light' : 'houston-dark'
+}

@@ -376,3 +376,80 @@ pre,
   border-radius: 50%;
   background: currentColor;
 }
+
+/* the theme switch: system / light / dark radios as icon buttons; the chosen one wears the selection colour */
+.theme-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-base-300);
+  border-radius: var(--radius-control);
+}
+.theme-switch label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 20px;
+  border-radius: 2px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.theme-switch label:hover {
+  background: var(--surface-hover);
+  color: var(--color-base-content);
+}
+.theme-switch label:has(:checked) {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
+.theme-switch label:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.rail .theme-switch {
+  border-color: var(--rail-border);
+}
+.rail .theme-switch label {
+  color: var(--rail-text-muted);
+}
+.rail .theme-switch label:hover {
+  background: var(--rail-hover);
+  color: var(--rail-text);
+}
+.rail .theme-switch label:has(:checked) {
+  background: var(--rail-active);
+  color: var(--rail-active-text);
+}
+.rail .theme-switch label:has(:focus-visible) {
+  outline-color: var(--rail-focus-ring);
+}
+
+/* the sign-in page's brand panel: the rail's tones */
+.auth-panel {
+  background: var(--rail-surface);
+  color: var(--rail-text);
+  border: 1px solid var(--rail-border);
+  border-radius: var(--radius-panel);
+}
+.auth-art {
+  stroke: var(--rail-text-muted);
+}
+.auth-art-fill {
+  fill: var(--rail-hover);
+}
+.auth-art-faint {
+  opacity: 0.45;
+}
+.auth-art-signal {
+  fill: var(--rail-hover);
+  stroke: var(--logo-signal);
+}
+.auth-art-arcs {
+  stroke: var(--logo-signal);
+}
+
+/* an input inside a daisyUI .input wrapper: the wrapper draws the focus ring */
+.input input:focus-visible {
+  outline: none;
+}

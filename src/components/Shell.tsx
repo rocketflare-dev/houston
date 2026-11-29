@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { navigate, onLinkClick, type Route } from '../lib/router'
 import { useSession } from '../store/session'
+import { LogoMark } from './LogoMark'
+import { ThemeSwitch } from './ThemeSwitch'
 
 const NAV: { href: string; label: string; match: Route['name'][]; admin?: boolean }[] = [
   { href: '/', label: 'Explorer', match: ['explorer'] },
@@ -18,7 +20,8 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   return (
     <div className="flex h-full">
       <nav className="rail flex w-52 shrink-0 flex-col gap-3 p-2.5" aria-label="Main">
-        <a href="/" onClick={onLinkClick} className="px-1.5 pt-1 text-[15px] font-semibold tracking-tight">
+        <a href="/" onClick={onLinkClick} className="flex items-center gap-2 px-1.5 pt-1 text-[15px] font-semibold tracking-tight">
+          <LogoMark size={20} />
           houston
         </a>
         <label className="flex flex-col gap-1">
@@ -42,6 +45,10 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           ))}
         </ul>
         <div className="mt-auto flex flex-col gap-1 border-t border-[var(--rail-border)] pt-2">
+          <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
+            <span className="rail-muted text-[11px] font-medium uppercase tracking-wide">Theme</span>
+            <ThemeSwitch />
+          </div>
           <span className="rail-muted truncate px-1.5 font-mono text-[11px]" title={user?.email}>
             {user?.email}
           </span>

@@ -250,13 +250,17 @@ shown once on create, stored as SHA-256 with a 10-char `prefix`. Ingest authenti
   note. No "AI" wording.
 
 ## Look (`src/theme.css`, `src/index.css`)
-daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35; `index.html` picks by
-`prefers-color-scheme`. IBM Plex Sans + JetBrains Mono (`@fontsource-variable`); mono for ids, timestamps, durations, JSON.
+daisyUI themes `houston-dark` (default) and `houston-light` on the ember hue 35. The theme switch (`ThemeSwitch`, in the rail
+and on the sign-in pages; `src/lib/theme.ts`, `src/store/theme.ts`) is system / light / dark, saved as `hs:theme` in
+localStorage; `index.html` applies it before first paint and follows `prefers-color-scheme` while it's system. IBM Plex Sans + JetBrains Mono (`@fontsource-variable`); mono for ids, timestamps, durations, JSON.
 Sharp and dense: radius 3px controls / 4px panels and popovers, `.panel` = base-100 with a 1px base-300 border and no
 shadow, 13px body, `btn-xs`/`btn-sm`, `input-sm`, `.table-dense` (26px rows, sticky head). The rail (`.rail`, `--rail-*`) is
 a deep hue-35 tone. Colour carries meaning only: state colours for severity, `--series-1…5` per service, primary for
 actions and selection. Colour literals live only in `src/theme.css`; `shared/theme-contrast.test.ts` holds both themes
 to WCAG AA (4.5:1 text, 3:1 controls, focus rings and series) and the series pairwise ΔEok ≥ 0.1. Copy is English, inline (internal tool).
+The mark is a tracking dish: `LogoMark` (`src/components/`, `size` prop; ink in `currentColor`, dish and signal in the
+`--logo-*` tokens), the same art as `public/logo.svg` and `public/favicon.svg` (ink switches by `prefers-color-scheme`), plus
+`public/apple-touch-icon.png`. Sign-in and verify share `AuthFrame`: split form and rail-toned panel, or one panel.
 
 ## Basin facts (`docs/basin-spike.md`)
 - Metric columns are named `type`, `value`, `count`, `sum`, `min`, `max`: the query compiler double-quotes every identifier.

@@ -35,6 +35,9 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   ['--rail-text-muted', '--rail-surface', TEXT],
   ['--rail-active-text', '--rail-active', TEXT],
   ['--rail-focus-ring', '--rail-surface', UI],
+  // the logo's dish, the bulk of the mark, where the mark sits: the sign-in panels and the rail
+  ['--logo-dish', '--color-base-100', UI],
+  ['--logo-dish', '--rail-surface', UI],
   // chart series on panels
   ...[1, 2, 3, 4, 5].map((n) => [`--series-${n}`, '--color-base-100', UI] as [string, string, number]),
 ]

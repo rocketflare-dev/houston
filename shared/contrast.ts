@@ -54,7 +54,7 @@ export function contrast(a: string, b: string): number {
 
 /**
  * Custom properties of each theme in a stylesheet: the daisyUI `@plugin "daisyui/theme"` block named `name`,
- * plus any `[data-theme="name"]` block. Values are as written (comments stripped).
+ * plus any `[data-theme="name"]` block, over the `:root` tokens every theme shares. Values are as written (comments stripped).
  */
 export function themeTokens(css: string): Record<string, Record<string, string>> {
   const src = css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -68,5 +68,7 @@ export function themeTokens(css: string): Record<string, Record<string, string>>
     if (name) add(name, m[1])
   }
   for (const m of src.matchAll(/\[data-theme="([^"]+)"\]\s*\{([^}]*)\}/g)) add(m[1], m[2])
+  const root = [...src.matchAll(/:root\s*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)])
+  for (const name of Object.keys(out)) for (const m of root) out[name][m[1]] ??= m[2].trim()
   return out
 }
