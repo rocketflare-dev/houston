@@ -1,19 +1,22 @@
-// One dashboard (/dashboards/:id, or a builtin's name: /dashboards/overview). The header carries the name, scope
-// (changeable), owner, Reset to default for houston's own; the canvas (drizzle-cube) loads lazily in the cube chunk.
-// A project-scoped dashboard pins the rail's switcher to its project; a cross-project one hides it.
+// One dashboard (/dashboards/:id, or a builtin's name: /dashboards/overview). Title: Dashboards / name. The toolbar
+// (rendered by the canvas, with its Edit and filters) carries scope (changeable), owner, Rename, Reset to default for
+// houston's own or Delete. The project switcher shows the dashboard's scope, read-only; the top bar's time range is
+// the dashboard's. The canvas (drizzle-cube) loads lazily in the cube chunk.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { DashboardConfig } from 'drizzle-cube/client'
 import { ownerLabel, type CubeItem } from '../../shared/cube-items'
 import { formatAgo } from '../../shared/format'
-import { PageHeader } from '../components/Shell'
-import { ScopeBadge } from '../components/CubeItemList'
+import { PageTitle, useProjectLock } from '../components/PageChrome'
 import { ErrorState, Loading } from '../components/States'
 import { api, errorText } from '../lib/api'
 import { forgetDashboard, getItem, patchItem, rememberDashboard } from '../lib/dashboards'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useSession } from '../store/session'
-import { usePinSwitcher } from '../store/switcher'
+import { useTimeRange } from '../store/range'
+import { useGlobalRange } from '../lib/explorer'
+import { withRange } from '../../shared/query/range'
+import type { TimeRange } from '../../shared/query/ast'
 
 const DashboardCanvas = lazy(() => import('../components/DashboardCanvas'))
 
@@ -29,12 +32,28 @@ export function Dashboard({ id }: { id: string }) {
   useEffect(() => {
     if (r.error) forgetDashboard(id)
   }, [r.error, id])
-  usePinSwitcher(item ? (item.project ? { mode: 'pinned', name: item.project.name } : { mode: 'hidden' }) : null)
+  useProjectLock(
+    !item
+      ? { label: '…', title: 'Loading the dashboard' }
+      : item.project
+      ? { label: item.project.name, title: `This dashboard covers ${item.project.name} only (its scope, in the toolbar)` }
+      : { label: 'All projects', title: 'This dashboard covers every project: filter by project in its toolbar' },
+  )
+  const range = useGlobalRange()
+  const setRange = useTimeRange((s) => s.setRange)
+  const onRange = (r: TimeRange) => {
+    setRange(r)
+    navigate(location.pathname + '?' + withRange(location.search, r))
+  }
 
   if (r.error)
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title={<a href="/dashboards" onClick={onLinkClick} className="link link-hover">Dashboards</a>} />
+        <PageTitle>
+          <a href="/dashboards" onClick={onLinkClick} className="link link-hover">
+            Dashboards
+          </a>
+        </PageTitle>
         <ErrorState error={r.error} onRetry={r.reload} />
       </div>
     )
@@ -43,17 +62,27 @@ export function Dashboard({ id }: { id: string }) {
   const save = async (config: DashboardConfig) => setItem(await patchItem<DashboardConfig>('dashboards', item.id, { config }))
   return (
     <div className="flex h-full flex-col">
-      <Header item={item} onChange={setItem} />
+      <PageTitle>
+        <a href="/dashboards" onClick={onLinkClick} className="text-muted link link-hover font-normal">
+          Dashboards
+        </a>
+        <span className="text-muted" aria-hidden>
+          /
+        </span>
+        <span className="truncate">{item.name}</span>
+        {item.builtin && <span className="badge badge-xs badge-primary badge-soft">Default</span>}
+      </PageTitle>
       <div className="dash-canvas min-h-0 flex-1 overflow-auto px-3 py-2">
         <Suspense fallback={<Loading label="Loading charts…" />}>
-          <DashboardCanvas item={item} onSave={save} />
+          <DashboardCanvas item={item} range={range} onRange={onRange} onSave={save} actions={<Actions item={item} onChange={setItem} />} />
         </Suspense>
       </div>
     </div>
   )
 }
 
-function Header({ item, onChange }: { item: Dash; onChange(d: Dash): void }) {
+/** Owner and age, scope, Rename, Reset to default or Delete: the right end of the dashboard's toolbar. */
+function Actions({ item, onChange }: { item: Dash; onChange(d: Dash): void }) {
   const { projects } = useSession()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -86,29 +115,15 @@ function Header({ item, onChange }: { item: Dash; onChange(d: Dash): void }) {
     })
   }
   return (
-    <PageHeader
-      title={
-        <span className="flex min-w-0 items-center gap-2">
-          <a href="/dashboards" onClick={onLinkClick} className="text-muted link link-hover font-normal">
-            Dashboards
-          </a>
-          <span className="text-muted" aria-hidden>
-            /
-          </span>
-          <span className="truncate">{item.name}</span>
-          {item.builtin && <span className="badge badge-xs badge-primary badge-soft">Default</span>}
-        </span>
-      }
-    >
+    <>
       {error && <span className="text-error text-[12px]">{error}</span>}
       <span className="text-muted text-[12px]" title={item.description ?? undefined}>
         {ownerLabel(item)} · updated {formatAgo(item.updatedAt)}
       </span>
-      <ScopeBadge item={item} />
       <label className="flex items-center gap-1.5">
         <span className="text-muted text-[12px]">Scope</span>
         <select
-          className="select select-sm w-44"
+          className="select select-sm w-40"
           value={item.project?.id ?? 'cross'}
           disabled={busy}
           onChange={(e) => run(() => patchItem<DashboardConfig>('dashboards', item.id, { projectId: e.target.value === 'cross' ? null : e.target.value }))}
@@ -133,6 +148,6 @@ function Header({ item, onChange }: { item: Dash; onChange(d: Dash): void }) {
           Delete
         </button>
       )}
-    </PageHeader>
+    </>
   )
 }

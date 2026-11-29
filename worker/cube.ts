@@ -1,11 +1,12 @@
 // The semantic layer API (session or CLI token): drizzle-cube's REST surface over the Logs, Spans and Metrics cubes,
 // each route forwarded to the per-request cube app (worker/lib/cube/). Scope is the optional X-Houston-Project header
-// (id or slug: that project only); without it every project. Bounds on every query: worker/lib/cube/scope.ts.
+// (id or slug: that project only); without it every project. X-Houston-Range (`last=` or `from=&to=`) is the window
+// for queries that state none. Bounds on every query: worker/lib/cube/scope.ts.
 import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
 import { BasinError, ERROR_STATUS } from './lib/basin'
 import { CompileError } from './lib/query/compile'
-import { cubeApp, cubeContext, PROJECT_HEADER, requestQueries } from './lib/cube/app'
+import { cubeApp, cubeContext, PROJECT_HEADER, RANGE_HEADER, requestQueries, windowSearch } from './lib/cube/app'
 import { WindowError } from './lib/cube/window'
 
 export const cube = new Hono<AppEnv>()
@@ -23,7 +24,7 @@ async function forward(c: Context<AppEnv>) {
   const body = c.req.method === 'POST' ? await c.req.text() : undefined
   const ctx = await cubeContext(c.env.DB, {
     project: c.req.header(PROJECT_HEADER) || undefined,
-    search: url.searchParams,
+    search: windowSearch(url.searchParams, c.req.header(RANGE_HEADER)),
     queries: requestQueries(url.pathname, url.searchParams, body),
     userId: c.get('user').id,
   })

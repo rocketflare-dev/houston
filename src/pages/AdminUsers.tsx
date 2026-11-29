@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AdminUser } from '../../shared/types'
-import { PageHeader } from '../components/Shell'
+import { PageHeader } from '../components/PageChrome'
 import { api, errorText } from '../lib/api'
 import { useSession } from '../store/session'
 

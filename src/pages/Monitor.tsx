@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { conditionText, explorerPath, formatValue, formatWindow, type MonitorStateName } from '../../shared/monitors'
 import { formatAgo, formatTime } from '../../shared/format'
 import { MonitorChart, StateBadge } from '../components/MonitorParts'
-import { PageHeader } from '../components/Shell'
+import { PageHeader, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'
@@ -23,6 +23,7 @@ export function Monitor({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null)
   const base = project ? `/monitors/${id}` : null
   const data = useAsync(base ? `${project}|${id}|${tick}` : null, (signal) => api<{ monitor: MonitorT; groups: MonitorGroup[] }>(withProject(base!, project!), { signal }))
+  useRefreshControl(data.reload)
   const events = useAsync(base ? `${project}|${id}|events|${tick}` : null, (signal) => api<{ events: AlertEvent[] }>(withProject(`${base}/events?limit=100`, project!), { signal }))
   const series = useAsync(base ? `${project}|${id}|series|${hours}|${data.data?.monitor.updatedAt ?? 0}` : null, (signal) => api<SeriesResult>(withProject(`${base}/series?hours=${hours}`, project!), { signal }))
   const channels = useAsync('channels', (signal) => api<{ channels: ChannelOption[] }>('/channels', { signal }))

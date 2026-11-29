@@ -7,14 +7,15 @@ import { cubes } from './cubes'
 
 const members = new Set(cubes('houston').flatMap((c) => [...Object.keys(c.measures), ...Object.keys(c.dimensions)].map((m) => `${c.name}.${m}`)))
 
-describe.each([
-  ['overview', overviewConfig()],
-  ['new dashboard', newDashboardConfig()],
-])('%s', (_name, config) => {
-  it('names only members the cubes have', () => {
-    const names = configMembers(config)
+describe('members', () => {
+  it('the overview names only members the cubes have', () => {
+    const names = configMembers(overviewConfig())
     expect(names.length).toBeGreaterThan(0)
     for (const m of names) expect(members.has(m), m).toBe(true)
+  })
+
+  it('a new dashboard names none: no portlets, no filters (the window is the top bar’s)', () => {
+    expect(configMembers(newDashboardConfig())).toEqual([])
   })
 })
 

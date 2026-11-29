@@ -19,8 +19,8 @@ export function rangeLabel(r: TimeRange): string {
   return `${formatTime(r.from, { date: true, millis: false })} – ${formatTime(r.to, { date: !sameDay, millis: false })}`
 }
 
-/** Relative presets, or an absolute from/to in local time. */
-export function TimeRangePicker({ value, onChange }: { value: TimeRange; onChange(r: TimeRange): void }) {
+/** Relative presets, or an absolute from/to in local time. `disabled` (the reason) shows the range, inert. */
+export function TimeRangePicker({ value, onChange, disabled }: { value: TimeRange; onChange(r: TimeRange): void; disabled?: string }) {
   const [open, setOpen] = useState(false)
   const now = Date.now()
   const cur = 'last' in value ? { from: now - durationMs(value.last), to: now } : value
@@ -39,6 +39,13 @@ export function TimeRangePicker({ value, onChange }: { value: TimeRange; onChang
     }
     setOpen(!open)
   }
+  if (disabled)
+    return (
+      <button type="button" className="btn btn-sm font-normal" disabled title={disabled} aria-label={`Time range: ${disabled}`}>
+        <span className="text-muted">Time</span>
+        <span>{rangeLabel(value)}</span>
+      </button>
+    )
   return (
     <Popover
       open={open}

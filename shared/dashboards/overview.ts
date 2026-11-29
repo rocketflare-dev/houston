@@ -14,16 +14,16 @@ export const REFRESH_SECONDS = 300
 
 type Cube = 'Spans' | 'Logs' | 'Metrics'
 
-/** The dashboard filters: the time range (every portlet's time dimension) and project, service and env. */
+/** The dashboard filters: project, service and env. The time range is houston's (the top bar), sent as the cube
+ * request's window (X-Houston-Range), so no portlet states one. */
 const FILTERS: DashboardFilter[] = [
-  { id: 'time', label: 'Time', isUniversalTime: true, filter: { member: 'Spans.ts', operator: 'inDateRange', values: [] } },
   { id: 'project', label: 'Project', filter: { member: 'Spans.project', operator: 'equals', values: [] } },
   { id: 'service', label: 'Service', filter: { member: 'Spans.service', operator: 'equals', values: [] } },
   { id: 'env', label: 'Env', filter: { member: 'Spans.env', operator: 'equals', values: [] } },
 ]
 
 /** Every dashboard filter, its member moved onto the portlet's cube. */
-const mapping = (cube: Cube) => ['time', ...['project', 'service', 'env'].map((f) => ({ filterId: f, member: `${cube}.${f}` }))]
+const mapping = (cube: Cube) => ['project', 'service', 'env'].map((f) => ({ filterId: f, member: `${cube}.${f}` }))
 
 type Spec = {
   id: string
@@ -59,7 +59,7 @@ function portlet(s: Spec): PortletConfig {
   }
 }
 
-/** The whole window (no granularity): the dashboard's time filter still reaches it. */
+/** The whole window (no granularity). */
 const span = (cube: Cube) => [{ dimension: `${cube}.ts` }]
 const hourly = (cube: Cube) => [{ dimension: `${cube}.ts`, granularity: 'hour' }]
 const server = [{ member: 'Spans.kind', operator: 'equals' as const, values: ['SERVER'] }]
@@ -115,7 +115,7 @@ const PORTLETS: PortletConfig[] = [
     chart: 'line',
     query: { measures: ['Spans.p50DurationMs', 'Spans.p95DurationMs', 'Spans.p99DurationMs'], timeDimensions: hourly('Spans'), filters: server },
     axes: { xAxis: ['Spans.ts'], yAxis: ['Spans.p50DurationMs', 'Spans.p95DurationMs', 'Spans.p99DurationMs'] },
-    display: { showLegend: true, leftYAxisFormat: ms },
+    display: { showLegend: true, showPoints: false, leftYAxisFormat: ms },
     x: 6,
     y: 2,
     w: 6,
@@ -130,7 +130,7 @@ const PORTLETS: PortletConfig[] = [
     chart: 'line',
     query: { measures: ['Spans.errorPercent'], dimensions: ['Spans.service'], timeDimensions: hourly('Spans') },
     axes: { xAxis: ['Spans.ts'], yAxis: ['Spans.errorPercent'], series: ['Spans.service'] },
-    display: { showLegend: true, leftYAxisFormat: { label: '%' } },
+    display: { showLegend: true, showPoints: false, leftYAxisFormat: { label: '%' } },
     x: 0,
     y: 6,
     w: 6,
@@ -236,7 +236,7 @@ const PORTLETS: PortletConfig[] = [
       filters: [{ member: 'Metrics.name', operator: 'equals', values: ['http.server.request.duration'] }],
     },
     axes: { xAxis: ['Metrics.ts'], yAxis: ['Metrics.histogramAvg'], series: ['Metrics.service'] },
-    display: { showLegend: true, leftYAxisFormat: ms },
+    display: { showLegend: true, showPoints: false, leftYAxisFormat: ms },
     x: 8,
     y: 15,
     w: 4,
@@ -266,14 +266,14 @@ export function overviewConfig(): DashboardConfig {
   }
 }
 
-/** What a new dashboard starts from: no portlets, the time filter (no date = the last 24 h), houston's palette. */
+/** What a new dashboard starts from: no portlets, no filters, houston's palette. */
 export function newDashboardConfig(): DashboardConfig {
   return {
     portlets: [],
     layoutMode: 'rows',
     rows: [],
     colorPalette: HOUSTON_PALETTE,
-    filters: [structuredClone(FILTERS[0])],
+    filters: [],
     refresh: { intervalSeconds: REFRESH_SECONDS, pauseWhenHidden: true },
   }
 }

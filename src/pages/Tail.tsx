@@ -8,7 +8,7 @@ import { AskBar } from '../components/AskBar'
 import { FilterBar } from '../components/FilterBar'
 import { ColumnEditor, ResultsTable, shownColumns, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
-import { PageHeader } from '../components/Shell'
+import { PageBar, PageTitle } from '../components/PageChrome'
 import { Empty } from '../components/States'
 import { useTableColumns } from '../lib/columns'
 import { useProjectParam, useSlashFocus } from '../lib/explorer'
@@ -71,7 +71,27 @@ export function Tail() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Tail">
+      <PageTitle>Tail</PageTitle>
+      <PageBar
+        below={
+          <>
+          <AskBar project={project} st={st} page="tail" rows={rows} onApply={(next) => (setPicked(null), set({ signal: next.signal, filters: next.filters, search: next.search }))} />
+          <FilterBar
+            ref={searchRef}
+            project={project}
+            signal={st.signal}
+            facetWindow="1h"
+            rows={rows}
+            filters={st.filters}
+            onFilters={(filters) => set({ filters })}
+            search={st.search}
+            onSearch={(s) => set({ search: s })}
+            searchLabel={st.signal === 'logs' ? 'Search messages' : 'Search span names'}
+          />
+          </>
+        }
+      >
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
         <div className="join" role="group" aria-label="Signal">
           {(['logs', 'spans'] as const).map((s) => (
             <button key={s} type="button" className="btn btn-sm join-item" aria-pressed={st.signal === s} onClick={() => switchSignal(s)}>
@@ -85,20 +105,8 @@ export function Tail() {
         <a className="btn btn-sm" href={explorerHref({ project: project ?? undefined, signal: st.signal, filters: st.filters, search: st.search, columns: st.columns })} onClick={onLinkClick}>
           Open in Explorer
         </a>
-      </PageHeader>
-      <AskBar project={project} st={st} page="tail" rows={rows} onApply={(next) => (setPicked(null), set({ signal: next.signal, filters: next.filters, search: next.search }))} />
-      <FilterBar
-        ref={searchRef}
-        project={project}
-        signal={st.signal}
-        facetWindow="1h"
-        rows={rows}
-        filters={st.filters}
-        onFilters={(filters) => set({ filters })}
-        search={st.search}
-        onSearch={(s) => set({ search: s })}
-        searchLabel={st.signal === 'logs' ? 'Search messages' : 'Search span names'}
-      />
+        </div>
+      </PageBar>
       <TailStatusLine view={view} paused={paused} unit={st.signal === 'logs' ? 'logs' : 'spans'} onRetry={() => client?.retryNow()} />
       <div className="split min-h-0 flex-1">
         <div className="relative min-h-0">

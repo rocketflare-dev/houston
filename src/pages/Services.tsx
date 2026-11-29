@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { assignSeries } from '../../shared/colors'
 import { formatBytes, formatCount, formatDuration, formatMs, formatPercent } from '../../shared/format'
 import { defaultState, EXPLORER_PATH, stateToSearch, type ExplorerState } from '../../shared/query/url'
-import { durationMs, type Filter } from '../../shared/query/ast'
+import type { Filter } from '../../shared/query/ast'
 import { parseServicesWindow, servicesWindow } from '../../shared/query/range'
 import { Service } from '../components/Results'
-import { PageHeader } from '../components/Shell'
+import { PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'
@@ -16,7 +16,6 @@ import { useTimeRange } from '../store/range'
 type Svc = { service: string; spans: number; spanErrors: number; p50Ns: number | null; p95Ns: number | null; logs: number; logErrors: number }
 type Result = { window: string; services: Svc[]; meta: { ms: number; bytesScanned: number } }
 
-const WINDOWS = ['15m', '1h', '6h', '24h', '7d']
 
 /** Every service seen in the window: request rate, errors and latency from spans; log volume and errors. */
 export function Services() {
@@ -30,13 +29,22 @@ export function Services() {
   useEffect(() => {
     if (fromUrl) setRange({ last: fromUrl })
   }, [fromUrl, setRange])
-  const windows = WINDOWS.includes(win) ? WINDOWS : [...WINDOWS, win].sort((a, b) => durationMs(a) - durationMs(b))
   const setWin = (w: string) => {
     const p = new URLSearchParams(location.search)
     p.set('window', w)
     navigate(`/services?${p}`)
   }
   const [nonce, setNonce] = useState(0)
+  // the top bar's picker: a relative range is the window (?window=); an absolute one is remembered, and Services
+  // keeps its default with a note
+  useTimeControl(fromUrl ? { last: fromUrl } : range, (r) => {
+    if ('last' in r && parseServicesWindow(r.last)) return setWin(r.last)
+    setRange(r)
+    const p = new URLSearchParams(location.search)
+    p.delete('window')
+    navigate(`/services?${p}`)
+  })
+  useRefreshControl(() => setNonce((n) => n + 1))
   const r = useAsync(project ? `${project}|${win}|${nonce}` : null, (signal) => api<Result>(withProject(`/services?window=${win}`, project!), { signal }))
   const list = r.data?.services ?? []
   const colors = assignSeries(list.map((s) => s.service))
@@ -46,18 +54,7 @@ export function Services() {
   }
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Services">
-        <div className="join" role="group" aria-label="Window">
-          {windows.map((w) => (
-            <button key={w} type="button" className={`btn btn-sm join-item`} aria-pressed={w === win} onClick={() => setWin(w)}>
-              {w}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="btn btn-sm" onClick={() => setNonce((n) => n + 1)}>
-          Refresh
-        </button>
-      </PageHeader>
+      <PageTitle>Services</PageTitle>
       <div className="text-muted flex min-h-7 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 py-1 border-b border-base-300 bg-base-200 px-3 text-[12px]">
         {r.loading && <span className="loading loading-spinner loading-xs" aria-label="Loading" />}
         {r.data && (

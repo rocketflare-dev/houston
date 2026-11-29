@@ -13,9 +13,8 @@ import { aggFormat, HistogramPanel, type HistogramResult } from '../components/H
 import { ColumnEditor, ResultsTable, shownColumns, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
 import { SavedQueries } from '../components/SavedQueries'
-import { PageHeader } from '../components/Shell'
+import { PageBar, PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
-import { TimeRangePicker } from '../components/TimeRangePicker'
 import { api, withProject } from '../lib/api'
 import { useTableColumns } from '../lib/columns'
 import { useExplorerState, useResolvedRange, useSlashFocus } from '../lib/explorer'
@@ -71,9 +70,32 @@ export function Explorer() {
   const fw = facetWindow(range.to - range.from)
   const sel = aggMode ? null : selected
 
+  useTimeControl(st.range, (r) => set({ range: r }))
+  useRefreshControl(() => setNonce((n) => n + 1))
+
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Explorer">
+      <PageTitle>Explorer</PageTitle>
+      <PageBar
+        below={
+          <>
+            <AskBar project={project} st={st} rows={seen[st.signal]} onApply={(next) => (setSelected(null), set(next))} />
+            <FilterBar
+              ref={searchRef}
+              project={project}
+              signal={st.signal}
+              facetWindow={fw}
+              rows={seen[st.signal]}
+              filters={st.filters}
+              onFilters={(filters) => set({ filters })}
+              search={st.search}
+              onSearch={(s) => set({ search: s })}
+              searchLabel={st.signal === 'logs' ? 'Search messages' : 'Search span names'}
+            />
+            {st.agg && <AggControls signal={st.signal} agg={st.agg} groupBy={st.groupBy} rows={seen[st.signal]} onChange={(agg, groupBy) => set({ agg, groupBy })} />}
+          </>
+        }
+      >
         <div className="join" role="group" aria-label="Signal">
           {(['logs', 'spans'] as const).map((s) => (
             <button key={s} type="button" className={`btn btn-sm join-item`} aria-pressed={st.signal === s} onClick={() => st.signal !== s && (setSelected(null), set(forSignal(st, s)))}>
@@ -89,10 +111,6 @@ export function Explorer() {
             Aggregate
           </button>
         </div>
-        <TimeRangePicker value={st.range} onChange={(r) => set({ range: r })} />
-        <button type="button" className="btn btn-sm" onClick={() => setNonce((n) => n + 1)} aria-label="Run the query again" title="Run again">
-          Refresh
-        </button>
         <a className="btn btn-sm" href={tailHref({ ...st, project: project ?? undefined })} onClick={onLinkClick} title="These filters, live">
           Tail this query
         </a>
@@ -109,21 +127,7 @@ export function Explorer() {
             navigate(EXPLORER_PATH + '?' + stateToSearch({ ...next, columns: cleanColumns(next.signal, cols) ?? undefined }))
           }}
         />
-      </PageHeader>
-      <AskBar project={project} st={st} rows={seen[st.signal]} onApply={(next) => (setSelected(null), set(next))} />
-      <FilterBar
-        ref={searchRef}
-        project={project}
-        signal={st.signal}
-        facetWindow={fw}
-        rows={seen[st.signal]}
-        filters={st.filters}
-        onFilters={(filters) => set({ filters })}
-        search={st.search}
-        onSearch={(s) => set({ search: s })}
-        searchLabel={st.signal === 'logs' ? 'Search messages' : 'Search span names'}
-      />
-      {st.agg && <AggControls signal={st.signal} agg={st.agg} groupBy={st.groupBy} rows={seen[st.signal]} onChange={(agg, groupBy) => set({ agg, groupBy })} />}
+      </PageBar>
       <div className="flex-none border-b border-base-300 bg-base-100 px-3 pbs-1 pbe-2">
         <HistogramPanel
           hist={hist}

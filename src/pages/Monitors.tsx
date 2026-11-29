@@ -3,7 +3,7 @@ import { conditionText, formatValue } from '../../shared/monitors'
 import { formatAgo, formatTime } from '../../shared/format'
 import { StateBadge } from '../components/MonitorParts'
 import { Popover } from '../components/Popover'
-import { PageHeader } from '../components/Shell'
+import { PageHeader, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, errorText, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'
@@ -41,6 +41,7 @@ export function Monitors() {
   const project = useProjectParam()
   const tick = useTick(30_000)
   const list = useAsync(project ? `monitors|${project}|${tick}` : null, (signal) => api<{ monitors: Monitor[] }>(withProject('/monitors', project!), { signal }))
+  useRefreshControl(list.reload)
   const monitors = list.data?.monitors ?? []
   const firing = monitors.filter((m) => m.enabled && m.status.state === 'firing').length
 

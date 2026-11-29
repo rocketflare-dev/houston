@@ -15,7 +15,8 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
   text). Built once per namespace (`NS_RE`).
 - `window.ts` (pure): `requestWindow(queries, search, now)`: the union of the ranges the request's queries state
   (`timeDimensions[].dateRange` and `compareDateRange`, `inDateRange` filters on a `*.ts` member, through and/or), else
-  `?from&to` / `?last` (`rangeFromSearch`), else the last 24 h; rounded out to the minute (so the cache can hit);
+  `?from&to` / `?last` (`rangeFromSearch`; `worker/cube.ts` fills these from the `X-Houston-Range` header, `last=` or
+  `from=&to=`, when the URL has none: a dashboard's time range), else the last 24 h; rounded out to the minute (so the cache can hit);
   > 30 days → `WindowError('window_too_large')`. `relativeRange` resolves drizzle-cube's relative strings (`today`,
   `last 7 days`, `this month`, …) the way it does (UTC, today included, to the end of the last day); drizzle-cube
   doesn't export its parser. One-sided filters (`afterDate`) don't widen the window.

@@ -164,6 +164,29 @@ describe('cache', () => {
   })
 })
 
+describe('the range header', () => {
+  const bare = { measures: ['Logs.count'] }
+  const window = async (headers: Record<string, string>, path = '/cube/load') => {
+    const res = await b(path, { body: { query: bare }, headers })
+    expect(res.status).toBe(200)
+    return lastSql()
+  }
+
+  it('bounds a query without a stated range to X-Houston-Range', async () => {
+    const from = Date.UTC(2026, 10, 29, 8, 0)
+    const to = Date.UTC(2026, 10, 29, 10, 0)
+    const sql = await window({ 'X-Houston-Range': `from=${from}&to=${to}` })
+    expect(sql).toContain(`>= TIMESTAMP '${new Date(from).toISOString()}'`)
+    expect(sql).toContain(`< TIMESTAMP '${new Date(to).toISOString()}'`)
+  })
+
+  it('loses to a range the query states', async () => {
+    const stated = await b('/cube/load', { body: { query: logsQuery }, headers: { 'X-Houston-Range': 'from=0&to=3600000' } })
+    expect(stated.status).toBe(200)
+    expect(lastSql()).not.toContain("TIMESTAMP '1970-01-01T00:00:00.000Z'")
+  })
+})
+
 describe('batch, sql, dry-run, explain', () => {
   it('batch runs every query under the same scope', async () => {
     const res = await b('/cube/batch', { body: { queries: [logsQuery, { measures: ['Spans.count'] }] }, headers: project('one') })

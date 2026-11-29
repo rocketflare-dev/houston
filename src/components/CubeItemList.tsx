@@ -10,7 +10,7 @@ import { navigate, onLinkClick, useSearch } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useSession } from '../store/session'
 import { Popover } from './Popover'
-import { PageHeader } from './Shell'
+import { PageHeader } from './PageChrome'
 import { Empty, ErrorState, Loading } from './States'
 
 type Scope = 'all' | 'project' | 'cross'

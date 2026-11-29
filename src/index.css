@@ -530,9 +530,20 @@ pre,
   fill: var(--dc-text-secondary);
 }
 
-/* dashboards: time-axis ticks lie flat (drizzle-cube angles them -45deg and the first ones clip at the plot's left);
-   recharts already spaces ticks by their flat width, so they don't overlap */
-.dash-canvas .recharts-xAxis-tick-labels text {
-  transform: none;
-  text-anchor: middle;
+/* the page's toolbar (Shell row 2, PageBar): one dense line under the global bar */
+.page-bar {
+  min-height: 2.5rem;
+  padding: 0.25rem 1rem;
+  border-bottom: 1px solid var(--color-base-300);
+  background: var(--color-base-100);
+}
+
+/* a dashboard's filters (drizzle-cube's bar) under its toolbar: flat, like the other toolbar strips */
+.dash-filters {
+  padding: 0.25rem 1rem;
+  border-bottom: 1px solid var(--color-base-300);
+  background: var(--color-base-100);
+}
+.dash-filters:empty {
+  display: none;
 }

@@ -15,6 +15,16 @@ import type { CubeContext } from './scope'
 /** Where the routes are mounted; the cube app's basePath, so forwarded paths line up. */
 export const CUBE_BASE = '/api/cube'
 export const PROJECT_HEADER = 'X-Houston-Project'
+/** The window for queries that state none (a dashboard's time range): `last=24h` or `from=<ms>&to=<ms>`. */
+export const RANGE_HEADER = 'X-Houston-Range'
+
+/** The URL's search, with the range header's `last` / `from` / `to` when the URL has none of its own. */
+export function windowSearch(search: URLSearchParams, header: string | undefined): URLSearchParams {
+  if (!header || ['last', 'from', 'to'].some((k) => search.has(k))) return search
+  const out = new URLSearchParams(search)
+  for (const [k, v] of new URLSearchParams(header)) if (k === 'last' || k === 'from' || k === 'to') out.set(k, v)
+  return out
+}
 export const CACHE_KEY_PREFIX = 'cube:v1:'
 const DEFAULT_TTL_S = 60
 

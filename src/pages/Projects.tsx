@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Project } from '../../shared/types'
-import { PageHeader } from '../components/Shell'
+import { PageHeader } from '../components/PageChrome'
 import { api, errorText } from '../lib/api'
 import { navigate, onLinkClick } from '../lib/router'
 import { useSession } from '../store/session'

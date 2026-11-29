@@ -7,9 +7,8 @@ import { FilterBar } from '../components/FilterBar'
 import { HistogramPanel, type HistogramResult } from '../components/HistogramPanel'
 import { ResultsTable, spanColumns, type Row } from '../components/Results'
 import { traceHref } from '../components/RowDetail'
-import { PageHeader } from '../components/Shell'
+import { PageBar, PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
-import { TimeRangePicker } from '../components/TimeRangePicker'
 import { api, withProject } from '../lib/api'
 import { useExplorerState, useResolvedRange, useSlashFocus } from '../lib/explorer'
 import { navigate } from '../lib/router'
@@ -42,30 +41,31 @@ export function Traces() {
   const errs = useAsync(project && ids.length ? JSON.stringify([project, errBody, nonce]) : null, (signal) => api<{ traceIds: string[] }>(withProject('/traces/errors', project!), { body: errBody, signal }))
   const errorTraces = useMemo(() => new Set(errs.data?.traceIds ?? []), [errs.data])
 
+  useTimeControl(st.range, (r) => set({ range: r }))
+  useRefreshControl(() => setNonce((n) => n + 1))
+
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Traces">
+      <PageTitle>Traces</PageTitle>
+      <PageBar below={
+            <FilterBar
+              ref={searchRef}
+              project={project}
+              signal="spans"
+              facetWindow={facetWindow(range.to - range.from)}
+              rows={list}
+              filters={st.filters}
+              onFilters={(filters) => set({ filters })}
+              search={st.search}
+              onSearch={(s) => set({ search: s })}
+              searchLabel="Search span names"
+            />
+      }>
         <label className="flex items-center gap-1.5">
           <input type="checkbox" className="checkbox checkbox-xs" checked={!st.allSpans} onChange={(e) => set({ allSpans: !e.target.checked || undefined })} />
           Root spans only
         </label>
-        <TimeRangePicker value={st.range} onChange={(r) => set({ range: r })} />
-        <button type="button" className="btn btn-sm" onClick={() => setNonce((n) => n + 1)} aria-label="Run the query again">
-          Refresh
-        </button>
-      </PageHeader>
-      <FilterBar
-        ref={searchRef}
-        project={project}
-        signal="spans"
-        facetWindow={facetWindow(range.to - range.from)}
-        rows={list}
-        filters={st.filters}
-        onFilters={(filters) => set({ filters })}
-        search={st.search}
-        onSearch={(s) => set({ search: s })}
-        searchLabel="Search span names"
-      />
+      </PageBar>
       <div className="flex-none border-b border-base-300 bg-base-100 px-3 pbs-1 pbe-2">
         <HistogramPanel hist={hist} from={range.from} to={range.to} field="status" height={72} onZoom={(r) => set({ range: r })} onPick={(s, exclude) => set({ filters: addFilter(st.filters, valueFilter('status', s.key, exclude)) })} />
       </div>

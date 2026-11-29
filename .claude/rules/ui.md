@@ -42,6 +42,13 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   shareable and back/forward replays it. `useProjectParam` keeps `?project=` and the switcher in step; every API call
   for a query route goes through `withProject()` (`src/lib/api.ts`).
 
+## Page chrome
+- The Shell owns the header (`src/CLAUDE.md` → `components/Shell.tsx`): row 1 is the same on every page (title;
+  project, time range, Refresh), row 2 is the page's toolbar. A new page uses `<PageTitle>` and `<PageBar>` (or
+  `<PageHeader>`) from `components/PageChrome.tsx` and the `useTimeControl` / `useRefreshControl` / `useProjectLock`
+  hooks; it never renders its own header bar and never places the project switcher or a time picker itself.
+- Controls that don't apply stay where they are, disabled with a `title` saying why; nothing moves between pages.
+
 ## Components and helpers
 - Reuse before writing: `FilterBar`, `AggControls`, `TimeRangePicker`, `TimeChart` / `HistogramPanel`, `Results`,
   `RowDetail` / `Detail`, `Popover`, `States` (`Loading`, `Empty`, `ErrorState`), `Icon`.

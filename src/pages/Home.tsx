@@ -3,7 +3,7 @@
 // Existing list routes only. Old Explorer links (/?<state>) are redirected before this renders (App.tsx).
 import type { ReactNode } from 'react'
 import { formatAgo } from '../../shared/format'
-import { PageHeader } from '../components/Shell'
+import { PageHeader } from '../components/PageChrome'
 import { ScopeBadge } from '../components/CubeItemList'
 import { HomeAsk } from '../components/HomeAsk'
 import { api, errorText, withProject } from '../lib/api'

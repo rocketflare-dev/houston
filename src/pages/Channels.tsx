@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PageHeader } from '../components/Shell'
+import { PageHeader } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'

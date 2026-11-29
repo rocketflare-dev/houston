@@ -34,7 +34,8 @@ Query, monitor and tail routes take `?project=<id or slug>`, resolved by middlew
 take a project id from a body. Projects are shared by every signed-in user; only settings and keys are admin only.
 The exception is `/api/cube/*` (`worker/cube.ts`): drizzle-cube's client appends paths to one base URL, so scope travels
 in the optional `X-Houston-Project` header (id or slug; unknown `404 project_not_found`) and means that project only;
-without it a request covers every project (`project_id IN (…)` over all of them).
+without it a request covers every project (`project_id IN (…)` over all of them). `X-Houston-Range` (`last=24h` or
+`from=<ms>&to=<ms>`) is the window for its queries that state none.
 
 Dashboards and notebooks (`worker/dashboards.ts`) are not project routes: their scope is a stored property, set with
 `projectId` in the body (id or slug, null = cross-project; unknown 400 `project_not_found`), and `?project=` /

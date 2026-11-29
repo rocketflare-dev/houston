@@ -9,7 +9,7 @@ import { barBox, layoutWaterfall, visibleRows, type WaterfallRow } from '../../s
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from '../components/Detail'
 import { ResultsTable, Service, shownColumns, spanTarget, type Column, type Row } from '../components/Results'
 import { RowDetail, traceHref } from '../components/RowDetail'
-import { PageHeader } from '../components/Shell'
+import { PageHeader, useRefreshControl } from '../components/PageChrome'
 import { Chips, SpanTypeIcon, SqlBlock } from '../components/SpanType'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, withProject } from '../lib/api'
@@ -34,6 +34,7 @@ export function Trace({ traceId }: { traceId: string }) {
   // always send the time hint: without one the API looks ± 1 h around now
   const ts = hint && /^\d+$/.test(hint) ? hint : String(Date.now())
   const trace = useAsync(project ? `${project}|${traceId}|${ts}` : null, (signal) => api<TraceResult>(withProject(`/traces/${traceId}?ts=${ts}`, project!), { signal }))
+  useRefreshControl(trace.reload)
   const wf = useMemo(() => layoutWaterfall(trace.data?.spans ?? []), [trace.data])
   const colors = useMemo(() => assignSeries(wf.services), [wf])
   const color = useCallback((s: unknown) => colors.get(String(s ?? '')), [colors])

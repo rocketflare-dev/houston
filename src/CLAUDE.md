@@ -11,13 +11,18 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   Explorer link (`/?project=…&f=…`) is redirected to `/explorer` by `App.tsx` (`legacyExplorerRedirect`).
 - `Dashboards.tsx` (`/dashboards`) and `components/CubeItemList.tsx` (shared with notebooks): Default (houston's own),
   Mine, Others (with owner); scope filter All / This project / Cross-project (`?scope=`); New (name + scope).
-- `Dashboard.tsx` (`/dashboards/:id`, or `/dashboards/overview`): header with scope, owner, Rename, Reset to default
-  (houston's own) or Delete; the canvas is `components/DashboardCanvas.tsx` in a lazy chunk (drizzle-cube,
-  recharts, react-grid-layout and its CSS stay out of the main bundle). `components/CubeRoot.tsx` sets up
-  `CubeProvider` on `/api/cube` (`X-Houston-Project` only for a project dashboard), registers the `houston` palette from
+- `Dashboard.tsx` (`/dashboards/:id`, or `/dashboards/overview`): title Dashboards / name; the canvas is
+  `components/DashboardCanvas.tsx` in a lazy chunk (drizzle-cube, recharts, react-grid-layout and its CSS stay out of
+  the main bundle). It composes drizzle-cube's pieces (`DashboardProvider`, `DashboardFilterBar`,
+  `DashboardGridSurface`, `DashboardModals`) and puts Edit / Done, Add chart, Add text, the page's actions (owner,
+  scope, Rename, Reset to default or Delete) and the filter bar in the PageBar; viewer filter picks aren't saved. The
+  top bar's time range is the cube window (`X-Houston-Range`), so dashboards state no date filter of their own; Refresh
+  and Auto (the config's `refresh.intervalSeconds`, default 5 min) refetch every card. `components/CubeRoot.tsx` sets
+  up `CubeProvider` on `/api/cube` (`X-Houston-Project` only for a project dashboard, `X-Houston-Range`; keyed by both,
+  as the client caches by query alone), registers the `houston` palette from
   `--series-1…8` and toggles `.dark` on `<html>` with the theme. The rail's Dashboards link opens the last one
   (`lib/dashboards.ts`, localStorage `hs:dashboard`).
-- `Explorer.tsx` (`/explorer`): logs or spans, time range (presets + absolute local time), filter chips (fields from the columns
+- `Explorer.tsx` (`/explorer`): logs or spans, the top bar's time range (presets + absolute local time), filter chips (fields from the columns
   plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a
   histogram (stacked by severity or status in state colours, drag to zoom, run in parallel with the rows), the dense
   table and a right-hand drawer (fields, attributes, resource; + filter / − exclude; open trace). Aggregate mode: fn,
@@ -37,7 +42,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   scope behind Details) and the rest. The trace's logs (`trace_id` eq, ± 1 min) use the Explorer's columns plus a
   Span link that selects the span. `components/SpanType.tsx` has the icon, `SqlBlock` and `Chips`; the Traces and
   Explorer span tables show the icon in Name.
-- `Services.tsx` (`/services`, after Traces in the rail): `/api/services` per window; error rates and log errors link to
+- `Services.tsx` (`/services`, after Traces in the rail): `/api/services` per window (the top bar's relative range, as `?window=`, up to 7d); error rates and log errors link to
   filtered Traces / Explorer.
 - `Tail.tsx` (`/tail`): `worker/lib/tail/CLAUDE.md`; client `lib/tail.ts` (`TailClient`, `useTail`) and `shared/tail.ts`.
   Newest on top; scrolling away or Pause holds new rows (≤ 5000) behind "N new · Jump to live"; the page keeps 1000;
@@ -63,7 +68,14 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   Saved queries keep them (`columns`). Traces and the trace's logs keep fixed columns.
 - `HistogramPanel` shades the last `SEARCH_LAG_MS` (`shared/freshness.ts`, 2 min) when the window reaches it: band,
   dashed edge, muted buckets, a note pointing to Tail.
-- `components/Shell.tsx`: the rail, the project switcher (`useSession`, localStorage `hs:project`), `ThemeSwitch`.
+- `components/Shell.tsx`: the rail (nav, `ThemeSwitch`, account) and the header, two rows fixed above the scrolling
+  page. Row 1, the same on every page: the title (left), then the project switcher (`useSession`, localStorage
+  `hs:project`), the time picker and Refresh (+ Auto where the page offers it). Row 2: the page's toolbar, absent when
+  the page has none. `components/PageChrome.tsx` is how a page fills them (state in `store/chrome.ts`): `<PageTitle>`,
+  `<PageBar>` (portals; `below` for full-width strips such as the Explorer's Ask and filter rows), `<PageHeader>`
+  (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Services, dashboards; off
+  while a dashboard is edited), `useRefreshControl(run, autoSeconds?)`, `useProjectLock` (dashboards: the switcher
+  shows the dashboard's scope, read-only). Controls a page doesn't turn on stay in place, disabled with the reason.
 - `lib/explorer.ts`: `useProjectParam` (keeps `?project=` and the switcher in step: a link opens its project, switching
   rewrites the URL), `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,
   `errorText`. `lib/useAsync.ts`, `lib/facets.ts`, `lib/monitors.ts`, `lib/theme.ts`.

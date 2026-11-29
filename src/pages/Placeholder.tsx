@@ -1,4 +1,4 @@
-import { PageHeader } from '../components/Shell'
+import { PageHeader } from '../components/PageChrome'
 
 /** Pages that later steps build. */
 export function Placeholder({ title }: { title: string }) {
