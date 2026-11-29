@@ -1,0 +1,48 @@
+# src/
+
+The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib/router.ts`), sends signed-out users to
+`/login?returnTo=` and non-admins away from `ADMIN_ONLY` pages. Patterns (look, router, state, a11y):
+`.claude/rules/ui.md`. Pure helpers it uses live in `shared/` with tests.
+
+## Pages (`pages/`)
+- `Explorer.tsx` (`/`): logs or spans, time range (presets + absolute local time), filter chips (fields from the columns
+  plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a
+  histogram (stacked by severity or status in state colours, drag to zoom, run in parallel with the rows), the dense
+  table and a right-hand drawer (fields, attributes, resource; + filter / − exclude; open trace). Aggregate mode: fn,
+  field, up to 3 group-bys; a table (click a group to see its events) and a chart by the first group (stacked for
+  count/sum, lines otherwise, top-N with `other`). Saved queries (per project) keep the relative range. A relative
+  range is resolved once per run (`useResolvedRange`) so rows and histogram agree. Buttons: Tail this query, Create
+  monitor.
+- `Traces.tsx` (`/traces`): root spans by default (`parent_span_id` absent) with a status histogram; after the list one
+  `/api/traces/errors` lookup marks traces holding an ERROR span below an OK root; a row opens `/traces/:id?ts=` (the
+  time hint is always sent).
+- `Trace.tsx`: the waterfall (`shared/waterfall.ts`: nested by parent, orphans as roots, collapse, error outline,
+  per-service `--series-*`), a span drawer (fields, attributes, events, links, resource) and the trace's logs
+  (`trace_id` eq, over the trace's time ± 1 min).
+- `Services.tsx` (`/services`, after Traces in the rail): `/api/services` per window; error rates and log errors link to
+  filtered Traces / Explorer.
+- `Tail.tsx` (`/tail`): `worker/lib/tail/CLAUDE.md`; client `lib/tail.ts` (`TailClient`, `useTail`) and `shared/tail.ts`.
+  Newest on top; scrolling away or Pause holds new rows (≤ 5000) behind "N new · Jump to live"; the page keeps 1000;
+  status line with connection state, reconnect countdown (1 s doubling to 30 s, jittered), rate, dropped. A reconnect's
+  replay is de-duplicated against rows on the page. "Open in Explorer" goes back.
+- `Monitors.tsx`, `Monitor.tsx`, `MonitorEdit.tsx`, `Channels.tsx`: list (state, condition, last value, checked, mute),
+  detail (value chart with threshold and recovery as dashed lines, per-group table, events), editor (the Explorer's
+  FilterBar and AggControls with one "per" field, condition, live preview and Test now, channel picker), channels
+  (admins edit). `/monitors/new` takes the Explorer's query string.
+- `Projects.tsx`, `ProjectSettings.tsx`, `AdminUsers.tsx`: admin only. `Account.tsx`: your CLI sessions (the rail's
+  address links it). `CliConfirm.tsx` (`/cli?code=`): shows the code and confirms `houston login`. `Login.tsx` and
+  `Verify.tsx` share `AuthFrame` (split form and rail-toned panel). `Placeholder.tsx` is the Not found page.
+
+## Components and lib
+- `components/Shell.tsx`: the rail, the project switcher (`useSession`, localStorage `hs:project`), `ThemeSwitch`.
+- `lib/explorer.ts`: `useProjectParam` (keeps `?project=` and the switcher in step: a link opens its project, switching
+  rewrites the URL), `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,
+  `errorText`. `lib/useAsync.ts`, `lib/facets.ts`, `lib/monitors.ts`, `lib/theme.ts`.
+- `States.tsx`: `Loading`, `Empty`, `ErrorState` (Basin `not_configured` gets its own wording, once per page).
+- `AskBar.tsx`: Ask (`worker/lib/ask/CLAUDE.md`). `LogoMark.tsx`: the tracking dish (`size` prop; ink in
+  `currentColor`, dish and signal in the `--logo-*` tokens), the same art as `public/logo.svg` and `public/favicon.svg`.
+
+## Gotchas
+- Every query API call needs `withProject()`; a missing project is a 400, not an empty result.
+- Metrics are stored but not charted: query pages are logs and spans only.
+- No component tests: move logic worth testing into `shared/`.

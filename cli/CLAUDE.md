@@ -1,0 +1,44 @@
+# cli/
+
+The `houston` CLI: an npm workspace (bin `houston`, Node ≥ 22), commander + chalk, bundled by `build.mjs` (esbuild)
+with the `shared/` code it imports (filters, AST, URL state, waterfall, format) and `skills/houston/SKILL.md` (text
+loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, exit codes and route parity:
+`.claude/rules/cli.md`. User docs: `docs/cli.md`.
+
+## Files
+- `src/cli.ts` entry (NO_COLOR, EPIPE as a normal stop); `src/program.ts` `buildProgram()` (global `--json`,
+  `--project`, `--profile`, help text with filter syntax and exit codes) and `commandNames()`.
+- `src/context.ts` `makeCtx` → `Ctx`; the one error printer (exit code from `CliError`, JSON on stderr under `--json`,
+  stack with `HOUSTON_DEBUG`).
+- `src/config.ts`: `~/.config/houston/config.json` (or `$XDG_CONFIG_HOME/houston/`, or `HOUSTON_CONFIG`; dir 700, file
+  600): named profiles `{ url, token, tokenId, user, project }` and `current`. `HOUSTON_URL|TOKEN|PROJECT|PROFILE`
+  override. The default server is the placeholder `https://houston.example.com`. `redact()`.
+- `src/api.ts`: fetch with `Authorization: Bearer hsc_…`; the server's `{ error, message?, issues? }` becomes a
+  `CliError` with a hint and an exit code.
+- `src/output.ts`: dense tables, `inert()` for server text, `json()`.
+- `src/commands/`: `auth.ts` (login, logout, whoami, tokens, profiles, skill), `admin.ts` (projects, keys, users,
+  channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, trace, trace-errors, saved, ask),
+  `tail.ts` (WebSocket, NDJSON under `--json`, reconnects with backoff), `monitors.ts`, `send.ts` (one OTLP/JSON record
+  with an ingest key, `--key` or `HOUSTON_INGEST_KEY`).
+- `src/routes.ts` (the route → command manifest), `src/parity.ts` + `parity.test.ts`.
+
+## Login
+`houston login [--url]` runs the device-code flow (`worker/auth/CLAUDE.md`): it prints the URL and code, opens a
+browser unless `--no-browser`, polls, and saves the token in the current (or `--profile`) profile. Nothing listens on
+the CLI's machine, so it works over SSH. `logout` revokes the token on the server (`--local` only forgets it).
+
+## Testing
+`npm test` runs `src/api.test.ts` and `src/parity.test.ts`; `npx tsc -b` includes `cli/tsconfig.json` (which excludes
+the parity test: it imports the Worker). `npm run build` then `npm run cli -- --help` to try it.
+
+## Release
+- Steps: `npm version patch|minor` in `cli/` (or `npm version … --workspace cli` from the root, which also updates
+  `package-lock.json`), commit, then push a tag `cli-v<version>`: `git tag cli-v0.1.2 && git push origin cli-v0.1.2`.
+  `.github/workflows/publish-cli.yml` publishes. **Never run `npm publish` locally.**
+- The workflow (GitHub environment `npm`, also runnable by hand with `workflow_dispatch`) fails unless the tag equals
+  `cli-v` + `cli/package.json`'s version, then runs `npm ci`, `npm test`, `npx tsc -b` and `npm publish --access public`
+  with trusted publishing (OIDC, no token; provenance added by npm).
+- Versioning is semver. Any change to `--json` output shapes or exit codes is at least a minor bump.
+- Bump for any change under `cli/src/` or to the `shared/` code it bundles.
+- One-time setup: an npm trusted publisher for org `rocketflare-dev`, repo `houston`, workflow `publish-cli.yml`,
+  environment `npm` (`docs/cli.md` → Releasing).

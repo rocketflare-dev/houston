@@ -1,0 +1,52 @@
+# worker/
+
+The Worker: API route files (`*.ts` here), auth (`auth/`), logic and D1 access (`lib/`), the `Tail` object
+(`tail-do.ts`). Conventions: `.claude/rules/api.md`, `.claude/rules/database.md`.
+
+## index.ts (in this order)
+1. `export { Tail }`; `app = new Hono<AppEnv>().basePath('/api')`.
+2. `crossOriginWrite` check on every request without an `Authorization` header (403 `forbidden`).
+3. `signInMethods(env)` (warns once per isolate when no sign-in method is on).
+4. `/auth` (public: `auth/CLAUDE.md`).
+5. `requireUser`, then `/projects` (`projects.ts` `projectRefs`), `/cli-tokens`, `/admin` (`admin.ts`: `requireAdmin`;
+   users, plus `projectAdmin` and `channelAdmin`), `/tail` (`tail.ts`), `/monitors` and `/channels` (`monitors.ts`),
+   `/` → `query.ts` (`/query`, `/query/histogram`, `/query/ask` → `ask.ts`, `/traces/*`, `/facets/*`, `/services`,
+   `/saved-queries`).
+6. `notFound` → 404 `not_found`. The default export sends `/v1/*` to `ingest.ts`, the rest to `app`; `scheduled` runs
+   `runMonitors` in `waitUntil`.
+
+Every route and its CLI command: `cli/src/routes.ts`.
+
+## Route files
+| File | Routes | Notes |
+|---|---|---|
+| `admin.ts` | `/api/admin/users[/:id[/admin\|disable\|enable]]` | invite, make/remove admin, disable, enable, delete; 409 `last_admin` |
+| `projects.ts` | `GET /api/projects`; `/api/admin/projects[/:ref[/keys[/:keyId]]]` | everyone gets id, name, slug; settings and keys admin only |
+| `query.ts` | query, histogram, traces, facets, services, saved queries | `?project=` middleware; `worker/lib/query/CLAUDE.md` |
+| `ask.ts` | `POST /api/query/ask` | `worker/lib/ask/CLAUDE.md` |
+| `tail.ts`, `tail-do.ts` | `GET /api/tail` (WebSocket) | `worker/lib/tail/CLAUDE.md` |
+| `monitors.ts` | `/api/monitors…`, `GET /api/channels`, `/api/admin/channels…` | `worker/lib/monitors/CLAUDE.md` |
+| `ingest.ts` | `POST /v1/logs\|traces\|metrics` | below; pipeline in `shared/otlp/CLAUDE.md` |
+| `email.ts` | (none) | `sendEmail` (Resend) and the email templates (inline colours: mail clients can't read tokens) |
+
+## Projects and keys (`projects.ts`, `lib/projects.ts`, `lib/api-keys.ts`)
+Projects are shared by every signed-in user; `GET /api/projects` returns id, name and slug only (the switcher). A
+project `:ref` is its id or slug (`getProject`). Keys are `hs_` + 43 base64url chars, shown once on create, stored as
+SHA-256 with a 10-char `prefix`. Ingest calls `projectForKey(db, rawKey)` → `{ projectId, keyId } | null`, which
+stamps `last_used_at` at most once a minute.
+
+## Ingest (`ingest.ts`, `lib/otlp-body.ts`, `lib/ingest-stats.ts`)
+- OTLP/HTTP: `application/x-protobuf` or `application/json`, optional `gzip`; key as `Authorization: Bearer` or
+  `x-api-key`. Body cap 8 MiB on the wire and decompressed (`MAX_BODY`).
+- Answers in the request's encoding: 200 with `partialSuccess.rejected*` when rows were refused, else an empty
+  response. Errors are `google.rpc.Status`: 400 bad body, 401 key, 413 size, 415 type or encoding, 503 send failed.
+- `INGEST_MODE`: `fire-and-forget` (default, also for unknown values) answers 200 at once and sends in `waitUntil`
+  (failures logged and counted `failed`; a synchronous throw or missing binding counts too). `await` sends first; if
+  any send throws: 503 `UNAVAILABLE` with `Retry-After: 5`, rows counted `failed`, and the exporter retries the whole
+  request (rows from batches that went through arrive twice).
+- After the response: the `ingest_stats` upsert, and `forwardToTail` with the sent rows (logs, spans) when the project
+  is being tailed. Dev mode logs one line per request.
+
+## Gotchas
+- A route registered with `.all()` is invisible to the CLI parity check (it reads as middleware).
+- `app.request()` in tests skips the default export, so `/v1` tests use `exporter(t)` (it calls `worker.fetch`).

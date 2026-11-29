@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t">
+  <title id="t">houston</title>
+  <!-- the tracking dish; mount and feed arm in ink for a light background (README) -->
+  <style>svg{color:#3A2E2A}</style>
+  <g transform="translate(-20 -10)">
+    <path fill="#D9774F" d="M78 190C42 286 92 394 188 430C254 454 326 436 374 392L118 136C100 152 86 170 78 190Z"/>
+    <path fill="#F4F1E8" fill-opacity=".35" d="M124 210C106 272 136 338 196 362C236 378 280 371 313 349L144 180C135 189 128 199 124 210Z"/>
+    <path fill="currentColor" d="M226 296L300 222L316 238L242 312Z"/>
+    <circle cx="318" cy="216" r="26" fill="#F2C94C"/>
+    <path fill="currentColor" d="M210 410H306L344 470H172Z"/>
+    <path fill="none" stroke="#F2C94C" stroke-width="30" stroke-linecap="round" d="M360 146C386 160 404 182 410 210M378 76C428 98 464 142 474 196"/>
+  </g>
+</svg>

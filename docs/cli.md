@@ -178,4 +178,26 @@ repo).
   that isn't mapped, an entry for a route that's gone, or a command that doesn't exist. `npm run cli:parity` runs the
   same check in about 0.3 s, and the repo's Claude Code hook (`.claude/settings.json`) runs it after every edit
   under `worker/` or `cli/src/`.
-- Publishing (maintainers): `cd cli && npm publish --access public`. `prepublishOnly` builds it.
+
+## Releasing
+
+The CLI is published to npm by GitHub Actions (`.github/workflows/publish-cli.yml`), never from a laptop: don't run
+`npm publish` locally.
+
+1. Bump the version: `npm version patch` (or `minor`) in `cli/`, or `npm version patch --workspace cli` from the repo
+   root, which also updates `package-lock.json`.
+2. Commit the bump.
+3. Tag and push: `git tag cli-v0.1.2 && git push origin cli-v0.1.2` (the tag is `cli-v` + the new version).
+
+The workflow runs on `cli-v*` tags (or by hand, with `workflow_dispatch`) in the GitHub environment `npm`. It stops if
+the tag doesn't match `cli/package.json`'s version, then runs `npm ci`, `npm test` and `npx tsc -b`, and publishes with
+`npm publish --access public`. It uses npm trusted publishing (OIDC): no npm token is stored, and npm adds provenance
+itself.
+
+**Versioning.** Semver. A change to the shape of `--json` output or to an exit code is at least a minor bump: scripts
+and agents depend on both. Release whenever anything under `cli/src/` changes, or the `shared/` code the CLI bundles
+(filters, the query AST, URL state, waterfall, formatting).
+
+**One-time setup.** On npmjs.com, the package's trusted publisher is GitHub Actions with organisation
+`rocketflare-dev`, repository `houston`, workflow `publish-cli.yml` and environment `npm`; the repository needs an
+environment named `npm`.

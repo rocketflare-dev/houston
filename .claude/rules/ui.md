@@ -1,0 +1,62 @@
+---
+paths:
+  - src/**
+  - index.html
+  - public/**
+  - shared/colors.ts
+  - shared/chart.ts
+  - shared/format.ts
+  - shared/theme-contrast.test.ts
+---
+
+# UI Patterns
+
+React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUDE.md`.
+
+## Look (`src/theme.css`, `src/index.css`)
+- Themes `houston-dark` (default) and `houston-light`, daisyUI themes on the ember hue 35. The switch (`ThemeSwitch`,
+  in the rail and on the sign-in pages; `src/lib/theme.ts`, `src/store/theme.ts`) is system / light / dark, saved as
+  `hs:theme`; `index.html` applies it before first paint and follows `prefers-color-scheme` while it's system.
+- Type: IBM Plex Sans + JetBrains Mono (`@fontsource-variable`), 13px body; mono for ids, timestamps, durations, JSON.
+- Sharp and dense: radius 3px controls / 4px panels and popovers (`--radius-*` tokens), `.panel` = base-100 with a
+  1px base-300 border and no shadow, `btn-xs` / `btn-sm`, `input-sm`, `.table-dense` (26px rows, sticky head). The rail
+  (`.rail`, `--rail-*`) is a deep hue-35 tone.
+- Colour carries meaning only: state colours for severity and status (`.tone-*`, `shared/colors.ts`), `--series-1…5`
+  per service (stable by hash, distinct up to 5), primary for actions and selection. Nothing decorative.
+- **Colour literals live only in `src/theme.css`.** Components and `index.css` use daisyUI classes and `var(--…)`
+  tokens. The exceptions can't read tokens: the static art in `public/` (logo, favicon) and the email HTML in
+  `worker/email.ts`; the inlined
+  `LogoMark` uses `currentColor` and the `--logo-*` tokens. `shared/theme-contrast.test.ts` holds every pair to WCAG AA
+  (`.claude/rules/testing.md`): add a row for a new token.
+- Copy is English, inline (an internal tool, no i18n). No "AI" wording for Ask.
+
+## Routing and state
+- `src/lib/router.ts`: `parse(path)` → a `Route` union, `navigate(path, replace?)`, `onLinkClick` on every in-app
+  `<a href>` (plain left clicks only, so modified clicks open tabs), `useRoute()`, `useSearch()`. A new page is a
+  `Route` case, a `parse` rule and a case in `App.tsx`; admin-only pages go in `ADMIN_ONLY`.
+- zustand stores in `src/store/`: `session` (user, projects, current project in localStorage `hs:project`) and `theme`.
+  Keep server data out of stores: pages fetch with `useAsync(key, fn)` (`src/lib/useAsync.ts`, aborts on key change).
+- Query state lives in the URL, not in component state: `shared/query/url.ts` reads and writes it, so a search is
+  shareable and back/forward replays it. `useProjectParam` keeps `?project=` and the switcher in step; every API call
+  for a query route goes through `withProject()` (`src/lib/api.ts`).
+
+## Components and helpers
+- Reuse before writing: `FilterBar`, `AggControls`, `TimeRangePicker`, `TimeChart` / `HistogramPanel`, `Results`,
+  `RowDetail` / `Detail`, `Popover`, `States` (`Loading`, `Empty`, `ErrorState`), `Icon`.
+- Logic that can be pure goes in `shared/` with a test: chart maths (`shared/chart.ts`), waterfall layout
+  (`shared/waterfall.ts`), formatting (`shared/format.ts`), colours, URL state, field kinds. Components render.
+- Charts are hand-rolled SVG (`TimeChart`); no chart library.
+
+## Accessibility
+- Real elements: `<button>` for actions, `<a href>` for navigation, labelled inputs; icon-only buttons get an
+  `aria-label`. `Popover` closes on Esc (focus back to its trigger) and on an outside click; the drawer closes on Esc.
+- Keyboard paths stay working: `/` focuses search, Esc closes the drawer, arrows move through rows, ⌘K / Ctrl K opens
+  Ask. Focus rings use `--focus-ring` (contrast-tested); never remove an outline without a replacement.
+- State is never colour alone: severity and status also show their text.
+
+## CSS habits
+- daisyUI classes and Tailwind utilities first; a shared look becomes a small class in `src/index.css` using tokens.
+- Layout with grid and flex (`gap`, `minmax`, intrinsic sizing) rather than breakpoint ladders or wrapper divs; let
+  dense tables scroll inside their panel with sticky heads.
+- Inline `style` only for computed values: geometry (chart and waterfall positions) and a per-row token
+  (`background: var(--series-N)` via `seriesVar`), never a literal.

@@ -1,0 +1,59 @@
+---
+paths:
+  - worker/lib/query/**
+  - worker/lib/basin.ts
+  - worker/query.ts
+  - worker/lib/monitors/run.ts
+  - worker/lib/ask/**
+  - shared/query/**
+  - scripts/explain.ts
+  - scripts/match-parity.ts
+---
+
+# Query Patterns (Basin SQL)
+
+Measurements behind these rules: `docs/basin-spike.md`. Subsystem guides: `shared/query/CLAUDE.md` (the AST),
+`worker/lib/query/CLAUDE.md` (the compiler).
+
+## One SQL writer
+- `worker/lib/query/compile.ts` is the only code that writes Basin SQL. Everything else (routes, monitors, Ask, the
+  CLI) builds an AST (`querySchema`, `shared/query/ast.ts`) and asks the compiler. Request bodies are ASTs, never SQL;
+  the model in Ask fills a tool call that becomes an AST.
+- `basinQuery(basinConfig(env), sql, { json })` (`worker/lib/basin.ts`) is the only caller of the Basin SQL API.
+
+## Every query is bounded
+- `project_id = <the request's project>`: from `?project=` via middleware, never from the AST or a body. All projects
+  share one table per signal (the sink can't partition by project), so a missing filter leaks other projects' rows.
+- A `ts` window: AST ranges are ≤ 30 days; facets and services look back ≤ 7 days; a trace lookup is ± 1 h
+  (`TRACE_WINDOW_MS`) around a time hint. No unwindowed searches.
+- The `__ingest_ts` window `[from − 10 min, to + 60 min)` (`INGEST_MARGIN`, the one constant; the upper bound is left
+  out when it would be in the future). Rows land in ingest order, so this is what lets Basin prune files. Too tight
+  returns nothing, silently: don't tighten it without measuring.
+- A `LIMIT` capped at `HARD_LIMIT` (Basin's own cap is 10,000 rows).
+
+## Quoting
+Identifiers are always double-quoted (`ident`: metric columns are named `type`, `value`, `count`, `sum`, `min`,
+`max`); strings `'…'` with `''` doubling and no NUL (`str`); numbers must be finite (`num`); timestamps
+`TIMESTAMP '<RFC3339>Z'` (`ts`); the namespace must match `NS_RE`. Never build SQL by string concatenation outside
+these helpers.
+
+## Cost
+- A query costs its scan: bytes and files are recorded per query in `query_stats` (`recordQuery`, in `waitUntil`) with
+  a `QueryKind`. Add a kind for a new caller.
+- Latency is mostly a fixed round trip: ~2 s p50 and up to ~5 s p95 from Basin (spike), ~1.7–2 s p50 / 2.5–3 s p95
+  through the Worker (spike addendum). Run independent queries in parallel (rows and histogram), never in series.
+- Prefer `approx_distinct` / `approx_percentile_cont`; high-cardinality histogram series get a top-N CTE (a second
+  scan). Facets are cached in D1 (`facet_cache`, 5 min).
+- `metrics.files_scanned` doesn't count data files. Check pruning with `EXPLAIN` (free; shows files and MB):
+  `scripts/explain.ts` compares each compiled query's plan with the project filter alone. Run it after changing
+  `where`/`scope` or the margin.
+
+## Freshness
+Rows are visible ~70 s p50 / ~95 s p95 after ingest (60 s roll). Monitor windows end at `now − EVAL_LAG_MS` (3 min);
+the CLI says search lags 1–2 min; the live tail exists because of this.
+
+## Matcher parity
+`shared/query/match.ts` evaluates the same AST in memory for the tail and must agree with the compiled SQL. A new op,
+field kind or json extraction rule needs a fixture in `shared/query/match.fixtures.ts`: it runs in `match.test.ts`, in
+`compile.test.ts` (the compiled `filterClauses` on SQLite with Basin's functions modelled) and against Basin itself
+with `scripts/match-parity.ts`.
