@@ -3,7 +3,7 @@
 // no values leave).
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
-import { recordGenAi, traceGenAi } from '../src/genai.ts'
+import { genAiSpanSink, recordGenAi, traceGenAi } from '../src/genai.ts'
 import { houstonMiddleware } from '../src/hono.ts'
 import { createHouston, houstonOptionsFromEnv, withRequest } from '../src/index.ts'
 import { createMetrics, DB_DURATION_BUCKETS, type HistogramPoint, HTTP_DURATION_BUCKETS, type MetricData, OVERFLOW } from '../src/metrics.ts'
@@ -220,6 +220,25 @@ describe('export', () => {
     await a.request('http://shop.example.test/api/orders/7')
     await a.request('http://shop.example.test/api/orders/8')
     expect(metricPosts(rec)).toHaveLength(2)
+  })
+
+  it('spans through genAiSpanSink (exportSpans) record gen_ai metrics too', async () => {
+    const rec = recordingFetch()
+    const houston = createHouston({ ...OPTIONS, fetch: rec.fetchImpl })
+    const sink = genAiSpanSink(houston)
+    await sink([
+      {
+        traceId: 'a'.repeat(32),
+        spanId: 'c'.repeat(16),
+        name: 'chat claude-haiku-4-5',
+        kind: 'llm',
+        startTime: 1_000,
+        endTime: 1_500,
+        status: 'ok',
+        attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.provider.name': 'anthropic', 'gen_ai.request.model': 'claude-haiku-4-5', 'gen_ai.usage.input_tokens': 1_000, 'gen_ai.usage.output_tokens': 100 },
+      },
+    ])
+    expect(metricNames(rec)).toEqual(expect.arrayContaining(['gen_ai.client.operation.duration', 'gen_ai.client.token.usage', 'houston.gen_ai.cost']))
   })
 
   it('withRequest records the route only when given one', async () => {

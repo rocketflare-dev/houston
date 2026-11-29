@@ -24,7 +24,7 @@ import { type GenAiPricing, pricingLookup } from './pricing.ts'
 /** `telemetry.sdk.name` and the instrumentation scope name. */
 export const SDK_NAME = '@rocketflare/houston-otel'
 /** `telemetry.sdk.version`; kept equal to package.json's version by a test. */
-export const SDK_VERSION = '0.2.0'
+export const SDK_VERSION = '0.2.1'
 
 /** What `createHouston` needs. `houstonOptionsFromEnv` builds it from a Worker's env. */
 export interface HoustonOptions {
@@ -464,7 +464,17 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
     },
     exportSpans(spans) {
       if (spans.length === 0) return Promise.resolve()
-      return send([], spans).catch(() => {})
+      // foreign spans (a tracer's gen_ai spans through genAiSpanSink) feed the metrics too
+      if (metrics) {
+        for (const s of spans) {
+          try {
+            metrics.recordSpan(s)
+          } catch {
+            // a metric is never worth a throw
+          }
+        }
+      }
+      return send([], spans, dueMetrics(false)).catch(() => {})
     },
   }
 }
