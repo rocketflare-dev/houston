@@ -1,6 +1,7 @@
 // Home's ask box: a question becomes a cross-project notebook named after it, opened with `?ask=` (the notebook page
-// sends it once, then drops it from the URL). Hidden until notebooks ship (ASK_ENABLED in pages/Home.tsx).
+// sends it once, then drops it from the URL).
 import { useState } from 'react'
+import { nameFromQuestion } from '../../shared/cube-items'
 import { errorText } from '../lib/api'
 import { createItem } from '../lib/dashboards'
 import { navigate } from '../lib/router'
@@ -18,7 +19,7 @@ export function HomeAsk() {
     setBusy(true)
     setError(null)
     try {
-      const nb = await createItem('notebooks', { name: question.slice(0, 200), projectId: null })
+      const nb = await createItem('notebooks', { name: nameFromQuestion(question), projectId: null })
       navigate(`/notebooks/${nb.id}?ask=${encodeURIComponent(question)}`)
     } catch (err) {
       setError(errorText(err))
@@ -26,13 +27,13 @@ export function HomeAsk() {
     }
   }
   return (
-    <form className="mx-auto flex w-full max-w-3xl flex-col gap-1.5" onSubmit={submit} role="search">
-      <label htmlFor="home-ask" className="text-[15px] font-semibold">
+    <form className="mx-auto flex w-full max-w-3xl flex-col gap-2 py-4" onSubmit={submit} role="search">
+      <label htmlFor="home-ask" className="text-center text-[22px] font-semibold">
         {ASK_PROMPT}
       </label>
       <div className="flex gap-2">
-        <input id="home-ask" className="input w-full" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about errors, latency or traffic across every project" disabled={busy} />
-        <button type="submit" className="btn btn-primary" disabled={busy || !q.trim()}>
+        <input id="home-ask" className="input input-lg w-full" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about errors, latency or traffic across every project" disabled={busy} />
+        <button type="submit" className="btn btn-lg btn-primary" disabled={busy || !q.trim()}>
           Ask
         </button>
       </div>

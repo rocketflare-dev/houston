@@ -41,3 +41,12 @@ export function groupByOwner<T extends Pick<CubeItemSummary, 'createdBy' | 'buil
 
 /** The owner as shown on a row: "Houston" for builtin rows, the user's email, or "—" when the user is gone. */
 export const ownerLabel = (i: Pick<CubeItemSummary, 'createdBy' | 'builtin'>) => (i.builtin ? 'Houston' : (i.createdBy?.email ?? '—'))
+
+/** A notebook named after the question that starts it: one line, cut at a word near `max` with an ellipsis. */
+export function nameFromQuestion(q: string, max = 80): string {
+  const line = q.replace(/\s+/g, ' ').trim()
+  if (line.length <= max) return line
+  const cut = line.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  return (space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?-]+$/, '') + '…'
+}

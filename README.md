@@ -27,6 +27,9 @@ Sign-in is by emailed link or Google, invite only.
 - **Traces:** recent traces, a waterfall per trace with each span's logs alongside.
 - **Dashboards:** shared charts over logs, spans and metrics, across projects or for one, editable by everyone;
   Houston overview is the default (requests, errors, latency, logs and metrics at a glance).
+- **Notebooks:** ask a question ("Houston, do we have a problem?" on Home, or `houston notebook ask`) and get an
+  answer with the queries, charts and notes behind it, over one project or all of them (Workers AI); save one as a
+  dashboard.
 - **Services:** spans, error rate, p50 and p95 latency and error logs per service, linked to Explorer and Traces.
 - **Live tail:** logs and spans as they arrive, with the same filters as the Explorer.
 - **Monitors:** thresholds on any aggregate, per group, checked every minute; alerts by email or Slack, with history
@@ -111,7 +114,7 @@ On top of that:
   A monitor checked every minute is about $1.10/month, and every 5 minutes about $0.22.
 - **Searching** in the app or the CLI is about $0.000025 a query (at the minimum), and a page view runs two or three.
   A thousand queries a day is about $0.75/month.
-- **Ask** is one Workers AI call, about $0.001 a question. **Live tail** costs nothing when nobody is watching.
+- **Ask** is one Workers AI call, about $0.001 a question. A **notebook** question is several (one per turn, up to 8) plus the queries it runs. **Live tail** costs nothing when nobody is watching.
 
 At high volume the costs come from the ingest requests and bytes. Trim noisy attributes, or turn SQL text off with
 `HOUSTON_DB_QUERY_TEXT=false`, to send less. The figures use Cloudflare's published prices as of late 2026:

@@ -30,7 +30,8 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   `worker/email.ts`; the inlined
   `LogoMark` uses `currentColor` and the `--logo-*` tokens. `shared/theme-contrast.test.ts` holds every pair to WCAG AA
   (`.claude/rules/testing.md`): add a row for a new token.
-- Copy is English, inline (an internal tool, no i18n). No "AI" wording for Ask.
+- Copy is English, inline (an internal tool, no i18n). No "AI" wording for Ask or notebooks (drizzle-cube's notebook
+  copy is overridden through `translations` in `components/CubeRoot.tsx`).
 
 ## Routing and state
 - `src/lib/router.ts`: `parse(path)` → a `Route` union, `navigate(path, replace?)`, `onLinkClick` on every in-app

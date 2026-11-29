@@ -106,3 +106,6 @@ export function rangeHint(r: TimeRange, now: number): { from: string; to: string
   const w = snapWindow(resolveRange(r, now))
   return { from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString() }
 }
+
+/** The X-Houston-Range header value: relative stays relative (the server resolves it per request, so a refresh moves on). */
+export const rangeHeader = (r: TimeRange) => ('last' in r ? `last=${r.last}` : `from=${r.from}&to=${r.to}`)

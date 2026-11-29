@@ -51,6 +51,7 @@ paths:
 | 0011 | `query_stats` (rebuilt) | `project_id` nullable, same FK (ON DELETE CASCADE) and index |
 | 0012 | `dashboards` | name, description, project_id (NULL = cross-project; ON DELETE CASCADE), config_json (drizzle-cube), builtin (unique name of houston's own, e.g. `overview`), created_by (ON DELETE SET NULL). Visible to everyone |
 | 0012 | `notebooks` | the same without builtin; config_json holds blocks and messages |
+| 0013 | `ask_calls` (rebuilt) | `project_id` nullable (a cross-project notebook question), `kind` (`ask` \| `notebook`), `turns`; index on user, kind, at |
 
 ## Tests
 `worker/lib/test-d1.ts`: `migratedDb()` is an in-memory node:sqlite database with every file in `migrations/` applied

@@ -55,7 +55,10 @@
     // the model behind "Describe what you want to see" (POST /api/query/ask): a Workers AI @cf/ id with tool calling,
     // picked by scripts/ask-bench.ts (docs/ask-bench.md). Empty = the default in worker/ask.ts.
     "AI_MODEL": "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    // questions per user per minute for POST /api/query/ask (429 with Retry-After beyond it); empty or invalid = 20
+    // the model behind notebooks (POST /api/cube/agent/chat, drizzle-cube's agent): a Workers AI @cf/ id with tool
+    // calling, picked by scripts/notebook-bench.ts (docs/notebook-bench.md). Empty = the default in worker/lib/cube/agent.ts.
+    "NOTEBOOK_MODEL": "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+    // questions per user per minute, for Ask and for notebooks each (429 with Retry-After beyond it); empty or invalid = 20
     "ASK_RATE_PER_MIN": "20",
     // seconds a cube result stays in the CACHE KV (default 60; KV's minimum expiry). Basin data lands ~70 s after
     // ingest, so a minute of cache costs no freshness. Refresh / houston cube query --no-cache skip it.

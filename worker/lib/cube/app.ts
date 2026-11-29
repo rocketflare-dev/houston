@@ -2,7 +2,7 @@
 // run through basinQuery (recorded in query_stats as 'cube'), and the cube Hono app the routes in worker/cube.ts
 // forward to. Results are cached in Workers KV (CACHE; in memory without it), keyed by the projects and window.
 import { createCubeApp } from 'drizzle-cube/adapters/hono'
-import { MemoryCacheProvider, SemanticLayerCompiler, type CacheProvider } from 'drizzle-cube/server'
+import { MemoryCacheProvider, SemanticLayerCompiler, type AgentConfig, type CacheProvider } from 'drizzle-cube/server'
 import { basinConfig, basinQuery, BasinError, recordQuery } from '../basin'
 import { getProject, listProjectRefs } from '../projects'
 import { basinDrizzle, type BasinRun } from './basin-drizzle'
@@ -17,6 +17,8 @@ export const CUBE_BASE = '/api/cube'
 export const PROJECT_HEADER = 'X-Houston-Project'
 /** The window for queries that state none (a dashboard's time range): `last=24h` or `from=<ms>&to=<ms>`. */
 export const RANGE_HEADER = 'X-Houston-Range'
+/** Dev only: the notebook model for this request (scripts/notebook-bench.ts). */
+export const MODEL_HEADER = 'X-Houston-Model'
 
 /** The URL's search, with the range header's `last` / `from` / `to` when the URL has none of its own. */
 export function windowSearch(search: URLSearchParams, header: string | undefined): URLSearchParams {
@@ -60,7 +62,8 @@ export function requestQueries(path: string, search: URLSearchParams, body: stri
       return null
     }
   }
-  if (path.endsWith('/meta')) return []
+  // a chat carries a message, not a query: its window is the range header's (or the URL's, else 24 h)
+  if (path.endsWith('/meta') || path.endsWith('/agent/chat')) return []
   const v = body === undefined ? parse(search.get('query')) : parse(body)
   if (!v || typeof v !== 'object') return []
   const o = v as { query?: unknown; queries?: unknown }
@@ -89,9 +92,10 @@ export async function cubeContext(
 
 /**
  * The cube app for one request. `failure()` is the BasinError a query hit, if any: drizzle-cube answers it as a 500
- * with the message, and the route rethrows it so onError maps it like every other Basin error.
+ * with the message, and the route rethrows it so onError maps it like every other Basin error. `agent` turns on
+ * `POST /agent/chat` (the notebook agent, worker/lib/cube/agent.ts); its tools query under the same `ctx`.
  */
-export function cubeApp(env: Env, ctx: CubeContext, waitUntil: (p: Promise<unknown>) => void) {
+export function cubeApp(env: Env, ctx: CubeContext, waitUntil: (p: Promise<unknown>) => void, agent?: AgentConfig) {
   let failure: BasinError | null = null
   // a cross-project request is booked as NULL: every project
   const projectId = ctx.scope === 'project' ? ctx.projectIds[0] : null
@@ -113,7 +117,7 @@ export function cubeApp(env: Env, ctx: CubeContext, waitUntil: (p: Promise<unkno
     }
   }
   const semanticLayer = semanticLayerFor(env.BASIN_NAMESPACE || 'houston', run, { provider: cacheProvider(env), ttlMs: cacheTtlMs(env) })
-  const app = createCubeApp({ semanticLayer, extractSecurityContext: () => ctx, basePath: CUBE_BASE, mcp: { enabled: false } })
+  const app = createCubeApp({ semanticLayer, extractSecurityContext: () => ctx, basePath: CUBE_BASE, mcp: { enabled: false }, ...(agent && { agent }) })
   return { app, failure: () => failure }
 }
 

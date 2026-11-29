@@ -8,6 +8,7 @@ import { act, type Ctx } from '../context.ts'
 import { CliError, EXIT } from '../errors.ts'
 import { day, fields, table } from '../output.ts'
 import { readQuery } from './cube.ts'
+import { registerNotebookAsk } from './notebook.ts'
 
 type Kind = { cmd: 'dashboards' | 'notebooks'; one: 'dashboard' | 'notebook'; path: string; page: string }
 const KINDS: Kind[] = [
@@ -143,7 +144,9 @@ function register(program: Command, k: Kind) {
 }
 
 export function registerDashboards(program: Command) {
-  const [dash] = KINDS.map((k) => register(program, k))
+  const [dash, notebooks] = KINDS.map((k) => register(program, k))
+  // `houston notebook ask` reads better than `notebooks ask`; both work
+  registerNotebookAsk(notebooks.alias('notebook'))
   dash
     .command('reset <id>')
     .description('put houston’s own dashboard (Houston overview) back as shipped')

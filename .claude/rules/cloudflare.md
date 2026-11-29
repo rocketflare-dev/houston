@@ -33,7 +33,7 @@ SQLite-backed, migration tag `v1`), `AI` (Workers AI), `CACHE` (KV: cube query r
   wrangler commands take `--config wrangler.production.jsonc` (secrets too: `wrangler secret put <NAME> --config …`).
 - Dev: `.dev.vars` (gitignored; template `.dev.vars.example`) overrides vars and holds secrets.
 - Vars: `APP_URL`, `EMAIL_FROM`, `ADMIN_EMAIL`, `INGEST_MODE`, `CF_ACCOUNT_ID`, `BASIN_BUCKET`, `BASIN_NAMESPACE`,
-  `AI_MODEL`, `ASK_RATE_PER_MIN`, `CUBE_CACHE_TTL_S`, `GOOGLE_CLIENT_ID`, `GOOGLE_ALLOWED_DOMAINS`, `MAGIC_LINKS_ENABLED`. Secrets:
+  `AI_MODEL`, `NOTEBOOK_MODEL`, `ASK_RATE_PER_MIN`, `CUBE_CACHE_TTL_S`, `GOOGLE_CLIENT_ID`, `GOOGLE_ALLOWED_DOMAINS`, `MAGIC_LINKS_ENABLED`. Secrets:
   `RESEND_API_KEY`, `BASIN_SQL_TOKEN` (SQL Read + R2 read), `GOOGLE_CLIENT_SECRET`. A new one goes in
   `wrangler.jsonc` (with a comment), `.dev.vars.example`, `deploy.example.jsonc` if production must set it, and
   `docs/self-host.md`.

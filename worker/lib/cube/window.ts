@@ -92,7 +92,7 @@ export function dateRange(v: unknown, now: number): Window | null {
 type Q = { timeDimensions?: unknown; filters?: unknown }
 
 /** Every range a query states for a time member, through and/or groups. */
-function stated(q: Q, now: number): Window[] {
+export function stated(q: Q, now: number): Window[] {
   const out: Window[] = []
   const add = (w: Window | null) => void (w && out.push(w))
   if (Array.isArray(q.timeDimensions))

@@ -8,6 +8,7 @@ import 'drizzle-cube/client/styles.css'
 import { toHex } from '../../shared/contrast'
 import { HOUSTON_PALETTE } from '../../shared/dashboards/overview'
 import type { TimeRange } from '../../shared/query/ast'
+import { rangeHeader } from '../../shared/query/range'
 import { currentTheme, watchTheme } from '../lib/theme'
 
 const SERIES = 8
@@ -57,8 +58,21 @@ const features = {
 }
 const MODES = ['rows' as const]
 
-/** The X-Houston-Range value: relative stays relative (the server resolves it per request, so a refresh moves on). */
-export const rangeHeader = (r: TimeRange) => ('last' in r ? `last=${r.last}` : `from=${r.from}&to=${r.to}`)
+/** drizzle-cube's notebook copy in houston's words (no "AI" wording; examples about telemetry). */
+const TRANSLATIONS = {
+  'notebook.aiAssistant': 'Questions',
+  'notebook.emptyState.title': 'Ask about your telemetry',
+  'notebook.emptyState.description': 'Questions are answered from logs, spans and metrics in the top bar’s time range, with charts in the notebook.',
+  'notebook.emptyState.example1': '"Which services had the most errors?"',
+  'notebook.emptyState.example2': '"p95 latency by service over time"',
+  'notebook.emptyState.example3': '"What are the slowest routes?"',
+  'notebook.chatInput.placeholder': 'Ask about errors, latency, traffic…',
+  'notebook.canvas.emptyDescription': 'Ask a question on the right: the charts and notes that answer it appear here.',
+  'notebook.collapsed.expandChat': 'Show the questions',
+  'notebook.collapsed.aiChat': 'Questions',
+}
+
+export { rangeHeader }
 
 /** `project`: the item's project id when it is project-scoped (the cube routes then cover that project only).
  *  `range`: the window for queries that state none. */
@@ -71,7 +85,7 @@ export function CubeRoot({ project, range, children }: { project: string | null;
   // one provider (and query client) per scope and window: the client's cache keys are the queries alone, so another
   // scope or window must never be served this one's results
   return (
-    <CubeProvider key={`${project ?? 'cross'}|${win}`} apiOptions={apiOptions} features={features} dashboardModes={MODES} locale="en-GB">
+    <CubeProvider key={`${project ?? 'cross'}|${win}`} apiOptions={apiOptions} features={features} dashboardModes={MODES} locale="en-GB" translations={TRANSLATIONS}>
       {children}
     </CubeProvider>
   )

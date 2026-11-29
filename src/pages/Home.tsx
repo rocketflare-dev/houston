@@ -1,5 +1,5 @@
-// Home (/): where to go next, dense and calm. The ask box sits on top once notebooks ship (ASK_ENABLED); below it
-// link cards: Explore, Dashboards (the default, then the latest), Monitors (firing in the current project).
+// Home (/): where to go next, dense and calm. The ask box on top (a question becomes a cross-project notebook); below
+// it link cards: Explore, Dashboards (the default, then the latest), Monitors (firing in the current project), Notebooks.
 // Existing list routes only. Old Explorer links (/?<state>) are redirected before this renders (App.tsx).
 import type { ReactNode } from 'react'
 import { formatAgo } from '../../shared/format'
@@ -13,8 +13,6 @@ import { onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useSession } from '../store/session'
 
-/** The ask box and the Notebooks card: on with the notebook pages (Phase 3). */
-const ASK_ENABLED = false
 const RECENT = 5
 
 const EXPLORE = [
@@ -80,7 +78,8 @@ function Notebooks() {
   const r = useAsync('home|notebooks', (signal) => api<Lists>('/notebooks', { signal }))
   const recent = r.data ? [...r.data.mine, ...r.data.others].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT) : []
   return (
-    <Card title="Notebooks">
+    <Card title="Notebooks" action={<a href="/notebooks" onClick={onLinkClick} className="link link-hover text-[12px]">All notebooks</a>}>
+      {r.error ? <Note>{errorText(r.error)}</Note> : null}
       {recent.map((n) => (
         <Row key={n.id} href={itemHref('notebooks', n.id)} label={n.name} extra={<span className="text-muted font-mono text-[11px]">{formatAgo(n.updatedAt)}</span>} />
       ))}
@@ -126,8 +125,7 @@ export function Home() {
       <PageHeader title="Home" />
       <div className="min-h-0 flex-1 overflow-auto p-4">
         <div className="mx-auto flex max-w-6xl flex-col gap-4">
-          {/* the ask box's slot */}
-          {ASK_ENABLED && <HomeAsk />}
+          <HomeAsk />
           <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]">
             <Card title="Explore">
               {EXPLORE.map((e) => (
@@ -136,7 +134,7 @@ export function Home() {
             </Card>
             <Dashboards />
             <Monitors />
-            {ASK_ENABLED && <Notebooks />}
+            <Notebooks />
           </div>
         </div>
       </div>

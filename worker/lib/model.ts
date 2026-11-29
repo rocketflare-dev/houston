@@ -1,15 +1,23 @@
 // Every model call goes through runModel. It dispatches on the model id's prefix; v1 runs `@cf/` ids on the
 // Workers AI binding. Callers pass messages and tools, and get back a normalised result: text and tool calls whose
-// arguments are always parsed (objects), whatever shape the model answered in.
+// arguments are always parsed (objects), whatever shape the model answered in. Multi-turn tool use: an assistant
+// message carries the tool calls it made (with their ids), and a `tool` message answers one of them.
 
-export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+export type ChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string; toolCalls?: ToolCall[] }
+  | { role: 'tool'; toolCallId: string; content: string }
 export type Tool = { name: string; description: string; parameters: Record<string, unknown> }
 /** auto: the model decides; required: some tool; a name: that tool. */
 export type ToolChoice = 'auto' | 'required' | { name: string }
 
 export type ModelRequest = { model: string; messages: ChatMessage[]; tools?: Tool[]; toolChoice?: ToolChoice; maxTokens?: number; temperature?: number }
-export type ToolCall = { name: string; arguments: unknown }
-export type ModelResult = { model: string; text: string; toolCalls: ToolCall[]; ms: number }
+/** `id` as the model gave it (absent in some shapes): an answer to the call quotes it. */
+export type ToolCall = { id?: string; name: string; arguments: unknown }
+export type Usage = { inputTokens?: number; outputTokens?: number }
+/** `finish`: why the model stopped, normalised: stop, tool_calls or length (cut off by maxTokens). */
+export type Finish = 'stop' | 'tool_calls' | 'length'
+export type ModelResult = { model: string; text: string; toolCalls: ToolCall[]; ms: number; finish?: Finish; usage?: Usage }
 
 export type ModelErrorKind = 'unsupported_model' | 'not_configured' | 'unavailable' | 'bad_response'
 export class ModelError extends Error {
@@ -51,7 +59,7 @@ export const modelRunner =
 async function workersAi(env: ModelEnv, req: ModelRequest) {
   if (!env.AI) throw new ModelError('not_configured', 'the AI binding is missing')
   const input: Record<string, unknown> = {
-    messages: req.messages,
+    messages: req.messages.map(wireMessage),
     max_tokens: req.maxTokens ?? 1500,
     temperature: req.temperature ?? 0,
   }
@@ -64,25 +72,85 @@ async function workersAi(env: ModelEnv, req: ModelRequest) {
   return normaliseWorkersAi(out)
 }
 
+/** A message in the OpenAI-style chat shape every Workers AI tool-calling model takes. */
+function wireMessage(m: ChatMessage): Record<string, unknown> {
+  if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: m.content }
+  if (m.role === 'assistant' && m.toolCalls?.length)
+    return {
+      role: 'assistant',
+      content: m.content,
+      tool_calls: m.toolCalls.map((c, i) => ({ id: c.id ?? `call_${i}`, type: 'function', function: { name: c.name, arguments: typeof c.arguments === 'string' ? c.arguments : JSON.stringify(c.arguments ?? {}) } })),
+    }
+  return { role: m.role, content: m.content }
+}
+
 /**
- * Workers AI answers in one of two shapes: OpenAI-style `{choices: [{message: {content, tool_calls}}]}` (arguments a
- * JSON string), or `{response, tool_calls: [{name, arguments}]}` (arguments an object, or `{function: {…}}`).
+ * Workers AI answers in one of three shapes: OpenAI-style `{choices: [{message: {content, tool_calls}}]}` (arguments a
+ * JSON string, `finish_reason`, `usage`; most models now), `{response, tool_calls: [{name, arguments}]}` (arguments an
+ * object, or `{function: {…}}`; no ids), or the Responses shape (`{output: [{type: 'function_call', call_id, name,
+ * arguments}, {type: 'message', content: [{type: 'output_text', text}]}]}`, gpt-oss given `input`). Calls without an id
+ * get `call_<n>`, so a multi-turn caller can always answer them.
  */
-export function normaliseWorkersAi(out: unknown): { text: string; toolCalls: ToolCall[] } {
+export function normaliseWorkersAi(out: unknown): { text: string; toolCalls: ToolCall[]; finish?: Finish; usage?: Usage } {
   if (!out || typeof out !== 'object') throw new ModelError('bad_response', 'empty answer')
   const o = out as Record<string, unknown>
+  if (Array.isArray(o.output) && !o.choices) return normaliseResponses(o)
   const choice = Array.isArray(o.choices) ? (o.choices[0] as Record<string, unknown> | undefined) : undefined
   const msg = (choice?.message ?? {}) as Record<string, unknown>
   const text = typeof msg.content === 'string' ? msg.content : typeof o.response === 'string' ? o.response : o.response && typeof o.response === 'object' ? JSON.stringify(o.response) : ''
-  const raw = (Array.isArray(msg.tool_calls) ? msg.tool_calls : Array.isArray(o.tool_calls) ? o.tool_calls : []) as unknown[]
+  // the choices' calls carry ids; some models repeat them at the top level without
+  const raw = (Array.isArray(msg.tool_calls) && msg.tool_calls.length ? msg.tool_calls : Array.isArray(o.tool_calls) ? o.tool_calls : []) as unknown[]
   const toolCalls: ToolCall[] = []
   for (const c of raw) {
     if (!c || typeof c !== 'object') continue
     const fn = ((c as Record<string, unknown>).function ?? c) as Record<string, unknown>
     if (typeof fn.name !== 'string') continue
-    toolCalls.push({ name: fn.name, arguments: parseArgs(fn.arguments) })
+    const id = (c as Record<string, unknown>).id
+    toolCalls.push({ ...(typeof id === 'string' && id && { id }), name: fn.name, arguments: parseArgs(fn.arguments) })
   }
-  return { text, toolCalls }
+  return withIds({ text, toolCalls, finish: finishOf(choice?.finish_reason, toolCalls), usage: usageOf(o.usage) })
+}
+
+function normaliseResponses(o: Record<string, unknown>) {
+  let text = ''
+  const toolCalls: ToolCall[] = []
+  for (const item of o.output as Record<string, unknown>[]) {
+    if (!item || typeof item !== 'object') continue
+    if (item.type === 'function_call' && typeof item.name === 'string') {
+      const id = item.call_id ?? item.id
+      toolCalls.push({ ...(typeof id === 'string' && id && { id }), name: item.name, arguments: parseArgs(item.arguments) })
+    } else if (item.type === 'message' && Array.isArray(item.content)) {
+      for (const part of item.content as Record<string, unknown>[]) if (part?.type === 'output_text' && typeof part.text === 'string') text += part.text
+    }
+  }
+  const incomplete = o.status === 'incomplete' && (o.incomplete_details as { reason?: string } | undefined)?.reason === 'max_output_tokens'
+  return withIds({ text, toolCalls, finish: incomplete ? 'length' : finishOf(undefined, toolCalls), usage: usageOf(o.usage) })
+}
+
+function finishOf(reason: unknown, calls: ToolCall[]): Finish {
+  if (calls.length) return 'tool_calls'
+  return reason === 'length' ? 'length' : 'stop'
+}
+
+function usageOf(u: unknown): Usage | undefined {
+  if (!u || typeof u !== 'object') return undefined
+  const x = u as Record<string, unknown>
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+  const inputTokens = n(x.prompt_tokens) ?? n(x.input_tokens)
+  const outputTokens = n(x.completion_tokens) ?? n(x.output_tokens)
+  return inputTokens === undefined && outputTokens === undefined ? undefined : { inputTokens, outputTokens }
+}
+
+/** Ids for calls that came without one, unique within the answer. */
+function withIds<T extends { toolCalls: ToolCall[] }>(r: T): T {
+  const used = new Set(r.toolCalls.map((c) => c.id).filter(Boolean))
+  let n = 0
+  for (const c of r.toolCalls) {
+    if (c.id) continue
+    while (used.has(`call_${n}`)) n++
+    c.id = `call_${n++}`
+  }
+  return r
 }
 
 const parseArgs = (a: unknown): unknown => {

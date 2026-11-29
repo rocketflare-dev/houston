@@ -95,7 +95,9 @@ first monitors.
   database), `INGEST_MODE` (`fire-and-forget`, the default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with
   the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns
   "Describe what you want to see" into a query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding,
-  no other keys), `ASK_RATE_PER_MIN` (questions per user per minute, default 20), `CUBE_CACHE_TTL_S` (seconds a cube
+  no other keys), `NOTEBOOK_MODEL` (the Workers AI model that answers notebook questions with charts; it needs
+  multi-turn tool calling, see `docs/notebook-bench.md`), `ASK_RATE_PER_MIN` (questions per user per minute, default
+  20, for Ask and notebooks each), `CUBE_CACHE_TTL_S` (seconds a cube
   result stays in the `CACHE` KV, default 60), `GOOGLE_CLIENT_ID` and
   `GOOGLE_ALLOWED_DOMAINS` (Google sign-in, below), `MAGIC_LINKS_ENABLED` (`"false"` turns emailed sign-in links off;
   below).

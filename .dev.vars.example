@@ -15,7 +15,9 @@ BASIN_NAMESPACE=houston
 BASIN_SQL_TOKEN=
 # the model for POST /api/query/ask (a Workers AI @cf/ id with tool calling; docs/ask-bench.md)
 AI_MODEL=@cf/mistralai/mistral-small-3.1-24b-instruct
-# questions per user per minute for POST /api/query/ask (default 20)
+# the model for notebooks (POST /api/cube/agent/chat; a Workers AI @cf/ id with tool calling; docs/notebook-bench.md)
+NOTEBOOK_MODEL=@cf/deepseek-ai/deepseek-v4.1-flash-1017
+# questions per user per minute, for POST /api/query/ask and for notebooks each (default 20)
 ASK_RATE_PER_MIN=20
 # seconds a cube result (/api/cube) stays cached in the CACHE KV (default 60, KV's minimum)
 CUBE_CACHE_TTL_S=60

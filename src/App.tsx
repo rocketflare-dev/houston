@@ -12,6 +12,8 @@ import { Explorer } from './pages/Explorer'
 import { Home } from './pages/Home'
 import { Dashboards } from './pages/Dashboards'
 import { Dashboard } from './pages/Dashboard'
+import { Notebooks } from './pages/Notebooks'
+import { Notebook } from './pages/Notebook'
 import { legacyExplorerRedirect } from '../shared/query/url'
 import { Traces } from './pages/Traces'
 import { Trace } from './pages/Trace'
@@ -35,6 +37,10 @@ function Page({ route }: { route: Route }) {
       return <Dashboards />
     case 'dashboard':
       return <Dashboard key={route.id} id={route.id} />
+    case 'notebooks':
+      return <Notebooks />
+    case 'notebook':
+      return <Notebook key={route.id} id={route.id} />
     case 'explorer':
       return <Explorer />
     case 'traces':

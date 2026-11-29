@@ -1,92 +1,102 @@
-# worker/lib/cube/
+# src/
 
-The semantic layer: drizzle-cube on Basin SQL, behind `/api/cube/*` (`worker/cube.ts`). drizzle-cube is the second
-writer of Basin SQL (`.claude/rules/query.md`); everything here exists to keep it to the same bounds as `compile.ts`.
-drizzle-orm is used only to declare the Basin tables and build queries on them, never for D1.
+The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib/router.ts`), sends signed-out users to
+`/login?returnTo=` and non-admins away from `ADMIN_ONLY` pages. Patterns (look, router, state, a11y):
+`.claude/rules/ui.md`. Pure helpers it uses live in `shared/` with tests.
 
-## Files
-- `basin-drizzle.ts`: drizzle's `pg-proxy` driver on a `BasinRun`. `inlineParams` turns `$n` into literals (Basin has
-  no bound parameters; strings `''`-doubled, NUL refused, dates `TIMESTAMP '…Z'`, quoted text untouched),
-  `rewriteForBasin` emulates OFFSET (`LIMIT n+m`, then drops m rows) and caps a trailing LIMIT at `HARD_LIMIT`,
-  `rowsToArrays` gives typed selects (method `all`) positional rows in the response schema's column order (`columns`
-  from `basinQuery`), `explainRows` turns Basin's one `plan` row into the `QUERY PLAN` lines drizzle-cube reads.
-- `tables.ts`: `pgSchema(BASIN_NAMESPACE)` declarations mirroring `basin/*_v1.schema.json` plus `__ingest_ts`
-  (camelCase keys, snake_case columns; timestamps in `string` mode, so Basin's RFC3339 passes through; json columns as
-  text). Built once per namespace (`NS_RE`).
-- `window.ts` (pure): `requestWindow(queries, search, now)`: the union of the ranges the request's queries state
-  (`timeDimensions[].dateRange` and `compareDateRange`, `inDateRange` filters on a `*.ts` member, through and/or), else
-  `?from&to` / `?last` (`rangeFromSearch`; `worker/cube.ts` fills these from the `X-Houston-Range` header, `last=` or
-  `from=&to=`, when the URL has none: a dashboard's time range), else the last 24 h; rounded out to the minute (so the cache can hit);
-  > 30 days → `WindowError('window_too_large')`. `relativeRange` resolves drizzle-cube's relative strings (`today`,
-  `last 7 days`, `this month`, …) the way it does (UTC, today included, to the end of the last day); drizzle-cube
-  doesn't export its parser. One-sided filters (`afterDate`) don't widen the window.
-- `scope.ts`: `CubeContext` `{ projects, projectIds, scope, window, now, userId }`; `scopedWhere(table, ctx)` =
-  `project_id IN (…) AND ts >= from AND ts < to AND __ingest_ts >= from − 10 min [AND __ingest_ts < to + 60 min]`
-  (`INGEST_MARGIN` and the quoting helpers from compile.ts); `projectCase` = the `CASE project_id WHEN … THEN … END`
-  behind the `project` (slug) and `projectName` dimensions, from the context's projects only.
-- `cubes/`: `common.ts` (`scopedSql`: every cube's FROM + WHERE; `baseDims`: project, projectName, projectId (hidden),
-  ts, the resource columns, raw json (hidden); `jsonDims`: a fixed list of semconv keys read with `json_get_*`, flat
-  keys like `http.route`), `logs.ts`, `spans.ts`, `metrics.ts`, `index.ts` (`cubes(ns)`, once per namespace).
-- `kv-cache.ts`: `KvCacheProvider`, drizzle-cube's `CacheProvider` on the `CACHE` KV binding. An entry is
-  `{ value, cachedAt, ttlMs }` JSON put with `expirationTtl` = max(60, ttl) (KV's minimum) and also checked against
-  `ttlMs` on read; `deletePattern` lists by the glob's literal prefix (all pages), then deletes the matches.
-- `app.ts`: `requestQueries` (the queries in a request, for its window), `cubeContext` (`X-Houston-Project` →
-  `getProject`, that project only, else `listProjectRefs`: every project), `cubeApp(env, ctx, waitUntil)` (the
-  per-request `SemanticLayerCompiler` + `createCubeApp` with `basePath: '/api/cube'`, `mcp: { enabled: false }`,
-  LATERAL off), `semanticLayerFor` (the compiler alone, for tests).
+## Pages (`pages/`)
+- `Home.tsx` (`/`): link cards, dense: Explore (Explorer, Traces, Services, Live tail), Dashboards (Houston overview,
+  then the 5 latest), Monitors (firing in the current project). `components/HomeAsk.tsx` ("Houston, do we have a
+  problem?", the large box on top) creates a cross-project notebook named after the question (`nameFromQuestion`) and
+  opens `/notebooks/:id?ask=<question>`; a Notebooks card lists the latest. An old
+  Explorer link (`/?project=…&f=…`) is redirected to `/explorer` by `App.tsx` (`legacyExplorerRedirect`).
+- `Dashboards.tsx` (`/dashboards`) and `components/CubeItemList.tsx` (shared with notebooks): Default (houston's own),
+  Mine, Others (with owner); scope filter All / This project / Cross-project (`?scope=`); New (name + scope).
+- `Dashboard.tsx` (`/dashboards/:id`, or `/dashboards/overview`): title Dashboards / name; the canvas is
+  `components/DashboardCanvas.tsx` in a lazy chunk (drizzle-cube, recharts, react-grid-layout and its CSS stay out of
+  the main bundle). It composes drizzle-cube's pieces (`DashboardProvider`, `DashboardFilterBar`,
+  `DashboardGridSurface`, `DashboardModals`) and puts Edit / Done, Add chart, Add text, the page's actions (owner,
+  scope, Rename, Reset to default or Delete) and the filter bar in the PageBar; viewer filter picks aren't saved. The
+  top bar's time range is the cube window (`X-Houston-Range`), so dashboards state no date filter of their own; Refresh
+  and Auto (the config's `refresh.intervalSeconds`, default 5 min) refetch every card. `components/CubeRoot.tsx` sets
+  up `CubeProvider` on `/api/cube` (`X-Houston-Project` only for a project dashboard, `X-Houston-Range`; keyed by both,
+  as the client caches by query alone), registers the `houston` palette from
+  `--series-1…8` and toggles `.dark` on `<html>` with the theme. Its `features` (read once per mount): no debug
+  button, no date-range filters (`dateRangeFilter: false`), unscaled and editable from a 1024 px canvas
+  (`desktopMinWidth`), and `autoGranularity`: the canvas passes `dateRangeHint` (`rangeHint`, the top bar's range
+  resolved and snapped to the minute as the server does, once per range) and drizzle-cube picks each time chart's
+  granularity from it (≤ 2 h minute, ≤ 2 d hour, ≤ 60 d day); the saved `granularity` is only the default. The rail's Dashboards link opens the last one
+  (`lib/dashboards.ts`, localStorage `hs:dashboard`).
+- `Notebooks.tsx` (`/notebooks`, after Dashboards in the rail): `CubeItemList` for notebooks. `Notebook.tsx`
+  (`/notebooks/:id`): title Notebooks / name; the toolbar has owner, scope (changeable), Rename, Delete; the project
+  switcher shows the scope, read-only; the time picker is on: the top bar's range is the window the agent reads
+  (`X-Houston-Range`). The canvas is `components/NotebookCanvas.tsx` in the lazy cube chunk: `CubeRoot` +
+  drizzle-cube's `AgenticNotebook` (keyed by the notebook, not the theme, so a question in flight survives a theme
+  switch), `onSave` PATCHes the config (blocks and messages), "Save as Dashboard" creates a dashboard with the
+  notebook's scope and opens it. `?ask=` is read once, passed as `initialPrompt` and removed from the URL (replace).
+  `CubeRoot` passes `translations` so drizzle-cube's notebook copy uses houston's words (no "AI" wording).
+- `Explorer.tsx` (`/explorer`): logs or spans, the top bar's time range (presets + absolute local time), filter chips (fields from the columns
+  plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a
+  histogram (stacked by severity or status in state colours, drag to zoom, run in parallel with the rows), the dense
+  table and a right-hand drawer (fields, attributes, resource; + filter / − exclude; open trace). Aggregate mode: fn,
+  field, up to 3 group-bys; a table (click a group to see its events) and a chart by the first group (stacked for
+  count/sum, lines otherwise, top-N with `other`). Saved queries (per project) keep the relative range. A relative
+  range is resolved once per run (`useResolvedRange`) so rows and histogram agree. Buttons: Tail this query, Create
+  monitor.
+- `Traces.tsx` (`/traces`): root spans by default (`parent_span_id` absent) with a status histogram; after the list one
+  `/api/traces/errors` lookup marks traces holding an ERROR span below an OK root; a row opens `/traces/:id?ts=` (the
+  time hint is always sent).
+- `Trace.tsx`: the waterfall (`shared/waterfall.ts`: nested by parent, orphans as roots, collapse, error outline,
+  self time hatched) with span types (`shared/span-types.ts`: `spanCategory` by semconv and kind, icon and
+  `--span-*` tint per type, a muted suffix such as the model and tokens or the route and status). "Colour by" Type
+  (default) or Service, remembered in `store/waterfall.ts` (`hs:wf-color`). A legend of the types present (count,
+  covered time) highlights one type on click, and the header shows the time per type. The span drawer leads with
+  the type, then the SQL (`shared/sql-format.ts`, copy) and chips, the type's semconv attributes, the fields (ids and
+  scope behind Details) and the rest. The trace's logs (`trace_id` eq, ± 1 min) use the Explorer's columns plus a
+  Span link that selects the span. `components/SpanType.tsx` has the icon, `SqlBlock` and `Chips`; the Traces and
+  Explorer span tables show the icon in Name.
+- `Services.tsx` (`/services`, after Traces in the rail): `/api/services` per window (the top bar's relative range, as `?window=`, up to 7d); error rates and log errors link to
+  filtered Traces / Explorer.
+- `Tail.tsx` (`/tail`): `worker/lib/tail/CLAUDE.md`; client `lib/tail.ts` (`TailClient`, `useTail`) and `shared/tail.ts`.
+  Newest on top; scrolling away or Pause holds new rows (≤ 5000) behind "N new · Jump to live"; the page keeps 1000;
+  status line with connection state, reconnect countdown (1 s doubling to 30 s, jittered), rate, dropped. A reconnect's
+  replay is de-duplicated against rows on the page. "Open in Explorer" goes back.
+- `Monitors.tsx`, `Monitor.tsx`, `MonitorEdit.tsx`, `Channels.tsx`: list (state, condition, last value, checked, mute),
+  detail (value chart with threshold and recovery as dashed lines, per-group table, events), editor (the Explorer's
+  FilterBar and AggControls with one "per" field, condition, live preview and Test now, channel picker), channels
+  (admins edit). `/monitors/new` takes the Explorer's query string.
+- `Projects.tsx`, `ProjectSettings.tsx`, `AdminUsers.tsx`: admin only. `Account.tsx`: your CLI sessions (the rail's
+  address links it). `CliConfirm.tsx` (`/cli?code=`): shows the code and confirms `houston login`. `Login.tsx` and
+  `Verify.tsx` share `AuthFrame` (split form and rail-toned panel). `Placeholder.tsx` is the Not found page.
 
-## Cubes (members the built-in dashboards rely on: rename none without updating them)
-Every cube: `count` (rows), dimensions `ts` (time), `project` (slug), `projectName`, `service`, `env`, `host`,
-`serviceVersion`, `scope`, `cloudRegion`, `sdkLanguage`, `k8sNamespace`; hidden `projectId`, `resourceRaw`,
-`attributesRaw`.
-- `Logs`: measures `count`, `errorCount` (`severity_number >= 17`). Dimensions `severity`, `severityNumber`,
-  `severityText`, `body`, `eventName`, `traceId`, `spanId`, `httpMethod`, `httpRoute`, `httpStatus`, `exceptionType`,
-  `codeFunction`.
-- `Spans`: measures `count`, `requests` (`kind = 'SERVER'`), `services` (`approx_distinct(service)`), `errorCount`,
-  `errorRate` (`status = 'ERROR'`, 0–1), `errorPercent` (the same, 0–100: number tiles and tables), `avgDurationMs`, `p50DurationMs`, `p95DurationMs`, `p99DurationMs`
-  (`approx_percentile_cont`, type `number`). Dimensions `spanId` (primary key), `traceId`, `parentSpanId`, `name`,
-  `kind`, `status`, `statusMessage`, `durationMs`, `httpMethod`, `httpRoute`, `httpStatus`, `urlPath`, `serverAddress`,
-  `dbSystem`, `dbOperation`, `rpcMethod`, `errorType`, `genAiModel`, `genAiInputTokens`, `genAiOutputTokens`; hidden
-  `eventsRaw`, `linksRaw`.
-- `Metrics` (one row per data point): measures `count` (data points), `valueSum`, `valueAvg`, `valueMin`, `valueMax`,
-  `valueLast` (`last_value(value ORDER BY ts)`), `histogramCount`, `histogramSum` (sums of `count` / `sum`),
-  `histogramAvg`. Dimensions `name`, `type`, `unit`, `description`, `temporality`, `monotonic`, `httpRoute`,
-  `httpMethod`, `httpStatus`; hidden `startTs`, `bucketsRaw`. Which suits which: gauge → valueAvg or valueLast; delta
-  sum → valueSum; cumulative sum → valueLast (no rate conversion yet); histogram → histogram*. Filter on `name` first.
-- A dimension's or measure's `sql` is a function, so each query gets fresh SQL objects (drizzle mutates reused ones).
+## Components and lib
+- The time range is app-wide (`store/range.ts`, localStorage `hs:range`; rules in `shared/query/range.ts`):
+  `useGlobalRange` (in `useExplorerState`) shows the URL's range when it has one and remembers it, else the remembered
+  one, written into the URL (replace) so links stay shareable. Services follows a relative range (`?window=` sets it);
+  an absolute one shows its default. Links that should keep the user's range (Tail → Explorer) carry none.
+- Results columns (Explorer and Tail; `shared/columns.ts`, `store/columns.ts` in localStorage `hs:columns` per signal,
+  `lib/columns.ts`): defaults add Method, Route, Status and a muted `key=value` Attributes summary (spans: duration
+  too); empty defaults hide. `ColumnEditor` in the table head adds (columns, `attr.`/`res.` keys seen), reorders,
+  removes, resets. `?cols=` wins for the view; remembered non-default columns are written into the URL (replace).
+  Saved queries keep them (`columns`). Traces and the trace's logs keep fixed columns.
+- `HistogramPanel` shades the last `SEARCH_LAG_MS` (`shared/freshness.ts`, 2 min) when the window reaches it: band,
+  dashed edge, muted buckets, a note pointing to Tail.
+- `components/Shell.tsx`: the rail (nav, `ThemeSwitch`, account) and the header, two rows fixed above the scrolling
+  page. Row 1, the same on every page: the title (left), then the project switcher (`useSession`, localStorage
+  `hs:project`), the time picker and Refresh (+ Auto where the page offers it). Row 2: the page's toolbar, absent when
+  the page has none. `components/PageChrome.tsx` is how a page fills them (state in `store/chrome.ts`): `<PageTitle>`,
+  `<PageBar>` (portals; `below` for full-width strips such as the Explorer's Ask and filter rows), `<PageHeader>`
+  (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Services, dashboards; off
+  while a dashboard is edited), `useRefreshControl(run, autoSeconds?)`, `useProjectLock` (dashboards: the switcher
+  shows the dashboard's scope, read-only). Controls a page doesn't turn on stay in place, disabled with the reason.
+- `lib/explorer.ts`: `useProjectParam` (keeps `?project=` and the switcher in step: a link opens its project, switching
+  rewrites the URL), `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,
+  `errorText`. `lib/useAsync.ts`, `lib/facets.ts`, `lib/monitors.ts`, `lib/theme.ts`.
+- `States.tsx`: `Loading`, `Empty`, `ErrorState` (Basin `not_configured` gets its own wording, once per page).
+- `AskBar.tsx`: Ask (`worker/lib/ask/CLAUDE.md`). `LogoMark.tsx`: the tracking dish (`size` prop; ink in
+  `currentColor`, dish and signal in the `--logo-*` tokens), the same art as `public/logo.svg` and `public/favicon.svg`.
 
-## The built-in dashboards (`shared/dashboards/overview.ts`)
-Houston overview's portlets query these members; `overview.test.ts` checks every member exists, every portlet sits in
-one row, the rows add up to 12 columns, every dashboard filter maps to a member of the portlet's cube and every portlet
-query dry-runs. KPI tiles use the compact layout (`hideHeader`), so the measure titles are their labels: keep them
-short.
-
-## Request flow (`worker/cube.ts`)
-Read the body once, derive the window and the context (404 / 400 before anything runs), build the cube app, forward a
-fresh `Request` with the same body. Every Basin call goes through `basinQuery` and is recorded in `query_stats` as
-`'cube'` (a cross-project request with `project_id` NULL, migration 0011). No projects: `run`
-answers empty without calling Basin. drizzle-cube answers a failed query as a 500 with the message; the route rethrows
-the `BasinError` it captured so `onError` maps it (`bad_query` 400, `timeout` 504, …). `batch` reports per-query errors
-inside its 200, as drizzle-cube does. Results are cached in the `CACHE` KV (`cacheProvider`; per-isolate memory when the
-binding is missing, `clearCubeCache` in tests) for `CUBE_CACHE_TTL_S` (default 60 s: Basin lands rows ~70 s after
-ingest, so a minute costs no freshness), prefix `cube:v1:`, keyed by the query plus `cacheKeyContext` (projects +
-window, not the user or `now`). The window is snapped to the minute, so requests within a minute share a key. Only a
-miss reaches Basin, so `query_stats` counts real Basin calls. `x-cache-control: no-cache` (the dashboard's Refresh,
-`houston cube query --no-cache`) skips the read and stores the fresh result; `x-cache-max-age: <s>` caps the age.
-
-## Basin SQL notes
-drizzle-cube's Postgres dialect runs on Basin as is for the regular query mode: `DATE_TRUNC('minute' … 'month', ts::timestamp)`
-(dashboards pick the granularity from the window: `src/CLAUDE.md`),
-`count(CASE WHEN … THEN … END)` for filtered measures, `COALESCE(AVG(…), 0)`, `NULLIF`, its own date filters as
-`ts >= '<ISO>'` string literals (Basin coerces), quoted `"ns"."table"."column"` identifiers. Not supported by Basin:
-OFFSET (rewritten), bound parameters (inlined), LATERAL (off via `databaseCapabilities`). EXPLAIN answers with Basin's
-plan text (files and MB read), which drizzle-cube's Postgres parser only half understands: read `raw`.
-
-## Tests
-`basin-drizzle.test.ts` (literals, `$n`, OFFSET, column order, a typed select end to end), `window.test.ts`,
-`scope.test.ts` (the bounds test: every measure and dimension of every cube, executed and dry-run, has the project
-list, both ts bounds and the `__ingest_ts` bound; the upper `__ingest_ts` bound when due; a single-project context
-names only its project; every granularity auto mode picks truncates `ts` and stays bounded), `kv-cache.test.ts` (fake KV: entry shape, expiry,
-delete, paged deletePattern), `../cube-routes.test.ts` (routes with `fakeBasin`: auth, header scope, window, empty
-projects, Basin errors, `query_stats` incl. NULL for cross-project, KV and memory cache hits with one Basin call and one
-stats row, no-cache, a stable key 10 s apart, batch, sql, dry-run, explain).
+## Gotchas
+- Every query API call needs `withProject()`; a missing project is a 400, not an empty result.
+- Metrics are charted only on dashboards (the cubes); the query pages are logs and spans.
+- No component tests: move logic worth testing into `shared/`.

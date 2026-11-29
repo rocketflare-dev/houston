@@ -154,7 +154,17 @@ houston dashboards update <id> --name "…" --cross --config @dash.json
 houston dashboards delete <id>                               # Houston’s own can’t be deleted (409, exit 4)
 houston dashboards reset overview                            # Houston overview back to how houston ships it
 houston notebooks list|get|create|update|delete              # the same, for notebooks
+houston notebook ask "Which routes fail most?" --since 6h     # the notebook agent: its text, queries and charts, streamed
+houston notebook ask "And by version?" --notebook <id>        # continues a notebook (its scope, conversation) and saves it
 ```
+
+`notebook ask` (also `notebooks ask`) sends one question to the notebook agent and prints its answer as it arrives:
+its text, each query it runs (with the row count or the error) and the charts and notes it adds. It reads every
+project unless `--project` (or the notebook's scope with `--notebook`; the two don't go together), within
+`--since` / `--from` / `--to` (default the last 24 hours, at most 30 days). Without `--notebook` nothing is saved;
+with it the question, the answer and the new blocks are written back to the notebook, so they show in the browser.
+`--json` prints the agent's events as NDJSON. Questions are rate-limited per user (429, exit 5), apart from `ask`; an agent
+error ends with exit 5.
 
 Dashboards and notebooks are shared: everyone can open, edit and delete any of them; the owner only splits the list
 into Mine and Others. A project one shows that project only; a cross-project one covers all of them.

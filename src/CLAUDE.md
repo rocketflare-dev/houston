@@ -7,7 +7,8 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 ## Pages (`pages/`)
 - `Home.tsx` (`/`): link cards, dense: Explore (Explorer, Traces, Services, Live tail), Dashboards (Houston overview,
   then the 5 latest), Monitors (firing in the current project). `components/HomeAsk.tsx` ("Houston, do we have a
-  problem?" → a cross-project notebook) and a Notebooks card wait behind `ASK_ENABLED` for the notebook pages. An old
+  problem?", the large box on top) creates a cross-project notebook named after the question (`nameFromQuestion`) and
+  opens `/notebooks/:id?ask=<question>`; a Notebooks card lists the latest. An old
   Explorer link (`/?project=…&f=…`) is redirected to `/explorer` by `App.tsx` (`legacyExplorerRedirect`).
 - `Dashboards.tsx` (`/dashboards`) and `components/CubeItemList.tsx` (shared with notebooks): Default (houston's own),
   Mine, Others (with owner); scope filter All / This project / Cross-project (`?scope=`); New (name + scope).
@@ -26,6 +27,14 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   resolved and snapped to the minute as the server does, once per range) and drizzle-cube picks each time chart's
   granularity from it (≤ 2 h minute, ≤ 2 d hour, ≤ 60 d day); the saved `granularity` is only the default. The rail's Dashboards link opens the last one
   (`lib/dashboards.ts`, localStorage `hs:dashboard`).
+- `Notebooks.tsx` (`/notebooks`, after Dashboards in the rail): `CubeItemList` for notebooks. `Notebook.tsx`
+  (`/notebooks/:id`): title Notebooks / name; the toolbar has owner, scope (changeable), Rename, Delete; the project
+  switcher shows the scope, read-only; the time picker is on: the top bar's range is the window the agent reads
+  (`X-Houston-Range`). The canvas is `components/NotebookCanvas.tsx` in the lazy cube chunk: `CubeRoot` +
+  drizzle-cube's `AgenticNotebook` (keyed by the notebook, not the theme, so a question in flight survives a theme
+  switch), `onSave` PATCHes the config (blocks and messages), "Save as Dashboard" creates a dashboard with the
+  notebook's scope and opens it. `?ask=` is read once, passed as `initialPrompt` and removed from the URL (replace).
+  `CubeRoot` passes `translations` so drizzle-cube's notebook copy uses houston's words (no "AI" wording).
 - `Explorer.tsx` (`/explorer`): logs or spans, the top bar's time range (presets + absolute local time), filter chips (fields from the columns
   plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a
   histogram (stacked by severity or status in state colours, drag to zoom, run in parallel with the rows), the dense

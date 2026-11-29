@@ -11,6 +11,7 @@ Dev, setup and check scripts, run with `node --experimental-strip-types scripts/
 | `explain.ts` | EXPLAINs compiled sample queries against the dev tables: files planned vs the project filter alone (`--project`, `--show-sql`) |
 | `match-parity.ts` | runs `shared/query/match.fixtures.ts` through Basin SQL and compares with the fixture and the matcher |
 | `ask-bench.ts` | `--models @cf/a,@cf/b [--only 3,7] [--runs 1] [--verbose]`: 28 questions over the demo data scored against expected query shapes (one off-topic, which should be refused), through the dev server as a user it creates in local D1 and deletes; results in `docs/ask-bench.md` |
+| `notebook-bench.ts` | `--models @cf/a,@cf/b [--only 3,7] [--range last=24h] [--user a] [--verbose]`: 11 questions to the notebook agent over the dev data, scored on valid tool calls, queries that ran, charts, per-question checks, turns and time; same bench-user pattern (`--user` suffixes it for parallel runs); results in `docs/notebook-bench.md` |
 | `gen-otlp.ts` | regenerates `shared/otlp/gen/` (committed) from a pinned opentelemetry-proto tag |
 | `deploy-config.ts` | `deploy.jsonc` over `wrangler.jsonc` → `wrangler.production.jsonc` (`npm run deploy:config`) |
 | `otel-dogfood.ts` | `@rocketflare/houston-otel` (from `otel/src`) end to end: a Hono request with SQL, a transaction, a gen_ai call and pino logs, then a workflow step in its trace; prints the trace id and ingest's answers (`npm run otel:dogfood`, key from `--key`, `SEED_KEY` or `.seed-key.local`). Needs `npm run dev` up |
@@ -21,6 +22,7 @@ Dev, setup and check scripts, run with `node --experimental-strip-types scripts/
 - Keep seeded ranges ≤ 60 min: rows are ingested now, and queries only look 60 min past a window's end for late rows
   (`INGEST_MARGIN`), so older backfilled rows only show up in windows that reach to within an hour of the seeding.
 - `seed.ts` needs real dev streams (`DEV_STREAM_*`) to see anything: the stand-ins drop rows.
-- `explain.ts`, `match-parity.ts` and `ask-bench.ts` call real services (Basin SQL, Workers AI): they need credentials
-  and cost a little. `ask-bench.ts` relies on dev mode letting the body pick `model`, and waits out 429s.
+- `explain.ts`, `match-parity.ts`, `ask-bench.ts` and `notebook-bench.ts` call real services (Basin SQL, Workers AI):
+  they need credentials and cost a little. `ask-bench.ts` relies on dev mode letting the body pick `model`,
+  `notebook-bench.ts` on the dev-only `X-Houston-Model` header; both wait out 429s.
 - Scripts never print a token or key; nothing they write is committed (`.seed-key.local` is gitignored).

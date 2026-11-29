@@ -1,7 +1,7 @@
 # houston
 
 Workers-native observability: OTLP logs, traces and metrics in (`/v1/*`), stored as Iceberg tables on R2 via Basin,
-then searched (Explorer, Traces, Services), tailed live, alerted on (Monitors) and asked about in plain words, from the
+then searched (Explorer, Traces, Services), tailed live, alerted on (Monitors) and asked about in plain words (Ask, notebooks), from the
 app or the `houston` CLI. One team per install: invite-only users, admins, projects shared by everyone. MIT.
 
 **This repo is public: no secrets, no personal or customer details** (code, comments, docs, tests, fixtures,
@@ -56,25 +56,26 @@ otel/            @rocketflare/houston-otel, the Workers client: src/ (entries . 
 basin/           stream schemas and pipeline SQL, one set per signal and version (CLAUDE.md)
 scripts/         dev, setup and check scripts (CLAUDE.md); scripts/spike/ is the original Basin spike
 migrations/      D1 schema, numbered
-docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin measurements), ask-bench.md
+docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin measurements), ask-bench.md, notebook-bench.md
 ```
 
 ## URL layout
-- SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`, `/traces/:traceId`, `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name: `/dashboards/overview`), `/monitors`,
+- SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`, `/traces/:traceId`, `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name: `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/monitors/channels`, `/account` (your CLI sessions),
   `/cli?code=` (confirms `houston login`), `/login`, `/auth/verify`. Admin only (others are sent to `/`): `/projects`,
   `/projects/:slug` (settings and keys), `/admin/users` (also `/admin`). Query pages keep their state in the query
   string (`shared/query/CLAUDE.md`).
 - `/api/*`: public `/api/auth/*`; everything else needs a session cookie or a CLI token (Bearer); `/api/admin/*` 404s
   for non-admins; query, monitor and tail routes take `?project=<id|slug>`; `/api/cube/*` takes an optional
-  `X-Houston-Project` header instead (none = every project). Route map: `worker/CLAUDE.md`.
+  `X-Houston-Project` header instead (none = every project); `POST /api/cube/agent/chat` is the notebook agent (SSE).
+  Route map: `worker/CLAUDE.md`.
 - `/v1/logs|traces|metrics`: OTLP/HTTP with a project API key.
 
 ## Data model (`migrations/`, details in `.claude/rules/database.md`)
 Times are epoch ms. Users and sign-in: `users`, `sessions`, `magic_links`, `app_state`, `cli_logins`, `cli_tokens`.
 Projects: `projects`, `api_keys` (ingest keys), `ingest_stats`. Query: `query_stats`, `facet_cache`, `saved_queries`.
 Tail: `tail_state`. Dashboards and notebooks: `dashboards`, `notebooks`. Monitors: `channels`, `monitors`, `monitor_channels`, `monitor_state`, `monitor_groups`,
-`alert_events`. Ask: `ask_calls`. Telemetry itself lives in Basin, one shared table per signal (`logs_v1`, `spans_v1`,
+`alert_events`. Ask and notebook questions: `ask_calls` (`kind`). Telemetry itself lives in Basin, one shared table per signal (`logs_v1`, `spans_v1`,
 `metrics_v1`), every row carrying `project_id`.
 
 ## Rules that hold everywhere
@@ -116,4 +117,4 @@ Folder guides (`CLAUDE.md` in each): `worker/`, `worker/auth/`, `worker/lib/quer
 `scripts/`.
 
 Human docs: `README.md`, `CONTRIBUTING.md`, `docs/self-host.md` (production and real dev data), `docs/sending-data.md`,
-`docs/cli.md`, `docs/basin-spike.md` (why the query rules are what they are), `docs/ask-bench.md`.
+`docs/cli.md`, `docs/basin-spike.md` (why the query rules are what they are), `docs/ask-bench.md`, `docs/notebook-bench.md`.

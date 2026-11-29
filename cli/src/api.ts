@@ -17,6 +17,7 @@ const KNOWN: Record<string, { message: string; hint?: string }> = {
   window_too_large: { message: 'Cube queries cover at most 30 days.', hint: 'Narrow the dateRange (or inDateRange filter) on the ts dimension.' },
   invalid_window: { message: 'The query’s time range is empty.' },
   rate_limited: { message: 'Too many questions; slow down.' },
+  invalid_message: { message: 'Ask a question (at most 4000 characters).' },
   model_unavailable: { message: 'The model behind `ask` is unavailable right now.' },
   model_unsupported: { message: 'The server’s AI_MODEL isn’t a supported model.' },
   last_admin: { message: 'There must always be at least one enabled admin.' },
@@ -61,37 +62,47 @@ export function apiError(status: number, body: unknown, method: string, path: st
   return new ApiError(status, code, message, known?.hint, body)
 }
 
+type Opts = { query?: Query; body?: unknown; headers?: Record<string, string> }
+
 export type Client = {
   url: string
-  request<T = unknown>(method: string, path: string, o?: { query?: Query; body?: unknown; headers?: Record<string, string> }): Promise<T>
+  request<T = unknown>(method: string, path: string, o?: Opts): Promise<T>
+  /** The response itself, for a streamed body (SSE); errors as request's. Up to 10 minutes. */
+  stream(method: string, path: string, o?: Opts & { accept?: string }): Promise<Response>
+}
+
+const parseBody = (text: string): unknown => {
+  try {
+    return text ? JSON.parse(text) : undefined
+  } catch {
+    return text
+  }
 }
 
 export function client(url: string, token: string | undefined, fetchImpl: typeof fetch = fetch): Client {
+  const send = async (method: string, path: string, o: Opts, accept: string, timeoutMs: number) => {
+    const u = new URL(url + path)
+    for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined && v !== null) u.searchParams.set(k, String(v))
+    const headers: Record<string, string> = { ...o.headers, accept, 'user-agent': `houston-cli/${VERSION}` }
+    if (token) headers.authorization = `Bearer ${token}`
+    if (o.body !== undefined) headers['content-type'] = 'application/json'
+    let res: Response
+    try {
+      res = await fetchImpl(u, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body), signal: AbortSignal.timeout(timeoutMs) })
+    } catch (e) {
+      const cause = (e as { cause?: { code?: string; message?: string; errors?: { code?: string }[] } }).cause
+      const why = cause?.code ?? cause?.errors?.[0]?.code ?? cause?.message ?? (e as Error).name
+      throw new ApiError(0, 'network', `Could not reach ${url} (${why}).`, 'Check the URL: `houston login --url <server>` or HOUSTON_URL.')
+    }
+    if (!res.ok) throw apiError(res.status, parseBody(await res.text()), method, path)
+    return res
+  }
   return {
     url,
-    async request<T>(method: string, path: string, o: { query?: Query; body?: unknown; headers?: Record<string, string> } = {}) {
-      const u = new URL(url + path)
-      for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined && v !== null) u.searchParams.set(k, String(v))
-      const headers: Record<string, string> = { ...o.headers, accept: 'application/json', 'user-agent': `houston-cli/${VERSION}` }
-      if (token) headers.authorization = `Bearer ${token}`
-      if (o.body !== undefined) headers['content-type'] = 'application/json'
-      let res: Response
-      try {
-        res = await fetchImpl(u, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body), signal: AbortSignal.timeout(60_000) })
-      } catch (e) {
-        const cause = (e as { cause?: { code?: string; message?: string; errors?: { code?: string }[] } }).cause
-        const why = cause?.code ?? cause?.errors?.[0]?.code ?? cause?.message ?? (e as Error).name
-        throw new ApiError(0, 'network', `Could not reach ${url} (${why}).`, 'Check the URL: `houston login --url <server>` or HOUSTON_URL.')
-      }
-      const text = await res.text()
-      let body: unknown = undefined
-      try {
-        body = text ? JSON.parse(text) : undefined
-      } catch {
-        body = text
-      }
-      if (!res.ok) throw apiError(res.status, body, method, path)
-      return body as T
+    async request<T>(method: string, path: string, o: Opts = {}) {
+      const res = await send(method, path, o, 'application/json', 60_000)
+      return parseBody(await res.text()) as T
     },
+    stream: (method, path, o = {}) => send(method, path, o, o.accept ?? 'text/event-stream', 600_000),
   }
 }

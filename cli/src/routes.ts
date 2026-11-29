@@ -49,6 +49,7 @@ export const ROUTE_COMMANDS: Record<string, string> = {
   'GET /api/cube/sql': 'cube sql',
   'POST /api/cube/dry-run': 'cube sql',
   'POST /api/cube/explain': 'cube explain',
+  'POST /api/cube/agent/chat': 'notebooks ask',
 
   // dashboards and notebooks (scope in the body; ?project= / ?scope= / ?owner= filter the list)
   'GET /api/dashboards': 'dashboards list',

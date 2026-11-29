@@ -14,7 +14,8 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
   600): named profiles `{ url, token, tokenId, user, project }` and `current`. `HOUSTON_URL|TOKEN|PROJECT|PROFILE`
   override. The default server is the placeholder `https://houston.example.com`. `redact()`.
 - `src/api.ts`: fetch with `Authorization: Bearer hsc_…` (plus any per-request `headers`); the server's `{ error,
-  message?, issues? }` becomes a `CliError` with a hint and an exit code.
+  message?, issues? }` becomes a `CliError` with a hint and an exit code. `stream()` returns the `Response` of a
+  long-lived request (SSE, 10 min) after the same error handling.
 - `src/output.ts`: dense tables, `inert()` for server text, `json()`.
 - `src/commands/`: `auth.ts` (login, logout, whoami, tokens, profiles, skill), `admin.ts` (projects, keys, users,
   channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, trace, trace-errors, saved, ask),
@@ -23,7 +24,10 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
   `@file` or `-`; `query --no-cache` sends `x-cache-control: no-cache`; only an explicit `--project` sends
   `X-Houston-Project`, read from `ctx.flags`, so without it a query covers every project), `dashboards.ts`
   (`dashboards` and `notebooks`: list, get, create, update, delete, plus `dashboards reset`; scope is `projectId` in
-  the body from `--project` / `--cross`).
+  the body from `--project` / `--cross`; `notebooks` also gets `ask`, aliased `notebook ask`), `notebook.ts` (`ask`:
+  `POST /api/cube/agent/chat` through `client.stream`, the SSE parsed by `sseEvents` and shown as it arrives;
+  `--notebook` sends its scope and history and PATCHes the exchange back; range flags become `X-Houston-Range`; an
+  `error` event is exit 5).
 - `src/routes.ts` (the route → command manifest), `src/parity.ts` + `parity.test.ts`.
 
 ## Login
@@ -32,7 +36,7 @@ browser unless `--no-browser`, polls, and saves the token in the current (or `--
 the CLI's machine, so it works over SSH. `logout` revokes the token on the server (`--local` only forgets it).
 
 ## Testing
-`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts` and `src/parity.test.ts`; `npx tsc -b` includes
+`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts` and `src/parity.test.ts`; `npx tsc -b` includes
 `cli/tsconfig.json` (which excludes the parity test: it imports the Worker). `npm run build` then `npm run cli --
 --help` to try it.
 

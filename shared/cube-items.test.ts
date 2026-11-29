@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupByOwner, ownerLabel, scopeOf } from './cube-items.ts'
+import { groupByOwner, ownerLabel, scopeOf, nameFromQuestion } from './cube-items.ts'
 
 const row = (id: string, owner: string | null, updatedAt: number, builtin: string | null = null) => ({
   id,
@@ -36,5 +36,18 @@ describe('labels', () => {
   it('scope follows the project', () => {
     expect(scopeOf({ project: null })).toBe('cross')
     expect(scopeOf({ project: { id: 'p', slug: 'p', name: 'P' } })).toBe('project')
+  })
+})
+
+describe('nameFromQuestion', () => {
+  it('keeps a short question as one line', () => {
+    expect(nameFromQuestion('  why\n so  slow? ')).toBe('why so slow?')
+  })
+
+  it('cuts a long one at a word, with an ellipsis', () => {
+    const n = nameFromQuestion('which services had the most errors yesterday afternoon, and were they all on the same route or not', 40)
+    expect(n.length).toBeLessThanOrEqual(40)
+    expect(n.endsWith('…')).toBe(true)
+    expect(n).toMatch(/^which services had the most errors\S*…$/)
   })
 })

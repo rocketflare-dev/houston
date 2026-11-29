@@ -16,6 +16,7 @@ const NAV: { href: string | (() => string); label: string; match: Route['name'][
   { href: '/tail', label: 'Tail', match: ['tail'] },
   // the dashboard last opened, else Houston overview
   { href: dashboardsHref, label: 'Dashboards', match: ['dashboards', 'dashboard'] },
+  { href: '/notebooks', label: 'Notebooks', match: ['notebooks', 'notebook'] },
   { href: '/monitors', label: 'Monitors', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit', 'channels'] },
   { href: '/projects', label: 'Projects', match: ['projects', 'project'], admin: true },
   { href: '/admin/users', label: 'Admin', match: ['adminUsers'], admin: true },
@@ -26,6 +27,7 @@ function timeOff(route: Route): string {
   if (route.name === 'tail') return 'Live tail shows rows as they arrive'
   if (route.name === 'trace') return 'A trace covers its own time'
   if (route.name === 'dashboard') return 'Loading the dashboard'
+  if (route.name === 'notebook') return 'Loading the notebook'
   if (['monitors', 'monitor', 'monitorNew', 'monitorEdit', 'channels'].includes(route.name)) return 'Each monitor checks its own window'
   return 'This page has no time range'
 }
