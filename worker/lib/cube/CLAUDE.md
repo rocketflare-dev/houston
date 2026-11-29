@@ -29,7 +29,9 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
   behind the `project` (slug) and `projectName` dimensions, from the context's projects only.
 - `cubes/`: `common.ts` (`scopedSql`: every cube's FROM + WHERE; `baseDims`: project, projectName, projectId (hidden),
   ts, the resource columns, raw json (hidden); `jsonDims`: a fixed list of semconv keys read with `json_get_*`, flat
-  keys like `http.route`), `logs.ts`, `spans.ts`, `metrics.ts`, `index.ts` (`cubes(ns)`, once per namespace).
+  keys like `http.route`, through `jsonGet`: `CASE WHEN octet_length(col) <= 2000 THEN json_get_…(col, key) END`,
+  because Basin's `json_get_*` fail the whole query on an argument over 2000 bytes, so a row with bigger
+  `attributes` or `resource` json reads as NULL), `logs.ts`, `spans.ts`, `metrics.ts`, `index.ts` (`cubes(ns)`, once per namespace).
 - `kv-cache.ts`: `KvCacheProvider`, drizzle-cube's `CacheProvider` on the `CACHE` KV binding. An entry is
   `{ value, cachedAt, ttlMs }` JSON put with `expirationTtl` = max(60, ttl) (KV's minimum) and also checked against
   `ttlMs` on read; `deletePattern` lists by the glob's literal prefix (all pages), then deletes the matches.
@@ -113,7 +115,7 @@ plan text (files and MB read), which drizzle-cube's Postgres parser only half un
 ## Tests
 `basin-drizzle.test.ts` (literals, `$n`, OFFSET, column order, a typed select end to end), `window.test.ts` (incl. `withWindowRange`),
 `scope.test.ts` (the bounds test: every measure and dimension of every cube, executed and dry-run, has the project
-list, both ts bounds and the `__ingest_ts` bound; the upper `__ingest_ts` bound when due; a single-project context
+list, both ts bounds and the `__ingest_ts` bound; every `json_get_*` read is guarded by `octet_length`; the upper `__ingest_ts` bound when due; a single-project context
 names only its project; every granularity auto mode picks truncates `ts` and stays bounded), `kv-cache.test.ts` (fake KV: entry shape, expiry,
 delete, paged deletePattern), `agent.test.ts` (context, window note, config), `workers-ai-provider.test.ts` (events, parse errors, ids, messages,
 notes, a full turn through `handleAgentChat` with the project bound in its SQL), `../notebook-routes.test.ts` (auth,

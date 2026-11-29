@@ -116,3 +116,30 @@ describe('granularity', () => {
       for (const b of bounds(ctx)) expect(flat(seen[0])).toContain(b)
     })
 })
+
+describe('json reads', () => {
+  // Basin's json_get_* fail the whole query on a json argument over 2000 bytes: every read is guarded to NULL
+  const ctx = ctxOf([P1])
+  for (const cube of cubes('houston'))
+    it(`every ${cube.name} json_get_* read is guarded by octet_length`, async () => {
+      const { sl, seen } = recorder()
+      let reads = 0
+      for (const { member, query } of memberQueries(cube)) {
+        seen.length = 0
+        await sl.executeMultiCubeQuery(query as never, ctx as never)
+        for (const sql of seen.map(flat)) {
+          const calls = [...sql.matchAll(/json_get_(?:str|float|bool|int)\(("[^)]*?"), /g)]
+          reads += calls.length
+          for (const [, col] of calls) expect(sql, member).toContain(`CASE WHEN octet_length(${col}) <= 2000 THEN json_get_`)
+          expect(sql.split('json_get_').length - 1, member).toBe(sql.split('octet_length(').length - 1)
+        }
+      }
+      expect(reads).toBeGreaterThan(0)
+    })
+
+  it('a json dimension reads as CASE WHEN octet_length(col) <= 2000 THEN json_get_str(col, key) END', async () => {
+    const { sl, seen } = recorder()
+    await sl.executeMultiCubeQuery({ measures: ['Logs.count'], dimensions: ['Logs.exceptionType'] } as never, ctx as never)
+    expect(flat(seen[0])).toMatch(/CASE WHEN octet_length\("houston"\."logs_v1"\."attributes"\) <= 2000 THEN json_get_str\("houston"\."logs_v1"\."attributes", 'exception\.type'\) END/)
+  })
+})

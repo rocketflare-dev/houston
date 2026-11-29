@@ -12,11 +12,18 @@ export const scopedSql = (t: SignalTable) => (ctx: QueryContext) => ({ from: t, 
 
 type Kind = 'string' | 'number' | 'boolean'
 
-/** One key of a json column, read as Basin types it (`json_get_str|float|bool`); keys are flat (`http.route`). */
+/** Basin's `json_get_*` refuse an argument over this many bytes, failing the whole query (measured; not configurable). */
+export const JSON_GET_MAX_BYTES = 2000
+
+/**
+ * One key of a json column, read as Basin types it (`json_get_str|float|bool`); keys are flat (`http.route`). A row
+ * whose json is over `JSON_GET_MAX_BYTES` reads as NULL rather than failing the query.
+ */
 export function jsonGet(col: AnyColumn, key: string, kind: Kind = 'string'): SQL {
   const fn = { string: 'json_get_str', number: 'json_get_float', boolean: 'json_get_bool' }[kind]
-  return sql`${sql.raw(fn)}(${col}, ${sql.raw(str(key))})`
+  return sql`CASE WHEN octet_length(${col}) <= ${sql.raw(String(JSON_GET_MAX_BYTES))} THEN ${sql.raw(fn)}(${col}, ${sql.raw(str(key))}) END`
 }
+
 
 export type Dims = Record<string, Omit<Dimension, 'name'>>
 export type Measures = Record<string, Omit<Measure, 'name'>>
