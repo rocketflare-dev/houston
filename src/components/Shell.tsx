@@ -8,18 +8,37 @@ import { LogoMark } from './LogoMark'
 import { ThemeSwitch } from './ThemeSwitch'
 import { TimeRangePicker } from './TimeRangePicker'
 
-const NAV: { href: string | (() => string); label: string; match: Route['name'][]; admin?: boolean }[] = [
-  { href: '/', label: 'Home', match: ['home'] },
-  { href: '/explorer', label: 'Explorer', match: ['explorer'] },
-  { href: '/traces', label: 'Traces', match: ['traces', 'trace'] },
-  { href: '/services', label: 'Services', match: ['services'] },
-  { href: '/tail', label: 'Tail', match: ['tail'] },
-  // the dashboard last opened, else Houston overview
-  { href: dashboardsHref, label: 'Dashboards', match: ['dashboards', 'dashboard'] },
-  { href: '/notebooks', label: 'Notebooks', match: ['notebooks', 'notebook'] },
-  { href: '/monitors', label: 'Monitors', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit', 'channels'] },
-  { href: '/projects', label: 'Projects', match: ['projects', 'project'], admin: true },
-  { href: '/admin/users', label: 'Admin', match: ['adminUsers'], admin: true },
+type NavItem = { href: string | (() => string); label: string; match: Route['name'][] }
+
+// Home alone, then Analysis first; Settings only for admins
+const NAV: { heading?: string; admin?: boolean; items: NavItem[] }[] = [
+  { items: [{ href: '/', label: 'Home', match: ['home'] }] },
+  {
+    heading: 'Analysis',
+    items: [
+      // the dashboard last opened, else Houston overview
+      { href: dashboardsHref, label: 'Dashboards', match: ['dashboards', 'dashboard'] },
+      { href: '/notebooks', label: 'Notebooks', match: ['notebooks', 'notebook'] },
+    ],
+  },
+  {
+    heading: 'Observability',
+    items: [
+      { href: '/explorer', label: 'Explorer', match: ['explorer'] },
+      { href: '/traces', label: 'Traces', match: ['traces', 'trace'] },
+      { href: '/services', label: 'Services', match: ['services'] },
+      { href: '/tail', label: 'Tail', match: ['tail'] },
+      { href: '/monitors', label: 'Monitors', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit', 'channels'] },
+    ],
+  },
+  {
+    heading: 'Settings',
+    admin: true,
+    items: [
+      { href: '/projects', label: 'Projects', match: ['projects', 'project'] },
+      { href: '/admin/users', label: 'Admin', match: ['adminUsers'] },
+    ],
+  },
 ]
 
 /** Why the time picker is off on a page that doesn't turn it on (useTimeControl). */
@@ -100,15 +119,22 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           <LogoMark size={20} />
           houston
         </a>
-        <ul className="flex flex-col gap-0.5">
-          {NAV.filter((n) => !n.admin || user?.isAdmin).map((n) => (
-            <li key={n.label}>
-              <a href={typeof n.href === 'string' ? n.href : n.href()} onClick={onLinkClick} className="rail-item" aria-current={n.match.includes(route.name) ? 'page' : undefined}>
-                {n.label}
-              </a>
-            </li>
+        <div className="flex flex-col gap-3">
+          {NAV.filter((g) => !g.admin || user?.isAdmin).map((g) => (
+            <div key={g.heading ?? 'home'} className="flex flex-col gap-0.5">
+              {g.heading && <span className="rail-muted px-1.5 pb-0.5 text-[11px] font-medium uppercase tracking-wide">{g.heading}</span>}
+              <ul className="flex flex-col gap-0.5" aria-label={g.heading}>
+                {g.items.map((n) => (
+                  <li key={n.label}>
+                    <a href={typeof n.href === 'string' ? n.href : n.href()} onClick={onLinkClick} className="rail-item" aria-current={n.match.includes(route.name) ? 'page' : undefined}>
+                      {n.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
         <div className="mt-auto flex flex-col gap-1 border-t border-[var(--rail-border)] pt-2">
           <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
             <span className="rail-muted text-[11px] font-medium uppercase tracking-wide">Theme</span>

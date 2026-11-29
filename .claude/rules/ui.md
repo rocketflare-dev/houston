@@ -49,6 +49,8 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   `<PageHeader>`) from `components/PageChrome.tsx` and the `useTimeControl` / `useRefreshControl` / `useProjectLock`
   hooks; it never renders its own header bar and never places the project switcher or a time picker itself.
 - Controls that don't apply stay where they are, disabled with a `title` saying why; nothing moves between pages.
+- The rail's nav is grouped (`NAV` in `Shell.tsx`): Home on its own, then Analysis (Dashboards, Notebooks),
+  Observability (Explorer, Traces, Services, Tail, Monitors) and Settings (admins only). A new page joins a group.
 
 ## Components and helpers
 - Reuse before writing: `FilterBar`, `AggControls`, `TimeRangePicker`, `TimeChart` / `HistogramPanel`, `Results`,
