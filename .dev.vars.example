@@ -17,3 +17,8 @@ BASIN_SQL_TOKEN=
 AI_MODEL=@cf/mistralai/mistral-small-3.1-24b-instruct
 # questions per user per minute for POST /api/query/ask (default 20)
 ASK_RATE_PER_MIN=20
+# Google sign-in: OAuth client id and secret, and the Workspace domains allowed in (comma-separated). Any blank = off.
+# Register http://localhost:5299/api/auth/google/callback as a redirect URI on the client.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_ALLOWED_DOMAINS=example.com

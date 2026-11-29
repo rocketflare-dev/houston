@@ -71,7 +71,7 @@ error; value, threshold, window, notice sent; kept 90 days). `ask_calls` (`0008_
 pending|ok|repaired|failed|refused|error, error or the refusal reason; the rate limit; kept 30 days).
 
 ## Auth (`worker/auth/`, `worker/lib/magic-links.ts`, `worker/lib/users.ts`)
-Magic links only, via Resend: single use, 15 min, confirmed by a POST from the verify page (a button) so link scanners
+Magic links (via Resend) and optionally Google (below). Links are single use, 15 min, confirmed by a POST from the verify page (a button) so link scanners
 can't use them. Invite only: `POST /api/auth/magic-link` gives every valid address the same `{ ok: true }`; a link is
 only issued to an existing, enabled user, sent after the response (`waitUntil`) so timing doesn't tell, and a repeat
 within 60 s is silently dropped (no 429, which would tell too). Dev (`APP_URL` localhost) without `RESEND_API_KEY` logs the
@@ -79,6 +79,16 @@ link; production without it answers 503 `email_disabled`. `ADMIN_EMAIL` bootstra
 requests a link it is upserted with `is_admin = 1` and `app_state.admin_bootstrapped_at` is set (same transaction); after that
 the address is ordinary (demoted, disabled or deleted, it gets nothing back). Session cookie `hs_session` (30 days, sliding),
 `requireUser` / `requireAdmin`, `safeReturnTo`, `appOrigin` (request origin in dev, `APP_URL` in prod).
+Google sign-in (`worker/auth/google.ts`, `worker/lib/google.ts`), next to magic links: on only with `GOOGLE_CLIENT_ID`,
+`GOOGLE_CLIENT_SECRET` (secret) and `GOOGLE_ALLOWED_DOMAINS` (comma-separated) all set; otherwise `GET /api/auth/config`
+says `{ google: false }`, the button is hidden and `/api/auth/google/*` 404s. `/start` sets `hs_google` (HttpOnly, Lax,
+path `/api/auth/google`, 10 min; state, nonce, PKCE verifier and return_to, HMAC-signed with a key from the client secret)
+and redirects to Google (scope `openid email`, S256, `hd` as a hint). `/callback` checks the state, exchanges the code with
+the secret and verifier, verifies the ID token (RS256 against Google's JWKS, cached per isolate; `iss`, `aud`, `exp`,
+`nonce`), then requires `email_verified` and both `hd` and the address's domain on the list. The user comes from
+`enabledUserId` (magic links use it too: the `ADMIN_EMAIL` bootstrap, then an enabled user), and the session is
+`createSession`'s. Failures redirect to `/login?error=` `google_failed`, `google_cancelled` or `google_refused` (one
+answer for wrong domain, unverified, unknown and disabled).
 Admin (`worker/admin.ts`): list, invite (creates the user, sends a link), make/remove admin, disable (sets `disabled_at`,
 deletes sessions and links), enable, delete. The last enabled admin can't be demoted, disabled or deleted (409 `last_admin`).
 

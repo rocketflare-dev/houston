@@ -28,6 +28,17 @@ export async function bootstrapAdmin(db: D1Database, adminEmail: string | undefi
 }
 
 /**
+ * The id of the enabled user with this address, or null. Every sign-in method asks this: if the address is
+ * `adminEmail` it is bootstrapped first (once ever, bootstrapAdmin).
+ */
+export async function enabledUserId(db: D1Database, email: string, adminEmail?: string, now = Date.now()): Promise<string | null> {
+  const e = normalizeEmail(email)
+  if (adminEmail && normalizeEmail(adminEmail) === e) await bootstrapAdmin(db, adminEmail, now)
+  const user = await db.prepare('SELECT id FROM users WHERE email = ? AND disabled_at IS NULL').bind(e).first<{ id: string }>()
+  return user?.id ?? null
+}
+
+/**
  * A single-use sign-in token for an existing, enabled user; null for anyone else (or within the cooldown), so the
  * caller can give every address the same reply. `adminEmail` is bootstrapped first (once ever).
  */
@@ -37,9 +48,7 @@ export async function issueLink(
 ): Promise<string | null> {
   const now = opts.now ?? Date.now()
   const email = normalizeEmail(opts.email)
-  if (opts.adminEmail && normalizeEmail(opts.adminEmail) === email) await bootstrapAdmin(db, opts.adminEmail, now)
-  const user = await db.prepare('SELECT id FROM users WHERE email = ? AND disabled_at IS NULL').bind(email).first()
-  if (!user) return null
+  if (!(await enabledUserId(db, email, opts.adminEmail, now))) return null
   if (opts.cooldown !== false) {
     const recent = await db.prepare('SELECT 1 FROM magic_links WHERE email = ? AND created_at > ? LIMIT 1').bind(email, now - LINK_COOLDOWN).first()
     if (recent) return null

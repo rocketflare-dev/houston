@@ -91,11 +91,28 @@ first monitors.
   database), `INGEST_MODE` (`fire-and-forget`, the default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with
   the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns
   "Describe what you want to see" into a query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding,
-  no other keys), `ASK_RATE_PER_MIN` (questions per user per minute, default 20).
+  no other keys), `ASK_RATE_PER_MIN` (questions per user per minute, default 20), `GOOGLE_CLIENT_ID` and
+  `GOOGLE_ALLOWED_DOMAINS` (Google sign-in, above).
 - Secrets (`npx wrangler secret put <NAME> --config wrangler.production.jsonc`, value on stdin): `RESEND_API_KEY`,
-  `BASIN_SQL_TOKEN` (an account API token with SQL Read and R2 read; queries answer 503 `not_configured` without it).
+  `BASIN_SQL_TOKEN` (an account API token with SQL Read and R2 read; queries answer 503 `not_configured` without it),
+  `GOOGLE_CLIENT_SECRET` (optional, Google sign-in).
   Set them once after the first deploy; deploys keep them.
 - Setup only (`.dev.vars` or the shell, never deployed): `BASIN_TOKEN`, optionally `BASIN_BUCKET`. They are left out of `.dev.vars.example`, which `cf-typegen` reads for the Worker's `Env`.
+
+## Google sign-in (optional)
+Next to magic links, people can sign in with a Google Workspace account on a domain you allow. It is still invite only:
+the verified address must belong to an existing, enabled user (or be `ADMIN_EMAIL` before the first admin exists).
+1. In Google Cloud, create an OAuth client (type Web application) and register the redirect URIs
+   `https://<your origin>/api/auth/google/callback` and, for dev, `http://localhost:5299/api/auth/google/callback`.
+2. Put the client id and the allowed domains in `deploy.jsonc` (`vars.GOOGLE_CLIENT_ID`, `vars.GOOGLE_ALLOWED_DOMAINS`,
+   comma-separated) and the secret in production:
+   `npx wrangler secret put GOOGLE_CLIENT_SECRET --config wrangler.production.jsonc`. For dev, all three go in `.dev.vars`.
+3. Deploy. `GET /api/auth/config` answers `{ "google": true }` and `/login` shows "Continue with Google".
+
+Missing any of the three turns it off: the button is hidden and `/api/auth/google/*` 404s. Only Workspace accounts
+can sign in: the ID token's `hd` claim and the address's domain must both be on the list, so consumer accounts never
+can. The flow is the authorization code with PKCE (S256), `state` and `nonce`; the ID token is checked against Google's
+published keys.
 
 ## Deploy
 `npm run deploy`, then set the secrets (first time only), sign in as `ADMIN_EMAIL` and invite the rest of your team.

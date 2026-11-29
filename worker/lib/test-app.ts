@@ -61,24 +61,32 @@ export function exporter(t: TestEnv) {
   }
 }
 
-/** A browser: keeps the session cookie between requests. Waits for work scheduled after the response. */
+/** A browser: keeps the cookies it is given (any path) between requests, in `jar`. Waits for work scheduled after the response. */
 export function browser(t: TestEnv, initialCookie = '') {
-  let cookie = initialCookie
+  const jar = new Map<string, string>()
+  for (const part of initialCookie.split(/;\s*/)) if (part.includes('=')) jar.set(part.slice(0, part.indexOf('=')), part.slice(part.indexOf('=') + 1))
   const ctx = { waitUntil: (p: Promise<unknown>) => void t.pending.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext
-  return async (path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) => {
+  const request = async (path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) => {
     const headers: Record<string, string> = { 'content-type': 'application/json', ...init.headers }
-    if (cookie) headers.cookie = cookie
+    if (jar.size) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ')
     const res = await app.request(
       'http://localhost:5299/api' + path,
       { method: init.method ?? (init.body === undefined ? 'GET' : 'POST'), headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) },
       t.env,
       ctx,
     )
-    const set = res.headers.get('set-cookie')?.match(/hs_session=([^;]*)/)
-    if (set) cookie = set[1] ? `hs_session=${set[1]}` : ''
+    for (const set of res.headers.getSetCookie()) {
+      const [pair, ...attrs] = set.split(/;\s*/)
+      const name = pair.slice(0, pair.indexOf('='))
+      const value = pair.slice(pair.indexOf('=') + 1)
+      const gone = !value || attrs.some((a) => /^max-age=0$/i.test(a) || (/^expires=/i.test(a) && Date.parse(a.slice(8)) <= Date.now()))
+      if (gone) jar.delete(name)
+      else jar.set(name, value)
+    }
     await Promise.all(t.pending.splice(0))
     return res
   }
+  return Object.assign(request, { jar })
 }
 
 export const addUser = (t: TestEnv, id: string, email: string, admin = false) =>

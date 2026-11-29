@@ -151,3 +151,11 @@
   --logo-dish-shine: #f4f1e8;
   --logo-signal: #f2c94c;
 }
+
+/* Google's "G" on the sign-in button (src/pages/Login.tsx): the brand mark's own colours, the same in both themes */
+:root {
+  --google-blue: #4285f4;
+  --google-green: #34a853;
+  --google-yellow: #fbbc05;
+  --google-red: #ea4335;
+}

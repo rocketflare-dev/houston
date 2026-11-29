@@ -24,6 +24,9 @@
     "ADMIN_EMAIL": "<first admin email>",
     "CF_ACCOUNT_ID": "<account id>",
     "BASIN_BUCKET": "houston-data",
-    "BASIN_NAMESPACE": "houston"
+    "BASIN_NAMESPACE": "houston",
+    // Google sign-in (optional: leave both "" to keep it off). The secret is GOOGLE_CLIENT_SECRET (wrangler secret put).
+    "GOOGLE_CLIENT_ID": "<google oauth client id, or empty>",
+    "GOOGLE_ALLOWED_DOMAINS": "<your-workspace-domain.com, or empty>"
   }
 }

@@ -52,7 +52,12 @@
     // picked by scripts/ask-bench.ts (docs/ask-bench.md). Empty = the default in worker/ask.ts.
     "AI_MODEL": "@cf/mistralai/mistral-small-3.1-24b-instruct",
     // questions per user per minute for POST /api/query/ask (429 with Retry-After beyond it); empty or invalid = 20
-    "ASK_RATE_PER_MIN": "20"
+    "ASK_RATE_PER_MIN": "20",
+    // Google sign-in (next to magic links): the OAuth client id (not a secret) and the Workspace domains allowed in,
+    // comma-separated. It is off (button hidden, routes 404) unless both are set and the GOOGLE_CLIENT_SECRET secret is.
+    "GOOGLE_CLIENT_ID": "",
+    "GOOGLE_ALLOWED_DOMAINS": "example.com"
   }
-  // Secrets (wrangler secret put): RESEND_API_KEY, BASIN_SQL_TOKEN (account API token with SQL Read and R2 read)
+  // Secrets (wrangler secret put): RESEND_API_KEY, BASIN_SQL_TOKEN (account API token with SQL Read and R2 read),
+  // GOOGLE_CLIENT_SECRET
 }
