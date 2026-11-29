@@ -128,3 +128,24 @@ export function requestWindow(queries: unknown[], search: URLSearchParams, now: 
   if (w.to - w.from > MAX_WINDOW_MS) throw new WindowError('window_too_large', `This request spans ${Math.ceil((w.to - w.from) / DAY)} days.`)
   return w
 }
+
+type TimeDim = { dimension?: unknown; granularity?: unknown; dateRange?: unknown; fillMissingDates?: unknown }
+
+/**
+ * A query with the window as the dateRange of each time dimension that has a granularity, so drizzle-cube fills the
+ * buckets with no rows (fillMissingDates, zeros) and a series that stops shows as zero rather than ending. A query
+ * that states a range of its own, or none with a granularity, is returned as is; so is a multi-query's part.
+ */
+export function withWindowRange(q: unknown, w: Window): unknown {
+  if (!q || typeof q !== 'object') return q
+  const o = q as { queries?: unknown; timeDimensions?: unknown }
+  if (Array.isArray(o.queries)) return { ...o, queries: o.queries.map((p) => withWindowRange(p, w)) }
+  if (!Array.isArray(o.timeDimensions) || stated(o as Q, w.to).length) return q
+  const range = [new Date(w.from).toISOString(), new Date(w.to - 1).toISOString()] // inclusive end: dateRange() adds 1 ms back
+  return {
+    ...o,
+    timeDimensions: (o.timeDimensions as TimeDim[]).map((td) =>
+      td && typeof td === 'object' && td.granularity ? { ...td, dateRange: range, fillMissingDates: td.fillMissingDates ?? true } : td,
+    ),
+  }
+}

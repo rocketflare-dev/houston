@@ -7,7 +7,7 @@ import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
 import { BasinError, ERROR_STATUS } from './lib/basin'
 import { CompileError } from './lib/query/compile'
-import { cubeApp, cubeContext, MODEL_HEADER, PROJECT_HEADER, RANGE_HEADER, requestQueries, windowSearch } from './lib/cube/app'
+import { cubeApp, cubeContext, MODEL_HEADER, PROJECT_HEADER, RANGE_HEADER, requestQueries, windowSearch, withWindowRanges } from './lib/cube/app'
 import { WindowError } from './lib/cube/window'
 import { DEFAULT_NOTEBOOK_MODEL, MAX_NOTEBOOK_MESSAGE, notebookAgent, windowNote } from './lib/cube/agent'
 import { WorkersAiProvider } from './lib/cube/workers-ai-provider'
@@ -36,8 +36,13 @@ async function forward(c: Context<AppEnv>) {
   })
   if ('error' in ctx) return c.json({ error: ctx.error }, ctx.status)
   const { app, failure } = cubeApp(c.env, ctx, (p) => c.executionCtx.waitUntil(p))
+  // a request on the top bar's range (X-Houston-Range: dashboards, notebooks) gets its time series gap-filled
+  const sent = c.req.header(RANGE_HEADER) ? withWindowRanges(url.pathname, url.searchParams, body, ctx.window) : { search: url.searchParams, body }
+  url.search = sent.search.toString()
   // the body was read above, so the cube app gets a fresh request with it
-  const res = await app.fetch(new Request(url, { method: c.req.method, headers: c.req.raw.headers, body }), c.env, c.executionCtx)
+  const headers = new Headers(c.req.raw.headers)
+  headers.delete('content-length') // the body may have grown
+  const res = await app.fetch(new Request(url, { method: c.req.method, headers, body: sent.body }), c.env, c.executionCtx)
   const f = failure()
   if (f && !res.ok) throw f
   return res

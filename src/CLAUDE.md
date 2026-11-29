@@ -25,7 +25,8 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   button, no date-range filters (`dateRangeFilter: false`), unscaled and editable from a 1024 px canvas
   (`desktopMinWidth`), and `autoGranularity`: the canvas passes `dateRangeHint` (`rangeHint`, the top bar's range
   resolved and snapped to the minute as the server does, once per range) and drizzle-cube picks each time chart's
-  granularity from it (≤ 2 h minute, ≤ 2 d hour, ≤ 60 d day); the saved `granularity` is only the default. The rail's Dashboards link opens the last one
+  granularity from it (≤ 2 h minute, ≤ 2 d hour, ≤ 60 d day); the saved `granularity` is only the default. Time
+  series come back gap-filled to the window from the server (`worker/lib/cube/CLAUDE.md`), so empty buckets are zeros. The rail's Dashboards link opens the last one
   (`lib/dashboards.ts`, localStorage `hs:dashboard`).
 - `Notebooks.tsx` (`/notebooks`, after Dashboards in the rail): `CubeItemList` for notebooks. `Notebook.tsx`
   (`/notebooks/:id`): title Notebooks / name; the toolbar has owner, scope (changeable), Rename, Delete; the project

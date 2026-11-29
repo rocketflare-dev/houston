@@ -9,7 +9,7 @@ import { basinDrizzle, type BasinRun } from './basin-drizzle'
 import { cubes } from './cubes'
 import { KvCacheProvider } from './kv-cache'
 import { tables } from './tables'
-import { requestWindow } from './window'
+import { requestWindow, withWindowRange, type Window } from './window'
 import type { CubeContext } from './scope'
 
 /** Where the routes are mounted; the cube app's basePath, so forwarded paths line up. */
@@ -69,6 +69,30 @@ export function requestQueries(path: string, search: URLSearchParams, body: stri
   const o = v as { query?: unknown; queries?: unknown }
   if (path.endsWith('/batch')) return Array.isArray(o.queries) ? o.queries : []
   return [o.query ?? o]
+}
+
+/**
+ * A load or batch request with the window as each query's range where it states none (withWindowRange), so time
+ * series come back gap-filled; other paths and unparsable bodies unchanged.
+ */
+export function withWindowRanges(path: string, search: URLSearchParams, body: string | undefined, w: Window): { search: URLSearchParams; body: string | undefined } {
+  const fill = (s: string) => {
+    try {
+      const v = JSON.parse(s) as { query?: unknown; queries?: unknown }
+      if (!v || typeof v !== 'object') return s
+      if (path.endsWith('/batch')) return Array.isArray(v.queries) ? JSON.stringify({ ...v, queries: v.queries.map((q) => withWindowRange(q, w)) }) : s
+      return JSON.stringify('query' in v ? { ...v, query: withWindowRange(v.query, w) } : withWindowRange(v, w))
+    } catch {
+      return s
+    }
+  }
+  if (!path.endsWith('/load') && !path.endsWith('/batch')) return { search, body }
+  if (body !== undefined) return { search, body: fill(body) }
+  const q = search.get('query')
+  if (!q) return { search, body }
+  const out = new URLSearchParams(search)
+  out.set('query', fill(q))
+  return { search: out, body }
 }
 
 export type ContextError = { error: 'project_not_found'; status: 404 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dateRange, relativeRange, requestWindow, WindowError } from './window'
+import { dateRange, relativeRange, requestWindow, withWindowRange, WindowError } from './window'
 
 // Sunday 2026-11-29 09:30 UTC
 const NOW = Date.UTC(2026, 10, 29, 9, 30)
@@ -77,5 +77,37 @@ describe('requestWindow', () => {
       expect((e as WindowError).code).toBe('window_too_large')
     }
     expect(() => requestWindow([{ timeDimensions: [{ dimension: 'Logs.ts', dateRange: 'last 30 days' }] }], none, NOW)).not.toThrow()
+  })
+})
+
+describe('withWindowRange', () => {
+  const w = { from: D('2026-11-29T08:00:00Z'), to: D('2026-11-29T11:00:00Z') }
+  const series = { measures: ['Logs.count'], timeDimensions: [{ dimension: 'Logs.ts', granularity: 'hour' }] }
+
+  it('gives a time series the window as its range, gap-filled, and round-trips to the same window', () => {
+    const q = withWindowRange(series, w) as { timeDimensions: Record<string, unknown>[] }
+    expect(q.timeDimensions[0]).toMatchObject({ dimension: 'Logs.ts', granularity: 'hour', fillMissingDates: true })
+    expect(requestWindow([q], none, NOW)).toEqual(w)
+  })
+
+  it('keeps a fillMissingDates the query sets', () => {
+    const q = withWindowRange({ ...series, timeDimensions: [{ ...series.timeDimensions[0], fillMissingDates: false }] }, w) as { timeDimensions: Record<string, unknown>[] }
+    expect(q.timeDimensions[0].fillMissingDates).toBe(false)
+  })
+
+  it('leaves a query that states a range, or has no granularity, as it is', () => {
+    const stated = { ...series, timeDimensions: [{ ...series.timeDimensions[0], dateRange: 'today' }] }
+    expect(withWindowRange(stated, w)).toBe(stated)
+    const filtered = { ...series, filters: [{ member: 'Logs.ts', operator: 'inDateRange', values: ['2026-11-29', '2026-11-29'] }] }
+    expect(withWindowRange(filtered, w)).toBe(filtered)
+    const total = { measures: ['Logs.count'], timeDimensions: [{ dimension: 'Logs.ts' }] }
+    expect(withWindowRange(total, w)).toEqual(total)
+    expect(withWindowRange({ measures: ['Logs.count'] }, w)).toEqual({ measures: ['Logs.count'] })
+  })
+
+  it('fills each part of a multi-query', () => {
+    const q = withWindowRange({ queries: [series, { measures: ['Spans.count'] }] }, w) as { queries: { timeDimensions?: Record<string, unknown>[] }[] }
+    expect(q.queries[0].timeDimensions?.[0].fillMissingDates).toBe(true)
+    expect(q.queries[1]).toEqual({ measures: ['Spans.count'] })
   })
 })

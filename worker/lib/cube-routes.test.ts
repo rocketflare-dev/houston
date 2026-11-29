@@ -17,6 +17,10 @@ function answer(sql: string): Record<string, unknown>[] | Response {
 }
 
 const logsQuery = { measures: ['Logs.count'], dimensions: ['Logs.severity'], timeDimensions: [{ dimension: 'Logs.ts', dateRange: 'today' }] }
+const rowsOf = (j: unknown) => {
+  const r = j as { data?: Record<string, unknown>[]; results?: { data: Record<string, unknown>[] }[] }
+  return r.data ?? r.results?.[0]?.data ?? []
+}
 const project = (ref: string) => ({ 'X-Houston-Project': ref })
 
 beforeEach(async () => {
@@ -178,6 +182,28 @@ describe('the range header', () => {
     const sql = await window({ 'X-Houston-Range': `from=${from}&to=${to}` })
     expect(sql).toContain(`>= TIMESTAMP '${new Date(from).toISOString()}'`)
     expect(sql).toContain(`< TIMESTAMP '${new Date(to).toISOString()}'`)
+  })
+
+  it('fills the empty buckets of a time series with zeros on the header’s window', async () => {
+    const from = Date.UTC(2026, 10, 29, 8, 0)
+    const to = Date.UTC(2026, 10, 29, 11, 0)
+    basin = fakeBasin(() => [{ 'Logs.count': 5, 'Logs.ts': '2026-11-29T09:00:00.000Z' }])
+    vi.stubGlobal('fetch', basin.fetch)
+    const query = { measures: ['Logs.count'], timeDimensions: [{ dimension: 'Logs.ts', granularity: 'hour' }] }
+    const res = await b('/cube/load', { body: { query }, headers: { 'X-Houston-Range': `from=${from}&to=${to}` } })
+    expect(res.status).toBe(200)
+    const data = rowsOf(await res.json())
+    expect(data.map((r) => Number(r['Logs.count']))).toEqual([0, 5, 0])
+    expect(lastSql()).toContain(`"ts" >= TIMESTAMP '${new Date(from).toISOString()}'`)
+    expect(lastSql()).toContain(`"ts" < TIMESTAMP '${new Date(to).toISOString()}'`)
+  })
+
+  it('leaves a request without the header unfilled', async () => {
+    basin = fakeBasin(() => [{ 'Logs.count': 5, 'Logs.ts': '2026-11-29T09:00:00.000Z' }])
+    vi.stubGlobal('fetch', basin.fetch)
+    const query = { measures: ['Logs.count'], timeDimensions: [{ dimension: 'Logs.ts', granularity: 'hour' }] }
+    const res = await b('/cube/load', { body: { query } })
+    expect(rowsOf(await res.json())).toHaveLength(1)
   })
 
   it('loses to a range the query states', async () => {
