@@ -17,7 +17,8 @@ paths:
   arguments where time matters, so tests can drive them. Route files call these helpers rather than writing SQL inline.
 - Only the methods the test stand-in has: `prepare`, `bind`, `first`, `all`, `run`, `batch`. Anything else (`raw`,
   `exec`, `dump`) works on D1 but not in tests; add it to `worker/lib/test-d1.ts` first if you must.
-- Basin SQL is a different thing entirely: only `worker/lib/query/compile.ts` writes it (`.claude/rules/query.md`).
+- Basin SQL is a different thing entirely: `worker/lib/query/compile.ts` and drizzle-cube through `worker/lib/cube/`
+  write it (`.claude/rules/query.md`). drizzle-orm there is a Basin query builder only, never for D1.
 
 ## Schema
 - Times are epoch ms (`INTEGER`), named `*_at` (or `day` = UTC midnight ms). Booleans are `INTEGER` 0/1. Ids are

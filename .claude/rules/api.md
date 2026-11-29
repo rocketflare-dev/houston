@@ -32,6 +32,9 @@ reports the gap as soon as you save a file under `worker/`; `npm test` fails on 
 Query, monitor and tail routes take `?project=<id or slug>`, resolved by middleware in the router file with
 `getProject` and set as `c.get('projectId')`: missing `400 project_required`, unknown `404 project_not_found`. Never
 take a project id from a body. Projects are shared by every signed-in user; only settings and keys are admin only.
+The exception is `/api/cube/*` (`worker/cube.ts`): drizzle-cube's client appends paths to one base URL, so scope travels
+in the optional `X-Houston-Project` header (id or slug; unknown `404 project_not_found`) and means that project only;
+without it a request covers every project (`project_id IN (…)` over all of them).
 
 ## Responses
 - Errors are `c.json({ error: '<snake_code>', message? }, status)`; `message` is plain English for the user when it

@@ -10,8 +10,8 @@ The Worker: API route files (`*.ts` here), auth (`auth/`), logic and D1 access (
 4. `/auth` (public: `auth/CLAUDE.md`).
 5. `requireUser`, then `/projects` (`projects.ts` `projectRefs`), `/cli-tokens`, `/admin` (`admin.ts`: `requireAdmin`;
    users, plus `projectAdmin` and `channelAdmin`), `/tail` (`tail.ts`), `/monitors` and `/channels` (`monitors.ts`),
-   `/` → `query.ts` (`/query`, `/query/histogram`, `/query/ask` → `ask.ts`, `/traces/*`, `/facets/*`, `/services`,
-   `/saved-queries`).
+   `/cube` (`cube.ts`), `/` → `query.ts` (`/query`, `/query/histogram`, `/query/ask` → `ask.ts`, `/traces/*`,
+   `/facets/*`, `/services`, `/saved-queries`).
 6. `notFound` → 404 `not_found`. The default export sends `/v1/*` to `ingest.ts`, the rest to `app`; `scheduled` runs
    `runMonitors` in `waitUntil`.
 
@@ -26,6 +26,7 @@ Every route and its CLI command: `cli/src/routes.ts`.
 | `ask.ts` | `POST /api/query/ask` | `worker/lib/ask/CLAUDE.md` |
 | `tail.ts`, `tail-do.ts` | `GET /api/tail` (WebSocket) | `worker/lib/tail/CLAUDE.md` |
 | `monitors.ts` | `/api/monitors…`, `GET /api/channels`, `/api/admin/channels…` | `worker/lib/monitors/CLAUDE.md` |
+| `cube.ts` | `GET /api/cube/meta`, `GET\|POST /api/cube/load`, `POST /api/cube/batch`, `GET /api/cube/sql`, `POST /api/cube/dry-run`, `POST /api/cube/explain` | drizzle-cube's REST surface; scope from the optional `X-Houston-Project` header (404 `project_not_found`), else every project; 400 `window_too_large`; `worker/lib/cube/CLAUDE.md` |
 | `ingest.ts` | `POST /v1/logs\|traces\|metrics` | below; pipeline in `shared/otlp/CLAUDE.md` |
 | `email.ts` | (none) | `sendEmail` (Resend) and the email templates (inline colours: mail clients can't read tokens) |
 

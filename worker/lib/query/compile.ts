@@ -1,6 +1,7 @@
-// The only module that writes Basin SQL. Input is a validated AST (shared/query/ast.ts) and the session's project;
-// every query gets the project, the ts window, the __ingest_ts window and a capped LIMIT. Identifiers are double-quoted,
-// literals typed and escaped, timestamps RFC3339 with Z.
+// Basin SQL for the query AST (the other writer is drizzle-cube, held to the same bounds by worker/lib/cube/scope.ts).
+// Input is a validated AST (shared/query/ast.ts) and the session's project; every query gets the project, the ts window,
+// the __ingest_ts window and a capped LIMIT. Identifiers are double-quoted, literals typed and escaped, timestamps
+// RFC3339 with Z.
 import { COLUMNS, JSON_COLUMNS, MAX_LIMIT, parseField, resolveRange, SEARCH_COLUMN, STREAM, type AggFn, type FieldRef, type Filter, type Query, type Signal } from '../../../shared/query/ast.ts' // .ts: scripts/explain.ts loads this under node
 
 /**
@@ -36,7 +37,7 @@ export const rfc3339 = (ms: number) => new Date(ms).toISOString()
 export const ts = (ms: number) => `TIMESTAMP ${str(rfc3339(ms))}`
 const lit = (v: string | number | boolean) => (typeof v === 'string' ? str(v) : typeof v === 'number' ? num(v) : v ? 'TRUE' : 'FALSE')
 
-const NS_RE = /^[a-z_][a-z0-9_]{0,62}$/
+export const NS_RE = /^[a-z_][a-z0-9_]{0,62}$/
 export const table = (signal: Signal, ns: string) => {
   if (!NS_RE.test(ns)) throw new CompileError('bad namespace')
   return `${ident(ns)}.${ident(STREAM[signal].name)}`

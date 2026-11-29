@@ -1,0 +1,75 @@
+# worker/lib/cube/
+
+The semantic layer: drizzle-cube on Basin SQL, behind `/api/cube/*` (`worker/cube.ts`). drizzle-cube is the second
+writer of Basin SQL (`.claude/rules/query.md`); everything here exists to keep it to the same bounds as `compile.ts`.
+drizzle-orm is used only to declare the Basin tables and build queries on them, never for D1.
+
+## Files
+- `basin-drizzle.ts`: drizzle's `pg-proxy` driver on a `BasinRun`. `inlineParams` turns `$n` into literals (Basin has
+  no bound parameters; strings `''`-doubled, NUL refused, dates `TIMESTAMP '…Z'`, quoted text untouched),
+  `rewriteForBasin` emulates OFFSET (`LIMIT n+m`, then drops m rows) and caps a trailing LIMIT at `HARD_LIMIT`,
+  `rowsToArrays` gives typed selects (method `all`) positional rows in the response schema's column order (`columns`
+  from `basinQuery`), `explainRows` turns Basin's one `plan` row into the `QUERY PLAN` lines drizzle-cube reads.
+- `tables.ts`: `pgSchema(BASIN_NAMESPACE)` declarations mirroring `basin/*_v1.schema.json` plus `__ingest_ts`
+  (camelCase keys, snake_case columns; timestamps in `string` mode, so Basin's RFC3339 passes through; json columns as
+  text). Built once per namespace (`NS_RE`).
+- `window.ts` (pure): `requestWindow(queries, search, now)`: the union of the ranges the request's queries state
+  (`timeDimensions[].dateRange` and `compareDateRange`, `inDateRange` filters on a `*.ts` member, through and/or), else
+  `?from&to` / `?last` (`rangeFromSearch`), else the last 24 h; rounded out to the minute (so the cache can hit);
+  > 30 days → `WindowError('window_too_large')`. `relativeRange` resolves drizzle-cube's relative strings (`today`,
+  `last 7 days`, `this month`, …) the way it does (UTC, today included, to the end of the last day); drizzle-cube
+  doesn't export its parser. One-sided filters (`afterDate`) don't widen the window.
+- `scope.ts`: `CubeContext` `{ projects, projectIds, scope, window, now, userId }`; `scopedWhere(table, ctx)` =
+  `project_id IN (…) AND ts >= from AND ts < to AND __ingest_ts >= from − 10 min [AND __ingest_ts < to + 60 min]`
+  (`INGEST_MARGIN` and the quoting helpers from compile.ts); `projectCase` = the `CASE project_id WHEN … THEN … END`
+  behind the `project` (slug) and `projectName` dimensions, from the context's projects only.
+- `cubes/`: `common.ts` (`scopedSql`: every cube's FROM + WHERE; `baseDims`: project, projectName, projectId (hidden),
+  ts, the resource columns, raw json (hidden); `jsonDims`: a fixed list of semconv keys read with `json_get_*`, flat
+  keys like `http.route`), `logs.ts`, `spans.ts`, `metrics.ts`, `index.ts` (`cubes(ns)`, once per namespace).
+- `app.ts`: `requestQueries` (the queries in a request, for its window), `cubeContext` (`X-Houston-Project` →
+  `getProject`, that project only, else `listProjectRefs`: every project), `cubeApp(env, ctx, waitUntil)` (the
+  per-request `SemanticLayerCompiler` + `createCubeApp` with `basePath: '/api/cube'`, `mcp: { enabled: false }`,
+  LATERAL off), `semanticLayerFor` (the compiler alone, for tests).
+
+## Cubes (members the built-in dashboards rely on: rename none without updating them)
+Every cube: `count` (rows), dimensions `ts` (time), `project` (slug), `projectName`, `service`, `env`, `host`,
+`serviceVersion`, `scope`, `cloudRegion`, `sdkLanguage`, `k8sNamespace`; hidden `projectId`, `resourceRaw`,
+`attributesRaw`.
+- `Logs`: measures `count`, `errorCount` (`severity_number >= 17`). Dimensions `severity`, `severityNumber`,
+  `severityText`, `body`, `eventName`, `traceId`, `spanId`, `httpMethod`, `httpRoute`, `httpStatus`, `exceptionType`,
+  `codeFunction`.
+- `Spans`: measures `count`, `requests` (`kind = 'SERVER'`), `services` (`approx_distinct(service)`), `errorCount`,
+  `errorRate` (`status = 'ERROR'`, 0–1), `avgDurationMs`, `p50DurationMs`, `p95DurationMs`, `p99DurationMs`
+  (`approx_percentile_cont`, type `number`). Dimensions `spanId` (primary key), `traceId`, `parentSpanId`, `name`,
+  `kind`, `status`, `statusMessage`, `durationMs`, `httpMethod`, `httpRoute`, `httpStatus`, `urlPath`, `serverAddress`,
+  `dbSystem`, `dbOperation`, `rpcMethod`, `errorType`, `genAiModel`, `genAiInputTokens`, `genAiOutputTokens`; hidden
+  `eventsRaw`, `linksRaw`.
+- `Metrics` (one row per data point): measures `count` (data points), `valueSum`, `valueAvg`, `valueMin`, `valueMax`,
+  `valueLast` (`last_value(value ORDER BY ts)`), `histogramCount`, `histogramSum` (sums of `count` / `sum`),
+  `histogramAvg`. Dimensions `name`, `type`, `unit`, `description`, `temporality`, `monotonic`, `httpRoute`,
+  `httpMethod`, `httpStatus`; hidden `startTs`, `bucketsRaw`. Which suits which: gauge → valueAvg or valueLast; delta
+  sum → valueSum; cumulative sum → valueLast (no rate conversion yet); histogram → histogram*. Filter on `name` first.
+- A dimension's or measure's `sql` is a function, so each query gets fresh SQL objects (drizzle mutates reused ones).
+
+## Request flow (`worker/cube.ts`)
+Read the body once, derive the window and the context (404 / 400 before anything runs), build the cube app, forward a
+fresh `Request` with the same body. Every Basin call goes through `basinQuery` and is recorded in `query_stats` as
+`'cube'` (a cross-project request is booked to the first project: `project_id` can't be null). No projects: `run`
+answers empty without calling Basin. drizzle-cube answers a failed query as a 500 with the message; the route rethrows
+the `BasinError` it captured so `onError` maps it (`bad_query` 400, `timeout` 504, …). `batch` reports per-query errors
+inside its 200, as drizzle-cube does. Results are cached in memory per isolate for 60 s, keyed by projects + window
+(not the user; `clearCubeCache` in tests).
+
+## Basin SQL notes
+drizzle-cube's Postgres dialect runs on Basin as is for the regular query mode: `DATE_TRUNC('hour', ts::timestamp)`,
+`count(CASE WHEN … THEN … END)` for filtered measures, `COALESCE(AVG(…), 0)`, `NULLIF`, its own date filters as
+`ts >= '<ISO>'` string literals (Basin coerces), quoted `"ns"."table"."column"` identifiers. Not supported by Basin:
+OFFSET (rewritten), bound parameters (inlined), LATERAL (off via `databaseCapabilities`). EXPLAIN answers with Basin's
+plan text (files and MB read), which drizzle-cube's Postgres parser only half understands: read `raw`.
+
+## Tests
+`basin-drizzle.test.ts` (literals, `$n`, OFFSET, column order, a typed select end to end), `window.test.ts`,
+`scope.test.ts` (the bounds test: every measure and dimension of every cube, executed and dry-run, has the project
+list, both ts bounds and the `__ingest_ts` bound; the upper `__ingest_ts` bound when due; a single-project context
+names only its project), `../cube-routes.test.ts` (routes with `fakeBasin`: auth, header scope, window, empty
+projects, Basin errors, `query_stats`, cache, batch, sql, dry-run, explain).

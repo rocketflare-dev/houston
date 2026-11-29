@@ -86,6 +86,9 @@ houston ask "slow checkout requests in the last hour" --json            # propos
 houston saved list|save|run|update|delete
 houston monitors list|get|create|edit|delete|mute|unmute|test|events|series
 houston send logs|spans|metrics …                           # one test record, with an ingest key
+houston cube meta --json                                    # the Logs, Spans, Metrics cubes: measures, dimensions
+houston cube query '<drizzle-cube JSON>' [--project <p>] --json   # every project unless --project
+houston cube sql|explain '<JSON>' --json                    # the SQL (with its bounds) / Basin's plan; runs nothing
 ```
 
 Every search command takes `--url`, which prints the browser link for the same query so you can give it to a human.
@@ -126,6 +129,14 @@ houston monitors test --signal spans 'kind=SERVER' --agg error_ratio --by servic
 houston channels list --json
 houston monitors create --name "Server error rate" --signal spans 'kind=SERVER' --agg error_ratio --by service \
   --op gt --threshold 0.02 --window 5m --channel <channel id> --json
+```
+
+**Metrics, or a number across projects**: the cubes (`houston cube meta --json` lists the members). Filter metrics on
+`name`; gauges take `valueAvg` or `valueLast`, delta sums `valueSum`, histograms `histogramAvg`. Always give a
+`dateRange` (≤ 30 days; the default is the last 24 h):
+```sh
+houston cube query '{"measures":["Metrics.valueAvg"],"dimensions":["Metrics.service"],"filters":[{"member":"Metrics.name","operator":"equals","values":["process.cpu.utilization"]}],"timeDimensions":[{"dimension":"Metrics.ts","granularity":"hour","dateRange":"today"}]}' --json
+houston cube query '{"measures":["Spans.p95DurationMs","Spans.errorRate"],"dimensions":["Spans.project","Spans.service"],"timeDimensions":[{"dimension":"Spans.ts","dateRange":"last 1 day"}]}' --json
 ```
 
 **Verify instrumentation**: send a marker, then see it arrive live:

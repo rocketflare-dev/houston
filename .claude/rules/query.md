@@ -1,6 +1,8 @@
 ---
 paths:
   - worker/lib/query/**
+  - worker/lib/cube/**
+  - worker/cube.ts
   - worker/lib/basin.ts
   - worker/query.ts
   - worker/lib/monitors/run.ts
@@ -15,27 +17,36 @@ paths:
 Measurements behind these rules: `docs/basin-spike.md`. Subsystem guides: `shared/query/CLAUDE.md` (the AST),
 `worker/lib/query/CLAUDE.md` (the compiler).
 
-## One SQL writer
-- `worker/lib/query/compile.ts` is the only code that writes Basin SQL. Everything else (routes, monitors, Ask, the
-  CLI) builds an AST (`querySchema`, `shared/query/ast.ts`) and asks the compiler. Request bodies are ASTs, never SQL;
-  the model in Ask fills a tool call that becomes an AST.
+## Two SQL writers
+- `worker/lib/query/compile.ts` writes Basin SQL for the query pages, monitors, Ask and the CLI's searches: they build
+  an AST (`querySchema`, `shared/query/ast.ts`) and ask the compiler. Request bodies are ASTs, never SQL; the model in
+  Ask fills a tool call that becomes an AST.
+- drizzle-cube, through `worker/lib/cube/` only, is the second writer: the `/api/cube/*` routes take cube queries
+  (JSON, never SQL), and the cubes' `sql()` WHERE is `scopedWhere` (`worker/lib/cube/scope.ts`), the same three bounds
+  with `INGEST_MARGIN` shared from compile.ts. `worker/lib/cube/scope.test.ts` (the bounds test) runs every measure
+  and dimension of every cube, executed and dry-run, and fails if one lacks a bound. A new cube or member is covered
+  by it automatically; a new query mode (funnel, flow, retention) gets a case there. drizzle-orm is only this query
+  builder: D1 stays on plain prepared statements.
 - `basinQuery(basinConfig(env), sql, { json })` (`worker/lib/basin.ts`) is the only caller of the Basin SQL API.
 
 ## Every query is bounded
 - `project_id = <the request's project>`: from `?project=` via middleware, never from the AST or a body. All projects
   share one table per signal (the sink can't partition by project), so a missing filter leaks other projects' rows.
+  Cube queries use `project_id IN (<projects>)`: the `X-Houston-Project` project, or every project in D1.
 - A `ts` window: AST ranges are ≤ 30 days; facets and services look back ≤ 7 days; a trace lookup is ± 1 h
-  (`TRACE_WINDOW_MS`) around a time hint. No unwindowed searches.
+  (`TRACE_WINDOW_MS`) around a time hint; a cube request's window is what its queries state, else 24 h, ≤ 30 days
+  (`worker/lib/cube/window.ts`). No unwindowed searches.
 - The `__ingest_ts` window `[from − 10 min, to + 60 min)` (`INGEST_MARGIN`, the one constant; the upper bound is left
   out when it would be in the future). Rows land in ingest order, so this is what lets Basin prune files. Too tight
   returns nothing, silently: don't tighten it without measuring.
-- A `LIMIT` capped at `HARD_LIMIT` (Basin's own cap is 10,000 rows).
+- A `LIMIT` capped at `HARD_LIMIT` (Basin's own cap is 10,000 rows; `rewriteForBasin` caps a cube query's).
 
 ## Quoting
 Identifiers are always double-quoted (`ident`: metric columns are named `type`, `value`, `count`, `sum`, `min`,
 `max`); strings `'…'` with `''` doubling and no NUL (`str`); numbers must be finite (`num`); timestamps
 `TIMESTAMP '<RFC3339>Z'` (`ts`); the namespace must match `NS_RE`. Never build SQL by string concatenation outside
-these helpers.
+these helpers. drizzle quotes the cubes' identifiers, and `inlineParams` (`worker/lib/cube/basin-drizzle.ts`) turns its
+`$n` parameters into literals the same way (Basin takes no bound parameters).
 
 ## Cost
 - A query costs its scan: bytes and files are recorded per query in `query_stats` (`recordQuery`, in `waitUntil`) with

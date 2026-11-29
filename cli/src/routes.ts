@@ -42,6 +42,14 @@ export const ROUTE_COMMANDS: Record<string, string> = {
   'PATCH /api/saved-queries/:id': 'saved update',
   'DELETE /api/saved-queries/:id': 'saved delete',
 
+  // semantic layer (X-Houston-Project from --project; without it every project)
+  'GET /api/cube/meta': 'cube meta',
+  'GET /api/cube/load': 'cube query',
+  'POST /api/cube/load': 'cube query',
+  'GET /api/cube/sql': 'cube sql',
+  'POST /api/cube/dry-run': 'cube sql',
+  'POST /api/cube/explain': 'cube explain',
+
   // tail
   'GET /api/tail': 'tail',
 
@@ -80,4 +88,5 @@ export const NO_COMMAND: Record<string, string> = {
   'GET /api/auth/google/callback': 'Google’s redirect back (OAuth callback)',
   'GET /api/auth/cli/pending': 'the browser confirm page for `login` (a cookie session only)',
   'POST /api/auth/cli/confirm': 'the browser confirm page for `login` (a cookie session only, by design)',
+  'POST /api/cube/batch': 'a dashboard’s fan-out of several queries in one request; use `cube query` per query',
 }

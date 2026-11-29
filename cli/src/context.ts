@@ -10,6 +10,8 @@ export type Globals = { json?: boolean; project?: string; profile?: string }
 
 export type Ctx = {
   json: boolean
+  /** The global flags as given (not filled from the env or profile). */
+  flags: Globals
   env: Env
   config: ConfigFile
   cfg: Resolved
@@ -32,6 +34,7 @@ export async function makeCtx(g: Globals, env: Env = process.env): Promise<Ctx> 
   const cfg = resolve(config, file, env, g)
   const ctx: Ctx = {
     json: !!g.json,
+    flags: g,
     env,
     config,
     cfg,

@@ -1,7 +1,8 @@
 # worker/lib/query/
 
-`compile.ts`: the only module that writes Basin SQL. Input is a validated AST (`shared/query/ast.ts`) plus a `Ctx`
-(`{ projectId, now, namespace }`); output is `{ sql, from, to }`. Rules it upholds: `.claude/rules/query.md`.
+`compile.ts`: one of the two Basin SQL writers (the other is drizzle-cube through `worker/lib/cube/`, which shares
+`INGEST_MARGIN`, `NS_RE` and the quoting helpers from here). Input is a validated AST (`shared/query/ast.ts`) plus a
+`Ctx` (`{ projectId, now, namespace }`); output is `{ sql, from, to }`. Rules it upholds: `.claude/rules/query.md`.
 `compile.ts` imports `ast.ts` with the `.ts` extension because `scripts/explain.ts` loads it under node.
 
 ## Shapes
@@ -34,7 +35,8 @@
 (per project, shared by everyone).
 
 ## Basin client (`worker/lib/basin.ts`)
-`basinQuery(basinConfig(env), sql, { json })`: 20 s timeout; errors are `BasinError` kinds (`not_configured` 503,
+`basinQuery(basinConfig(env), sql, { json })` → `{ rows, columns, ms, bytesScanned, filesScanned }` (`columns`: the
+response schema's order); 20 s timeout; errors are `BasinError` kinds (`not_configured` 503,
 `bad_query` 400, `unauthorized` / `unavailable` 502, `timeout` 504); json columns parsed, µs timestamps trimmed to ms.
 `basinConfig` is null (→ `not_configured`) without `CF_ACCOUNT_ID`, `BASIN_SQL_TOKEN` or `BASIN_BUCKET`.
 

@@ -14,6 +14,8 @@ const KNOWN: Record<string, { message: string; hint?: string }> = {
   timeout: { message: 'The query took too long.', hint: 'Narrow the window (--since 15m) or add filters.' },
   unavailable: { message: 'Basin SQL is unavailable right now.', hint: 'Try again shortly.' },
   bad_query: { message: 'Basin couldn’t run that query.' },
+  window_too_large: { message: 'Cube queries cover at most 30 days.', hint: 'Narrow the dateRange (or inDateRange filter) on the ts dimension.' },
+  invalid_window: { message: 'The query’s time range is empty.' },
   rate_limited: { message: 'Too many questions; slow down.' },
   model_unavailable: { message: 'The model behind `ask` is unavailable right now.' },
   model_unsupported: { message: 'The server’s AI_MODEL isn’t a supported model.' },
@@ -57,16 +59,16 @@ export function apiError(status: number, body: unknown, method: string, path: st
 
 export type Client = {
   url: string
-  request<T = unknown>(method: string, path: string, o?: { query?: Query; body?: unknown }): Promise<T>
+  request<T = unknown>(method: string, path: string, o?: { query?: Query; body?: unknown; headers?: Record<string, string> }): Promise<T>
 }
 
 export function client(url: string, token: string | undefined, fetchImpl: typeof fetch = fetch): Client {
   return {
     url,
-    async request<T>(method: string, path: string, o: { query?: Query; body?: unknown } = {}) {
+    async request<T>(method: string, path: string, o: { query?: Query; body?: unknown; headers?: Record<string, string> } = {}) {
       const u = new URL(url + path)
       for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined && v !== null) u.searchParams.set(k, String(v))
-      const headers: Record<string, string> = { accept: 'application/json', 'user-agent': `houston-cli/${VERSION}` }
+      const headers: Record<string, string> = { ...o.headers, accept: 'application/json', 'user-agent': `houston-cli/${VERSION}` }
       if (token) headers.authorization = `Bearer ${token}`
       if (o.body !== undefined) headers['content-type'] = 'application/json'
       let res: Response

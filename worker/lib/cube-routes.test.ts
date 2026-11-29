@@ -1,0 +1,159 @@
+// The semantic layer routes end to end on the real migrations, with Basin SQL faked at fetch.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { browser, fakeBasin, signedIn, testEnv, type TestEnv } from './test-app'
+import { clearCubeCache } from './cube/app'
+
+let t: TestEnv
+let b: Awaited<ReturnType<typeof signedIn>>
+let basin: ReturnType<typeof fakeBasin>
+
+const stats = () => t.sqlite.prepare('SELECT * FROM query_stats ORDER BY id').all() as Record<string, unknown>[]
+const lastSql = () => basin.queries[basin.queries.length - 1]
+
+function answer(sql: string): Record<string, unknown>[] | Response {
+  if (/^EXPLAIN/i.test(sql)) return [{ plan: 'ProjectionExec\n  DataSourceExec: houston.logs_v1 (2 files, 1MB)' }]
+  if (sql.includes('BROKEN')) return Response.json({ success: false, errors: [{ code: 1, message: 'syntax error' }] }, { status: 400 })
+  return [{ 'Logs.severity': 'ERROR', 'Logs.count': 7 }]
+}
+
+const logsQuery = { measures: ['Logs.count'], dimensions: ['Logs.severity'], timeDimensions: [{ dimension: 'Logs.ts', dateRange: 'today' }] }
+const project = (ref: string) => ({ 'X-Houston-Project': ref })
+
+beforeEach(async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  clearCubeCache()
+  t = testEnv()
+  t.sqlite.prepare("INSERT INTO projects (id, name, slug, created_at) VALUES ('p1', 'One', 'one', 0), ('p2', 'Two', 'two', 0)").run()
+  basin = fakeBasin(answer)
+  vi.stubGlobal('fetch', basin.fetch)
+  b = await signedIn(t, 'u1', 'a@example.com')
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('access', () => {
+  it('needs a session', async () => {
+    const anon = browser(t)
+    expect((await anon('/cube/meta')).status).toBe(401)
+    expect((await anon('/cube/load', { body: { query: logsQuery } })).status).toBe(401)
+    expect(basin.queries).toEqual([])
+  })
+
+  it('refuses a cookie write from a foreign origin', async () => {
+    expect((await b('/cube/load', { body: { query: logsQuery }, headers: { origin: 'https://evil.example' } })).status).toBe(403)
+  })
+
+  it('404s an unknown X-Houston-Project, and takes an id or a slug', async () => {
+    const res = await b('/cube/load', { body: { query: logsQuery }, headers: project('nope') })
+    expect(res.status).toBe(404)
+    expect(await res.json()).toMatchObject({ error: 'project_not_found' })
+    expect((await b('/cube/load', { body: { query: logsQuery }, headers: project('p1') })).status).toBe(200)
+    expect((await b('/cube/load', { body: { query: logsQuery }, headers: project('two') })).status).toBe(200)
+    expect(lastSql()).toContain(`"project_id" IN ('p2')`)
+  })
+})
+
+describe('GET /api/cube/meta', () => {
+  it('lists the three cubes without touching Basin', async () => {
+    const res = await b('/cube/meta')
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { cubes: { name: string; measures: { name: string }[] }[] }
+    expect(body.cubes.map((c) => c.name).sort()).toEqual(['Logs', 'Metrics', 'Spans'])
+    expect(body.cubes.find((c) => c.name === 'Spans')!.measures.map((m) => m.name)).toContain('Spans.p95DurationMs')
+    expect(basin.queries).toEqual([])
+  })
+})
+
+describe('load', () => {
+  it('with the header, bounds the SQL to that project and the query’s window', async () => {
+    const res = await b('/cube/load', { body: { query: logsQuery }, headers: project('one') })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { results: { data: Record<string, unknown>[] }[] }
+    expect(body.results[0].data).toEqual([{ 'Logs.severity': 'ERROR', 'Logs.count': 7 }])
+    const today = new Date(new Date().setUTCHours(0, 0, 0, 0)).toISOString()
+    expect(lastSql()).toContain(`"project_id" IN ('p1')`)
+    expect(lastSql()).toContain(`"ts" >= TIMESTAMP '${today}'`)
+    expect(lastSql()).toContain(`"__ingest_ts" >= TIMESTAMP '`)
+  })
+
+  it('without the header, covers every project', async () => {
+    await b('/cube/load', { body: { query: logsQuery } })
+    expect(lastSql()).toContain(`"project_id" IN ('p1', 'p2')`)
+  })
+
+  it('takes the query on GET too', async () => {
+    const res = await b(`/cube/load?query=${encodeURIComponent(JSON.stringify(logsQuery))}`, { headers: project('one') })
+    expect(res.status).toBe(200)
+    expect(lastSql()).toContain(`"project_id" IN ('p1')`)
+  })
+
+  it('answers empty without calling Basin when there are no projects', async () => {
+    t.sqlite.prepare('DELETE FROM projects').run()
+    const res = await b('/cube/load', { body: { query: logsQuery } })
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { results: { data: unknown[] }[] }).results[0].data).toEqual([])
+    expect(basin.queries).toEqual([])
+  })
+
+  it('400s a window over 30 days before anything runs', async () => {
+    const res = await b('/cube/load', { body: { query: { ...logsQuery, timeDimensions: [{ dimension: 'Logs.ts', dateRange: 'last 3 months' }] } } })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'window_too_large' })
+    expect(basin.queries).toEqual([])
+  })
+
+  it('maps a Basin failure to its kind, and records it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const q = { ...logsQuery, filters: [{ member: 'Logs.service', operator: 'equals', values: ['BROKEN'] }] }
+    const res = await b('/cube/load', { body: { query: q }, headers: project('one') })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'bad_query' })
+    expect(stats()).toMatchObject([{ project_id: 'p1', kind: 'cube', error: 'bad_query' }])
+  })
+
+  it('records cost per query as kind cube', async () => {
+    await b('/cube/load', { body: { query: logsQuery }, headers: project('two') })
+    expect(stats()).toMatchObject([{ project_id: 'p2', kind: 'cube', bytes_scanned: 1234, files_scanned: 2, rows: 1, error: null }])
+  })
+
+  it('serves a repeat from the cache within the minute', async () => {
+    await b('/cube/load', { body: { query: logsQuery }, headers: project('one') })
+    await b('/cube/load', { body: { query: logsQuery }, headers: project('one') })
+    expect(basin.queries).toHaveLength(1)
+  })
+})
+
+describe('batch, sql, dry-run, explain', () => {
+  it('batch runs every query under the same scope', async () => {
+    const res = await b('/cube/batch', { body: { queries: [logsQuery, { measures: ['Spans.count'] }] }, headers: project('one') })
+    expect(res.status).toBe(200)
+    expect(basin.queries).toHaveLength(2)
+    for (const sql of basin.queries) expect(sql).toContain(`"project_id" IN ('p1')`)
+  })
+
+  it('sql shows the bounded SQL and runs nothing', async () => {
+    const res = await b(`/cube/sql?query=${encodeURIComponent(JSON.stringify(logsQuery))}`, { headers: project('one') })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { sql: string }
+    expect(body.sql).toContain(`"project_id" IN ('p1')`)
+    expect(body.sql).toContain(`"__ingest_ts" >= TIMESTAMP`)
+    expect(basin.queries).toEqual([])
+  })
+
+  it('dry-run validates without running', async () => {
+    const res = await b('/cube/dry-run', { body: { query: logsQuery } })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ valid: true })
+    expect(basin.queries).toEqual([])
+  })
+
+  it('explain sends EXPLAIN and returns Basin’s plan', async () => {
+    const res = await b('/cube/explain', { body: { query: logsQuery }, headers: project('one') })
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { raw: string }).raw).toContain('DataSourceExec')
+    expect(lastSql()).toMatch(/^EXPLAIN /)
+    expect(lastSql()).toContain(`"project_id" IN ('p1')`)
+  })
+})

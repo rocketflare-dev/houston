@@ -23,6 +23,11 @@ describe('basinQuery', () => {
     expect(msTimestamp('later')).toBe('later')
   })
 
+  it('returns the column order of the response schema', async () => {
+    const r = await basinQuery(cfg(async () => ok([{ b: 1, a: 2 }], [{ name: 'a', type: 'int64' }, { name: 'b', type: 'int64' }])), 'q')
+    expect(r.columns).toEqual(['a', 'b'])
+  })
+
   it('maps failures to kinds', async () => {
     expect(await kind(basinQuery(null, 'q'))).toBe('not_configured')
     expect(await kind(basinQuery(cfg(async () => new Response('', { status: 401 })), 'q'))).toBe('unauthorized')

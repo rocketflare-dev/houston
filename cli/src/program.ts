@@ -2,6 +2,7 @@
 import { Command } from 'commander'
 import { registerAdmin } from './commands/admin.ts'
 import { registerAuth } from './commands/auth.ts'
+import { registerCube } from './commands/cube.ts'
 import { registerMonitors } from './commands/monitors.ts'
 import { registerSearch } from './commands/search.ts'
 import { registerSend } from './commands/send.ts'
@@ -31,6 +32,7 @@ Exit:    0 ok · 1 error · 2 not signed in · 3 not found · 4 invalid input ·
   registerSearch(program)
   registerTail(program)
   registerMonitors(program)
+  registerCube(program)
   registerSend(program)
   return program
 }

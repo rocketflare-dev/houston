@@ -13,13 +13,15 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
 - `src/config.ts`: `~/.config/houston/config.json` (or `$XDG_CONFIG_HOME/houston/`, or `HOUSTON_CONFIG`; dir 700, file
   600): named profiles `{ url, token, tokenId, user, project }` and `current`. `HOUSTON_URL|TOKEN|PROJECT|PROFILE`
   override. The default server is the placeholder `https://houston.example.com`. `redact()`.
-- `src/api.ts`: fetch with `Authorization: Bearer hsc_…`; the server's `{ error, message?, issues? }` becomes a
-  `CliError` with a hint and an exit code.
+- `src/api.ts`: fetch with `Authorization: Bearer hsc_…` (plus any per-request `headers`); the server's `{ error,
+  message?, issues? }` becomes a `CliError` with a hint and an exit code.
 - `src/output.ts`: dense tables, `inert()` for server text, `json()`.
 - `src/commands/`: `auth.ts` (login, logout, whoami, tokens, profiles, skill), `admin.ts` (projects, keys, users,
   channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, trace, trace-errors, saved, ask),
   `tail.ts` (WebSocket, NDJSON under `--json`, reconnects with backoff), `monitors.ts`, `send.ts` (one OTLP/JSON record
-  with an ingest key, `--key` or `HOUSTON_INGEST_KEY`).
+  with an ingest key, `--key` or `HOUSTON_INGEST_KEY`), `cube.ts` (meta, query, sql, explain: drizzle-cube JSON inline,
+  `@file` or `-`; only an explicit `--project` sends `X-Houston-Project`, read from `ctx.flags`, so without it a query
+  covers every project).
 - `src/routes.ts` (the route → command manifest), `src/parity.ts` + `parity.test.ts`.
 
 ## Login
@@ -28,8 +30,9 @@ browser unless `--no-browser`, polls, and saves the token in the current (or `--
 the CLI's machine, so it works over SSH. `logout` revokes the token on the server (`--local` only forgets it).
 
 ## Testing
-`npm test` runs `src/api.test.ts` and `src/parity.test.ts`; `npx tsc -b` includes `cli/tsconfig.json` (which excludes
-the parity test: it imports the Worker). `npm run build` then `npm run cli -- --help` to try it.
+`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts` and `src/parity.test.ts`; `npx tsc -b` includes
+`cli/tsconfig.json` (which excludes the parity test: it imports the Worker). `npm run build` then `npm run cli --
+--help` to try it.
 
 ## Release
 - Steps: `npm version patch|minor` in `cli/` (or `npm version … --workspace cli` from the root, which also updates

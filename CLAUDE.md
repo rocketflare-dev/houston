@@ -14,8 +14,9 @@ products the design draws on.**
   (`worker/ingest.ts`, its own Hono app), and the React 19 SPA (`src/`, `index.html`) for every other path (assets
   `not_found_handling: single-page-application`, `run_worker_first: ["/api/*", "/v1/*"]`).
 - D1 (SQLite) with plain prepared statements, no ORM. Basin streams (`LOGS`, `SPANS`, `METRICS`) write Iceberg tables
-  in R2 (`DATA`); queries go to Basin SQL over HTTP. The `TAIL` Durable Object (class `Tail`) runs the live tail. `AI`
-  (Workers AI) answers Ask. Cron `* * * * *` runs the monitors.
+  in R2 (`DATA`); queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
+  the semantic layer under `/api/cube` (`worker/lib/cube/`: Logs, Spans, Metrics cubes). The `TAIL` Durable Object
+  (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask. Cron `* * * * *` runs the monitors.
 - Tailwind v4 + daisyUI 5 (themes in `src/theme.css`), zustand (`src/store/`), a hand-rolled router. Vite 8 +
   `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
 - `cli/`: the `houston` CLI, an npm workspace (commander + chalk, bundled by esbuild). `otel/`:
@@ -46,7 +47,7 @@ products the design draws on.**
 ```
 worker/          Hono routes (index.ts mounts them), ingest, the Tail object; worker/CLAUDE.md has the route map
   auth/          sessions, magic links, Google, CLI device login (CLAUDE.md)
-  lib/           pure-ish logic and D1 access, with tests; query/ tail/ monitors/ ask/ each have a CLAUDE.md
+  lib/           pure-ish logic and D1 access, with tests; query/ cube/ tail/ monitors/ ask/ each have a CLAUDE.md
 shared/          pure TS for Worker, SPA and CLI: otlp/ (ingest pipeline), query/ (AST, URL state, matcher), helpers
 src/             the SPA: pages/, components/, lib/, store/, theme.css (CLAUDE.md)
 cli/             the houston CLI (CLAUDE.md); skills/houston/SKILL.md is the agent skill it installs
@@ -64,7 +65,8 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `/projects/:slug` (settings and keys), `/admin/users` (also `/admin`). Query pages keep their state in the query
   string (`shared/query/CLAUDE.md`).
 - `/api/*`: public `/api/auth/*`; everything else needs a session cookie or a CLI token (Bearer); `/api/admin/*` 404s
-  for non-admins; query, monitor and tail routes take `?project=<id|slug>`. Route map: `worker/CLAUDE.md`.
+  for non-admins; query, monitor and tail routes take `?project=<id|slug>`; `/api/cube/*` takes an optional
+  `X-Houston-Project` header instead (none = every project). Route map: `worker/CLAUDE.md`.
 - `/v1/logs|traces|metrics`: OTLP/HTTP with a project API key.
 
 ## Data model (`migrations/`, details in `.claude/rules/database.md`)
@@ -78,7 +80,8 @@ Tail: `tail_state`. Monitors: `channels`, `monitors`, `monitor_channels`, `monit
 - **Every API route ships with its CLI command in the same change.** `cli/src/routes.ts` maps each route to a command
   (or to `NO_COMMAND` with a reason); `cli/src/parity.test.ts` and the `.claude/settings.json` edit hook
   (`scripts/cli-parity.ts --hook`, after edits under `worker/` or `cli/src/`) fail on a gap. `.claude/rules/cli.md`.
-- **`worker/lib/query/compile.ts` is the only code that writes Basin SQL**, and every query it writes is bounded by
+- **Two writers of Basin SQL, both bounded**: `worker/lib/query/compile.ts` (the query AST) and drizzle-cube through
+  `worker/lib/cube/` (cube queries, every WHERE from `scope.ts`, checked by its bounds test). Every query is bounded by
   `project_id`, the `ts` window and the `__ingest_ts` margin. The model in Ask never writes SQL. `.claude/rules/query.md`.
 - **Basin streams are immutable**: a schema change is a new `_v2` file set, stream, sink and binding (`basin/CLAUDE.md`).
 - **Colour literals live only in `src/theme.css`** (the `public/` logo files and the email HTML in `worker/email.ts` aside), held to WCAG AA by
@@ -107,8 +110,9 @@ Rules (loaded by path, `.claude/rules/`): `api.md` (routes, auth, errors), `cli.
 dev streams, deploy), `database.md` (D1, tables), `query.md` (Basin SQL, cost), `testing.md`, `ui.md` (look, router,
 state), `code-quality.md`.
 
-Folder guides (`CLAUDE.md` in each): `worker/`, `worker/auth/`, `worker/lib/query/`, `worker/lib/tail/`,
-`worker/lib/monitors/`, `worker/lib/ask/`, `shared/otlp/`, `shared/query/`, `src/`, `cli/`, `basin/`, `scripts/`.
+Folder guides (`CLAUDE.md` in each): `worker/`, `worker/auth/`, `worker/lib/query/`, `worker/lib/cube/`,
+`worker/lib/tail/`, `worker/lib/monitors/`, `worker/lib/ask/`, `shared/otlp/`, `shared/query/`, `src/`, `cli/`, `basin/`,
+`scripts/`.
 
 Human docs: `README.md`, `CONTRIBUTING.md`, `docs/self-host.md` (production and real dev data), `docs/sending-data.md`,
 `docs/cli.md`, `docs/basin-spike.md` (why the query rules are what they are), `docs/ask-bench.md`.

@@ -3,7 +3,8 @@
 export type BasinConfig = { accountId: string; token: string; bucket: string; fetch?: typeof fetch; timeoutMs?: number }
 
 export type BasinMetrics = { bytesScanned: number; filesScanned: number }
-export type BasinResult = { rows: Record<string, unknown>[]; ms: number } & BasinMetrics
+/** `columns`: the result's column names in SELECT order (from the response schema). */
+export type BasinResult = { rows: Record<string, unknown>[]; columns: string[]; ms: number } & BasinMetrics
 
 export type BasinErrorKind = 'not_configured' | 'timeout' | 'bad_query' | 'unauthorized' | 'unavailable'
 export class BasinError extends Error {
@@ -62,6 +63,7 @@ export async function basinQuery(cfg: BasinConfig | null, sql: string, opts: { j
   const timestamps = new Set((r.schema ?? []).filter((c) => /^timestamp/i.test(c.descriptor?.type?.name ?? '')).map((c) => c.name))
   return {
     rows: (r.rows ?? []).map((row) => parseRow(row, opts.json ?? [], timestamps)),
+    columns: (r.schema ?? []).map((c) => c.name),
     ms: ms(),
     bytesScanned: r.metrics?.bytes_scanned ?? 0,
     filesScanned: r.metrics?.files_scanned ?? 0,
@@ -93,7 +95,7 @@ export function parseRow(row: Record<string, unknown>, json: string[], timestamp
   return out
 }
 
-export type QueryKind = 'events' | 'aggregate' | 'histogram' | 'facet' | 'trace' | 'trace_errors' | 'services' | 'monitor' | 'monitor_series' | 'ask_keys'
+export type QueryKind = 'events' | 'aggregate' | 'histogram' | 'facet' | 'trace' | 'trace_errors' | 'services' | 'monitor' | 'monitor_series' | 'ask_keys' | 'cube'
 
 /** One row per query: cost (bytes scanned) and latency, ok or the error kind. */
 export async function recordQuery(db: D1Database, s: { projectId: string; kind: QueryKind; ms: number; bytesScanned: number; filesScanned: number; rows: number; error: string | null }, now = Date.now()) {

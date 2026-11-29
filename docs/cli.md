@@ -118,6 +118,27 @@ houston ask "errors in payments" --run --json
 `ask` prints the query it proposes as a `houston` command. `--run` runs it, and `--json` includes the AST and the
 command.
 
+## Cubes (metrics, rollups across projects)
+
+```sh
+houston cube meta                                             # Logs, Spans, Metrics: measures and dimensions
+houston cube query '{"measures":["Spans.p95DurationMs"],"dimensions":["Spans.service"],
+  "timeDimensions":[{"dimension":"Spans.ts","dateRange":"last 1 day"}]}'
+houston cube query @cpu.json --project shop                   # a file, or - for stdin; one project only
+houston cube sql @cpu.json                                    # the SQL it runs, with its bounds; runs nothing
+houston cube sql --analysis @cpu.json                         # the dry run: valid, cubes used, complexity
+houston cube explain @cpu.json                                # Basin's plan (files and MB it would read)
+```
+
+The semantic layer's queries are drizzle-cube JSON: `measures`, `dimensions`, `timeDimensions` (`dateRange`:
+`today`, `last 7 days`, `this month`, `["2026-11-01", "2026-11-02"]`, …; `granularity`: `minute` … `month`), `filters`
+(`{"member":"Metrics.name","operator":"equals","values":["process.cpu.utilization"]}`), `order`, `limit`. Every
+cube has `project` and `projectName` dimensions, so a query can group or filter by project. Without `--project` a
+query covers every project (the profile's project is not used here); with it, only that one. The window is the query's
+`dateRange` (or an `inDateRange` filter on `ts`), else the last 24 hours, and at most 30 days (`window_too_large`, exit
+4). Metrics: filter on `name`, then `valueAvg` / `valueLast` for gauges, `valueSum` for delta sums, `valueLast` for
+cumulative sums, `histogramCount` / `histogramSum` / `histogramAvg` for histograms. Span durations are milliseconds.
+
 ## Saved queries, monitors and channels
 
 ```sh
