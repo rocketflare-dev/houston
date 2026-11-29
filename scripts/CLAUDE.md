@@ -13,6 +13,7 @@ Dev, setup and check scripts, run with `node --experimental-strip-types scripts/
 | `ask-bench.ts` | `--models @cf/a,@cf/b [--only 3,7] [--runs 1] [--verbose]`: 28 questions over the demo data scored against expected query shapes (one off-topic, which should be refused), through the dev server as a user it creates in local D1 and deletes; results in `docs/ask-bench.md` |
 | `gen-otlp.ts` | regenerates `shared/otlp/gen/` (committed) from a pinned opentelemetry-proto tag |
 | `deploy-config.ts` | `deploy.jsonc` over `wrangler.jsonc` → `wrangler.production.jsonc` (`npm run deploy:config`) |
+| `otel-dogfood.ts` | `@rocketflare/houston-otel` (from `otel/src`) end to end: a Hono request with SQL, a transaction, a gen_ai call and pino logs, then a workflow step in its trace; prints the trace id and ingest's answers (`npm run otel:dogfood`, key from `--key`, `SEED_KEY` or `.seed-key.local`). Needs `npm run dev` up |
 | `cli-parity.ts` | the route/command check, bundled with esbuild (`npm run cli:parity`; `--hook` for the edit hook) |
 | `spike/` | the original Basin spike (load, freshness, bench, one-off queries); kept for `docs/basin-spike.md` |
 

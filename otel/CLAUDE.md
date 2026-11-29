@@ -1,0 +1,63 @@
+# otel/
+
+`@rocketflare/houston-otel`: the Workers client for sending to houston. It's an npm workspace with no runtime
+dependencies. `hono` and `pino` are optional peers, each imported only by its own entry point. It speaks OTLP/HTTP
+JSON by hand over `fetch`, and the active span rides `AsyncLocalStorage` (`nodejs_compat`). User docs are in
+`README.md`, which is also the npm page.
+
+## Files
+- `src/index.ts`: the `.` entry. `houston.ts` has `createHouston`, `houstonOptionsFromEnv`, `disabledHouston`, the
+  logger and spans, the batch per invocation and the backlog. `otlp.ts` is the encoders, `ids.ts` the ids and
+  `traceparent`, and `attributes.ts` handles flattening, `exception.*` and `withoutBoundValues`.
+  `invocations.ts` has `withRequest`, `withScheduled`, `withQueue`, `withStep` and `tracedStep`. `http.ts` is the
+  SERVER span shared by `withRequest` and `/hono`.
+- `src/hono.ts` (`./hono`), `src/pino.ts` (`./pino`), `src/sql.ts` + `src/sql-text.ts` (`./sql`), `src/genai.ts`
+  (`./genai`).
+- `test/*.test.ts` run in the root `npm test`. `test/contract.test.ts` posts what the package sends to houston's real
+  ingest (`worker/lib/test-app.ts`) and checks the promoted columns. It's excluded from `otel/tsconfig.json` because it
+  imports the Worker.
+- `scripts/otel-dogfood.ts` (root) sends the whole thing to a running dev server (`npm run otel:dogfood`).
+
+## Invariants
+- **Never throws into the caller.** Export failures go to `onExportError`. Adapters and helpers swallow their own
+  faults, and the wrapped call's result or error is what the caller sees.
+- **Off is free.** No endpoint or key, or `enabled: false` / `HOUSTON_ENABLED=false`, gives `disabledHouston`: no
+  fetch, and adapters return the client untouched.
+- **No values leave.** SQL params are never read. Inlined literals are redacted (`redactSql`) and the text is capped
+  at 2048 characters. A database error's message is redacted (`redactErrorMessage`) and has no stack. An ORM's
+  `params:` line is cut from every exception message, stack and status (`withoutBoundValues`). `/genai` drops
+  content-looking keys (`isContentAttribute`) and never forwards a foreign span's events. Each rule has a test with a
+  secret-looking value that must not appear in the payload.
+- **The promoted names** (`shared/otlp/semconv.ts`) are `service.name`, `service.version` and
+  `deployment.environment.name` on the resource, and `http.request.method`, `http.route` and
+  `http.response.status_code` on request spans. The contract test holds them.
+- **SQL at the driver.** Each adapter wraps the driver's own query function, duck-typed with no driver import.
+  - postgres.js and neon queries are lazy thenables: patch the one object's `then`, `catch` and `finally`, so the span
+    starts when the query runs and a query handed to neon's `transaction([...])` is never run by the tracing.
+  - pg pools: only the promise form is wrapped, because pg-pool uses the callback form on its own client.
+  - Transactions are one span. That's `BEGIN`…`COMMIT` on a pg client, postgres.js `begin`, neon `transaction`, or
+    `instrumentTransactions`; a driver's span joins an already open one rather than nesting.
+  - No active span, no SQL span.
+- `SDK_VERSION` in `houston.ts` equals `package.json`'s version (a test checks it).
+
+## Build
+`npm run build --workspace otel` (part of the root `npm run build`) runs `build.mjs`. That's `tsc -p
+tsconfig.build.json` to `dist/`, one ESM module and one `.d.ts` per source file, with the declarations' `.ts`
+specifiers rewritten to `.js`. Source imports end in `.ts`. `otel/tsconfig.json` (no emit) is in the root
+`npx tsc -b`.
+
+## Release
+- Bump with `npm version patch|minor --workspace otel` from the root, which also updates `package-lock.json`. Keep
+  `SDK_VERSION` in step, then commit.
+- Push an annotated tag `otel-v<version>`:
+  `git tag -a otel-v0.1.0 -m "otel 0.1.0" && git push origin otel-v0.1.0`.
+  `.github/workflows/publish-otel.yml` publishes. **Never run `npm publish` locally.**
+- The workflow runs in GitHub environment `npm` and can also be run by hand (`workflow_dispatch`).
+  - It fails unless the tag equals `otel-v` + `otel/package.json`'s version.
+  - It then runs `npm ci`, `npm test`, `npx tsc -b` and `npm publish --access public` (whose `prepublishOnly`
+    builds).
+  - Publishing uses trusted publishing: OIDC, no token, and npm adds provenance.
+- Versioning is semver. Removing or renaming an export, an option or an attribute name is a breaking change.
+- One-time setup: on npmjs.com, add a trusted publisher for `@rocketflare/houston-otel`. It's GitHub Actions with
+  org `rocketflare-dev`, repo `houston`, workflow `publish-otel.yml` and environment `npm`
+  (`docs/sending-data.md` → Releasing the Workers client).

@@ -10,7 +10,8 @@ paths:
 # Testing Patterns
 
 ## What runs
-`npm test` is `vitest run` over `shared/**/*.test.ts`, `worker/lib/**/*.test.ts` and `cli/src/**/*.test.ts` (one
+`npm test` is `vitest run` over `shared/**/*.test.ts`, `worker/lib/**/*.test.ts`, `cli/src/**/*.test.ts` and
+`otel/test/**/*.test.ts` (one
 config, `vitest.config.ts`, node environment). It aliases `cloudflare:workers` to `worker/lib/test-cloudflare-workers.ts`
 so the Worker (which exports the `Tail` object) imports in node. There are no SPA component tests: UI logic that needs
 a test moves into `shared/` as a pure function. Before finishing: `npm test`, `npx tsc -b`, `npm run build`.
@@ -23,6 +24,8 @@ a test moves into `shared/` as a pure function. Before finishing: `npm test`, `n
   tests). Basin is `fakeBasin` stubbed as `fetch`; streams are `fakeStream`s (set `fail` to make `send()` throw); the
   tail is `fakeTail`.
 - CLI: `cli/src/api.test.ts` and `cli/src/parity.test.ts` (every route has a command).
+- Workers client: `otel/test/` (an injected recording `fetch`, a real Hono app, pino's browser build, fakes shaped like
+  each SQL driver), and `otel/test/contract.test.ts`, which posts the package's output to the real ingest.
 - Ingest decode/flatten run on recorded OTLP payloads in `shared/otlp/fixtures/` (an SDK's traces, a collector's logs
   and metrics). Fixtures are synthetic: no real hosts, ids, addresses or customer data.
 

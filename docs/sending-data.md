@@ -56,6 +56,32 @@ service:
 
 ## Cloudflare Workers
 
+### The Workers client (recommended)
+
+[`@rocketflare/houston-otel`](../otel/README.md) is a small client with no dependencies. With it, a Worker sends its
+logs, request spans, SQL spans and AI spans to houston, all correlated in one trace per request. It covers Hono, pino,
+Drizzle on Neon or postgres.js, cron, queues and Workflows. It needs `nodejs_compat`.
+
+```sh
+npm i @rocketflare/houston-otel
+wrangler secret put HOUSTON_API_KEY        # an ingest key from /projects
+```
+
+```ts
+import { createHouston, houstonOptionsFromEnv } from '@rocketflare/houston-otel'
+import { houstonMiddleware } from '@rocketflare/houston-otel/hono'
+
+let houston: ReturnType<typeof createHouston> | undefined
+app.use('*', houstonMiddleware((c) => (houston ??= createHouston(houstonOptionsFromEnv(c.env, { serviceName: 'shop-api' })))))
+```
+
+Set `HOUSTON_OTLP_ENDPOINT` to `https://<your-origin>` as a var. Without a key the client is off and makes no fetches.
+Spans carry the semconv names houston promotes (`http.route`, `http.response.status_code`, `service.name`,
+`deployment.environment.name`), so filters and monitors on them stay cheap. SQL parameter values, prompts and
+completions are never sent. The [README](../otel/README.md) covers SQL, AI, Workflows and configuration.
+
+The two options below need no code, or only a few lines.
+
 ### Workers Observability export (no code)
 
 Workers Observability can export a Worker's traces and logs to any OTLP endpoint. Cloudflare's docs
@@ -84,7 +110,7 @@ The docs don't say which plans include destinations. Check yours before you rely
 
 ### A small exporter (any plan)
 
-Without destinations, a Worker can post OTLP/JSON itself. Send after the response with `ctx.waitUntil` so the
+Without destinations or the client, a Worker can post OTLP/JSON itself. Send after the response with `ctx.waitUntil` so the
 request never waits on it, and never let an export failure reach the user:
 
 ```ts
@@ -138,3 +164,24 @@ with (tune the thresholds to your traffic):
 
 "Per" makes each service or route alert on its own. Add a channel (an email list or a Slack webhook) under
 Monitors > Channels first, then pick it on the monitor.
+
+## Releasing the Workers client
+
+The client (`otel/`, `@rocketflare/houston-otel`) is published to npm by GitHub Actions
+(`.github/workflows/publish-otel.yml`), never from a laptop: don't run `npm publish` locally.
+
+1. Bump the version with `npm version patch --workspace otel` (or `minor`) from the repo root. Set `SDK_VERSION` in
+   `otel/src/houston.ts` to match: a test checks it.
+2. Commit the bump.
+3. Tag and push: `git tag -a otel-v0.1.0 -m "otel 0.1.0" && git push origin otel-v0.1.0`. The tag is `otel-v` + the
+   new version.
+
+The workflow runs on `otel-v*` tags, or by hand with `workflow_dispatch`, in the GitHub environment `npm`. It stops if
+the tag doesn't match `otel/package.json`'s version. Then it runs `npm ci`, `npm test` and `npx tsc -b`, and publishes
+with `npm publish --access public`. It uses npm trusted publishing (OIDC): no npm token is stored, and npm adds
+provenance itself.
+
+**Versioning.** Semver. Removing or renaming an export, an option or an attribute name is a breaking change.
+
+**One-time setup.** On npmjs.com, set the package's trusted publisher to GitHub Actions with organisation
+`rocketflare-dev`, repository `houston`, workflow `publish-otel.yml` and environment `npm`.

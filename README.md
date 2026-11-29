@@ -115,6 +115,7 @@ bucket of your own and seeds them (`scripts/seed.ts`).
 
 - Running your own: [docs/self-host.md](docs/self-host.md)
 - Sending data from your apps, and first monitors: [docs/sending-data.md](docs/sending-data.md)
+- The Workers client (`@rocketflare/houston-otel`: logs, request, SQL and AI spans): [otel/README.md](otel/README.md)
 - The CLI and the agent skill: [docs/cli.md](docs/cli.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 

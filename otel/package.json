@@ -1,0 +1,77 @@
+{
+  "name": "@rocketflare/houston-otel",
+  "version": "0.1.0",
+  "description": "Logs, request spans, SQL spans and gen_ai spans from Cloudflare Workers to houston over OTLP/HTTP JSON, batched in waitUntil, with no runtime dependencies",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./hono": {
+      "types": "./dist/hono.d.ts",
+      "default": "./dist/hono.js"
+    },
+    "./pino": {
+      "types": "./dist/pino.d.ts",
+      "default": "./dist/pino.js"
+    },
+    "./sql": {
+      "types": "./dist/sql.d.ts",
+      "default": "./dist/sql.js"
+    },
+    "./genai": {
+      "types": "./dist/genai.d.ts",
+      "default": "./dist/genai.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "observability",
+    "opentelemetry",
+    "otlp",
+    "cloudflare-workers",
+    "hono",
+    "pino",
+    "tracing",
+    "logs"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "hono": "^4.6.0",
+    "pino": ">=9"
+  },
+  "peerDependenciesMeta": {
+    "hono": {
+      "optional": true
+    },
+    "pino": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "hono": "^4.13.13",
+    "pino": "^10.4.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rocketflare-dev/houston.git",
+    "directory": "otel"
+  },
+  "homepage": "https://github.com/rocketflare-dev/houston/blob/main/otel/README.md",
+  "bugs": {
+    "url": "https://github.com/rocketflare-dev/houston/issues"
+  }
+}

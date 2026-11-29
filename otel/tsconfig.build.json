@@ -1,0 +1,20 @@
+{
+  // dist/: one ESM module per source file plus declarations, so each entry point only pulls what it imports.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "rewriteRelativeImportExtensions": true,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    "removeComments": false,
+    "newLine": "lf"
+  },
+  "include": ["src"]
+}

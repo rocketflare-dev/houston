@@ -22,8 +22,9 @@ paths:
 - daisyUI classes in the SPA; colour literals only in `src/theme.css` (`.claude/rules/ui.md`).
 
 ## TypeScript
-- Strict. Four tsconfigs under `tsc -b`: `tsconfig.app.json` (`src/`, `shared/`), `tsconfig.worker.json` (`worker/`,
-  `shared/`, generated `Env`), `tsconfig.node.json` (configs, `scripts/`), and `cli/tsconfig.json`.
+- Strict. Five tsconfigs under `tsc -b`: `tsconfig.app.json` (`src/`, `shared/`), `tsconfig.worker.json` (`worker/`,
+  `shared/`, generated `Env`), `tsconfig.node.json` (configs, `scripts/`), `cli/tsconfig.json` and `otel/tsconfig.json`
+  (`otel/src/` imports end in `.ts`; the build rewrites them).
 - Relative imports in `shared/`, `scripts/` and `cli/src/` end in `.ts`: scripts run under
   `node --experimental-strip-types`, which needs the extension, and `shared/` is loaded by them. Imports of `worker/`
   code (bundled, from `cli/src/parity.test.ts` and `scripts/cli-parity.ts`) stay extensionless. In `worker/` and `src/`

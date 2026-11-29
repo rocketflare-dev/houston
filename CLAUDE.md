@@ -18,21 +18,27 @@ products the design draws on.**
   (Workers AI) answers Ask. Cron `* * * * *` runs the monitors.
 - Tailwind v4 + daisyUI 5 (themes in `src/theme.css`), zustand (`src/store/`), a hand-rolled router. Vite 8 +
   `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
-- `cli/`: the `houston` CLI, an npm workspace (commander + chalk, bundled by esbuild). `shared/`: pure TypeScript used
-  by the Worker, the SPA and the CLI (zod for the query AST and monitor specs).
+- `cli/`: the `houston` CLI, an npm workspace (commander + chalk, bundled by esbuild). `otel/`:
+  `@rocketflare/houston-otel`, the Workers client (logs, request, SQL and gen_ai spans to houston over OTLP/JSON; no
+  runtime dependencies; `otel/CLAUDE.md`), an npm workspace built by `tsc`. `shared/`: pure TypeScript used by the
+  Worker, the SPA and the CLI (zod for the query AST and monitor specs).
 
 ## Commands
 - `npm run dev` (= `vite --port 5299`). Dev mode is `APP_URL` on localhost: sign-in links follow the request's port and
   are logged to the console when there is no `RESEND_API_KEY`.
-- `npm test` (vitest: `shared/**`, `worker/lib/**`, `cli/src/**`), `npx tsc -b` (app, worker, node and `cli/`
-  tsconfigs), `npm run build` (typecheck, Vite build, CLI bundle). Run all three before you finish.
+- `npm test` (vitest: `shared/**`, `worker/lib/**`, `cli/src/**`, `otel/test/**`), `npx tsc -b` (app, worker, node,
+  `cli/` and `otel/` tsconfigs), `npm run build` (typecheck, Vite build, CLI bundle, `otel/dist`). Run all three before
+  you finish.
+- `npm run otel:dogfood` sends a request with SQL, gen_ai and logs through `otel/` to the running dev server.
 - `npm run cli -- <args>` runs the built CLI (`cli/dist/cli.js`); `npm run cli:parity` runs the route/command check.
 - `npm run db:migrate:local` / `db:migrate:remote`; `npm run cf-typegen` after changing vars or bindings.
 - `npm run deploy:config` (writes `wrangler.production.jsonc`), `npm run deploy` (config + build + `wrangler deploy`).
 - CLI release: `npm version patch|minor` in `cli/`, commit, push a tag `cli-v<version>`;
   `.github/workflows/publish-cli.yml` publishes to npm. Never run `npm publish` locally (`cli/CLAUDE.md`).
+- Workers client release: `npm version patch|minor --workspace otel` (and `SDK_VERSION`), commit, push an annotated
+  tag `otel-v<version>`; `.github/workflows/publish-otel.yml` publishes (`otel/CLAUDE.md`).
 - Scripts run with `node --experimental-strip-types scripts/<name>.ts`: `seed.ts`, `basin-setup.ts`, `explain.ts`,
-  `match-parity.ts`, `ask-bench.ts`, `gen-otlp.ts`, `deploy-config.ts`, `cli-parity.ts` (`scripts/CLAUDE.md`).
+  `match-parity.ts`, `ask-bench.ts`, `gen-otlp.ts`, `deploy-config.ts`, `cli-parity.ts`, `otel-dogfood.ts` (`scripts/CLAUDE.md`).
 - Dev doesn't run crons: trigger the monitors with
   `curl -X POST 'http://localhost:5299/cdn-cgi/local/explorer/api/local/scheduled?worker=houston' -H 'content-type: application/json' -d '{"cron":"* * * * *"}'`.
 
@@ -44,6 +50,7 @@ worker/          Hono routes (index.ts mounts them), ingest, the Tail object; wo
 shared/          pure TS for Worker, SPA and CLI: otlp/ (ingest pipeline), query/ (AST, URL state, matcher), helpers
 src/             the SPA: pages/, components/, lib/, store/, theme.css (CLAUDE.md)
 cli/             the houston CLI (CLAUDE.md); skills/houston/SKILL.md is the agent skill it installs
+otel/            @rocketflare/houston-otel, the Workers client: src/ (entries . hono pino sql genai), test/ (CLAUDE.md)
 basin/           stream schemas and pipeline SQL, one set per signal and version (CLAUDE.md)
 scripts/         dev, setup and check scripts (CLAUDE.md); scripts/spike/ is the original Basin spike
 migrations/      D1 schema, numbered

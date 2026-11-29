@@ -1,0 +1,476 @@
+// `createHouston(options)`: logs and spans for one Worker, posted to houston as OTLP/HTTP JSON at the end of each
+// invocation (`run`), in `waitUntil`. The active span and invocation ride AsyncLocalStorage (`nodejs_compat`).
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { errorMessage, exceptionAttributes, flattenInto, truncate } from './attributes.ts'
+import { formatTraceparent, isSpanId, isTraceId, newSpanId, newTraceId, parseTraceparent, type SpanContext } from './ids.ts'
+import {
+  type Attributes,
+  type AttributeValue,
+  type LogData,
+  logsRequest,
+  type OtlpScope,
+  SEVERITY_NUMBER,
+  type SeverityName,
+  type SpanData,
+  type SpanKindName,
+  type SpanStatusCode,
+  tracesRequest,
+} from './otlp.ts'
+
+/** `telemetry.sdk.name` and the instrumentation scope name. */
+export const SDK_NAME = '@rocketflare/houston-otel'
+/** `telemetry.sdk.version`; kept equal to package.json's version by a test. */
+export const SDK_VERSION = '0.1.0'
+
+/** What `createHouston` needs. `houstonOptionsFromEnv` builds it from a Worker's env. */
+export interface HoustonOptions {
+  /** houston's origin, e.g. `https://houston.example.com`; `/v1/logs` and `/v1/traces` are appended. */
+  endpoint: string
+  /** A houston ingest key, sent as `Authorization: Bearer …`. */
+  apiKey: string
+  /** `service.name`: what houston groups, colours and filters by. */
+  serviceName: string
+  /** `service.version`, e.g. the deployed commit or Worker version id. */
+  serviceVersion?: string
+  /** `deployment.environment.name`, e.g. `production`. */
+  environment?: string
+  /** Extra resource attributes on every record. */
+  resource?: Attributes
+  /** `false` gives the disabled instance even with an endpoint and key. Default true. */
+  enabled?: boolean
+  /** Whether `./sql` sends `db.query.text` (redacted) when an adapter isn't told. Default true. */
+  dbQueryText?: boolean
+  /** Log records below this are dropped. Default `trace` (everything). */
+  minSeverity?: SeverityName
+  /** Records per POST. Default 500. */
+  maxBatchSize?: number
+  /** Records one invocation (and the backlog) may hold; more are dropped. Default 5000. */
+  maxQueueSize?: number
+  /** Timeout per POST in ms. Default 10 000. */
+  timeoutMs?: number
+  /** For tests and proxies; defaults to the global `fetch`. */
+  fetch?: typeof fetch
+  /** Told about every failed export (the records are dropped). Must not log through houston itself. */
+  onExportError?: (error: unknown, signal: 'logs' | 'traces') => void
+}
+
+/** How `startSpan` places and describes a new span. */
+export interface StartSpanOptions {
+  /** Default `internal`. */
+  kind?: SpanKindName
+  attributes?: Attributes
+  /** Epoch ms; defaults to now. */
+  startTime?: number
+  /** The parent: a span or span context, a `traceparent` value, or `null` for a new trace. Defaults to the active span. */
+  parent?: SpanContext | string | null
+}
+
+/** A span being recorded. Every method is safe after `end()` (it does nothing). */
+export interface Span {
+  readonly traceId: string
+  readonly spanId: string
+  /** False for the disabled instance's spans and once ended. */
+  readonly isRecording: boolean
+  setAttribute(key: string, value: AttributeValue | null | undefined): Span
+  setAttributes(attributes: Attributes): Span
+  addEvent(name: string, attributes?: Attributes, time?: number): Span
+  /** An `exception` event with `exception.type`, `.message` and `.stacktrace`. Does not set the status. */
+  recordException(error: unknown): Span
+  setStatus(status: SpanStatusCode, message?: string): Span
+  updateName(name: string): Span
+  /** Records the span. Idempotent: only the first call counts. */
+  end(endTime?: number): void
+}
+
+/** Structured log records, correlated with the active span. */
+export interface Logger {
+  trace(message: string, attributes?: Attributes): void
+  debug(message: string, attributes?: Attributes): void
+  info(message: string, attributes?: Attributes): void
+  warn(message: string, attributes?: Attributes, error?: unknown): void
+  error(message: string, attributes?: Attributes, error?: unknown): void
+  fatal(message: string, attributes?: Attributes, error?: unknown): void
+  /** The general form: `time` (epoch ms) defaults to now, `error` adds `exception.*`. */
+  emit(severity: SeverityName, message: string, attributes?: Attributes, options?: { time?: number; error?: unknown; eventName?: string }): void
+  /** A logger whose records all carry `attributes`. */
+  child(attributes: Attributes): Logger
+}
+
+/** How `run` hands off its flush. */
+export interface RunOptions {
+  /** `ctx.waitUntil` (bound): the flush is handed to it. Omitted, the flush is awaited before `run` settles. */
+  waitUntil?: (promise: Promise<unknown>) => void
+}
+
+/** One Worker's telemetry. Every method is safe to call anywhere and never throws because of export. */
+export interface Houston {
+  /** False when there is no endpoint or key (or `enabled: false`): everything is a no-op and nothing is fetched. */
+  readonly enabled: boolean
+  /** `HoustonOptions.dbQueryText`: the default for `./sql`'s `queryText`. */
+  readonly dbQueryText: boolean
+  readonly log: Logger
+  /** A span, child of the active one unless `parent` says otherwise. It becomes active only inside `withSpan`. */
+  startSpan(name: string, options?: StartSpanOptions): Span
+  /** Run `fn` with `span` active, so logs and child spans inside it attach to it. */
+  withSpan<T>(span: Span, fn: () => T): T
+  /** Start a span, make it active for `fn` and end it; a throw is recorded, sets ERROR and is rethrown. */
+  span<T>(name: string, fn: (span: Span) => Promise<T> | T, options?: StartSpanOptions): Promise<T>
+  activeSpan(): Span | undefined
+  /** The active span as a `traceparent` value, for an outbound call or a workflow payload. */
+  traceparent(): string | undefined
+  /** One invocation (a request, cron tick, queue batch or workflow step): what `fn` records is sent when it settles. */
+  run<T>(fn: () => Promise<T> | T, options?: RunOptions): Promise<T>
+  /** Send what the active invocation (or, outside one, the backlog) holds now. Never rejects. */
+  flush(): Promise<void>
+  /** Send finished spans recorded elsewhere (another tracer), now. Never rejects. */
+  exportSpans(spans: SpanData[]): Promise<void>
+}
+
+interface Batch {
+  logs: LogData[]
+  spans: SpanData[]
+  closed: boolean
+}
+
+interface Store {
+  batch?: Batch
+  span?: Span
+}
+
+const DEFAULTS = { maxBatchSize: 500, maxQueueSize: 5_000, timeoutMs: 10_000 }
+const ZERO_TRACE = '0'.repeat(32)
+const ZERO_SPAN = '0'.repeat(16)
+
+const noopSpan: Span = {
+  traceId: ZERO_TRACE,
+  spanId: ZERO_SPAN,
+  isRecording: false,
+  setAttribute: () => noopSpan,
+  setAttributes: () => noopSpan,
+  addEvent: () => noopSpan,
+  recordException: () => noopSpan,
+  setStatus: () => noopSpan,
+  updateName: () => noopSpan,
+  end() {},
+}
+
+const noopLogger: Logger = {
+  trace() {},
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+  fatal() {},
+  emit() {},
+  child: () => noopLogger,
+}
+
+/** The disabled instance: the same API, records nothing, sends nothing. */
+export const disabledHouston: Houston = {
+  enabled: false,
+  dbQueryText: false,
+  log: noopLogger,
+  startSpan: () => noopSpan,
+  withSpan: (_span, fn) => fn(),
+  span: async (_name, fn) => fn(noopSpan),
+  activeSpan: () => undefined,
+  traceparent: () => undefined,
+  run: async (fn) => fn(),
+  flush: async () => {},
+  exportSpans: async () => {},
+}
+
+/** The resource every record carries: the `service.*` and `deployment.environment.name` keys houston promotes. */
+export function resourceAttributes(options: HoustonOptions): Attributes {
+  return {
+    'service.name': options.serviceName,
+    'service.version': options.serviceVersion,
+    'deployment.environment.name': options.environment,
+    'telemetry.sdk.name': SDK_NAME,
+    'telemetry.sdk.version': SDK_VERSION,
+    'telemetry.sdk.language': 'webjs',
+    'cloud.provider': 'cloudflare',
+    'cloud.platform': 'cloudflare.workers',
+    ...options.resource,
+  }
+}
+
+function resolveParent(parent: StartSpanOptions['parent'], active: Span | undefined): SpanContext | null {
+  if (parent === null) return null
+  if (typeof parent === 'string') return parseTraceparent(parent)
+  if (parent) return isTraceId(parent.traceId) && isSpanId(parent.spanId) ? { traceId: parent.traceId, spanId: parent.spanId } : null
+  return active && active.traceId !== ZERO_TRACE ? active : null
+}
+
+/**
+ * One Worker's telemetry. With no options, no endpoint or key, or `enabled: false`, this is `disabledHouston`.
+ * Create it once per isolate (module scope or memoised per env) and wrap each invocation in `run`.
+ */
+export function createHouston(options: HoustonOptions | null | undefined): Houston {
+  if (!options?.endpoint || !options.apiKey || options.enabled === false) return disabledHouston
+
+  const base = options.endpoint.replace(/\/+$/, '')
+  const resource = resourceAttributes(options)
+  const scope: OtlpScope = { name: SDK_NAME, version: SDK_VERSION }
+  const maxBatchSize = Math.max(1, options.maxBatchSize ?? DEFAULTS.maxBatchSize)
+  const maxQueueSize = Math.max(1, options.maxQueueSize ?? DEFAULTS.maxQueueSize)
+  const timeoutMs = options.timeoutMs ?? DEFAULTS.timeoutMs
+  const minSeverity = SEVERITY_NUMBER[options.minSeverity ?? 'trace']
+  const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init))
+  const store = new AsyncLocalStorage<Store>()
+  const backlog: Batch = { logs: [], spans: [], closed: false }
+
+  const reportError = (error: unknown, signal: 'logs' | 'traces') => {
+    try {
+      options.onExportError?.(error, signal)
+    } catch {
+      // a reporter that throws is not an export failure
+    }
+  }
+
+  // A record goes to the invocation it was made in, or to the backlog once that has flushed.
+  const target = (batch: Batch | undefined): Batch => (batch && !batch.closed ? batch : backlog)
+  const room = (b: Batch) => b.logs.length + b.spans.length < maxQueueSize
+  const pushLog = (batch: Batch | undefined, log: LogData) => {
+    const into = target(batch)
+    if (room(into)) into.logs.push(log)
+  }
+  const pushSpan = (batch: Batch | undefined, span: SpanData) => {
+    const into = target(batch)
+    if (room(into)) into.spans.push(span)
+  }
+
+  const post = async (signal: 'logs' | 'traces', body: unknown): Promise<void> => {
+    try {
+      const res = await fetchImpl(`${base}/v1/${signal}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${options.apiKey}` },
+        body: JSON.stringify(body),
+        signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined,
+      })
+      if (!res.ok) {
+        const text = await res.text().catch(() => '')
+        reportError(new Error(`houston ${signal}: HTTP ${res.status} ${truncate(text, 200)}`), signal)
+      } else {
+        await res.body?.cancel().catch(() => {}) // release the connection
+      }
+    } catch (error) {
+      reportError(error, signal)
+    }
+  }
+
+  const chunks = <T>(items: T[]): T[][] => {
+    const out: T[][] = []
+    for (let i = 0; i < items.length; i += maxBatchSize) out.push(items.slice(i, i + maxBatchSize))
+    return out
+  }
+
+  const send = async (logs: LogData[], spans: SpanData[]): Promise<void> => {
+    const posts: Promise<void>[] = []
+    for (const chunk of chunks(logs)) posts.push(post('logs', logsRequest(chunk, resource, scope)))
+    for (const chunk of chunks(spans)) posts.push(post('traces', tracesRequest(chunk, resource, scope)))
+    await Promise.all(posts)
+  }
+
+  const drain = (batch: Batch): Promise<void> => {
+    const logs = batch.logs.splice(0)
+    const spans = batch.spans.splice(0)
+    if (batch !== backlog) {
+      logs.push(...backlog.logs.splice(0))
+      spans.push(...backlog.spans.splice(0))
+    }
+    if (logs.length === 0 && spans.length === 0) return Promise.resolve()
+    return send(logs, spans).catch(() => {})
+  }
+
+  const makeSpan = (name: string, startOptions: StartSpanOptions = {}): Span => {
+    const current = store.getStore()
+    const batch = current?.batch
+    const parent = resolveParent(startOptions.parent, current?.span)
+    const data: SpanData = {
+      traceId: parent?.traceId ?? newTraceId(),
+      spanId: newSpanId(),
+      ...(parent && { parentSpanId: parent.spanId }),
+      name,
+      kind: startOptions.kind ?? 'internal',
+      startTime: startOptions.startTime ?? Date.now(),
+      endTime: 0,
+      status: 'unset',
+      attributes: { ...startOptions.attributes },
+      events: [],
+    }
+    let ended = false
+    const span: Span = {
+      traceId: data.traceId,
+      spanId: data.spanId,
+      get isRecording() {
+        return !ended
+      },
+      setAttribute(key, value) {
+        if (!ended) data.attributes[key] = value
+        return span
+      },
+      setAttributes(attributes) {
+        if (!ended) Object.assign(data.attributes, attributes)
+        return span
+      },
+      addEvent(eventName, attributes = {}, time = Date.now()) {
+        if (!ended) data.events.push({ name: eventName, time, attributes })
+        return span
+      },
+      recordException(error) {
+        return span.addEvent('exception', exceptionAttributes(error))
+      },
+      setStatus(status, message) {
+        if (ended) return span
+        data.status = status
+        data.statusMessage = status === 'error' ? message : undefined
+        return span
+      },
+      updateName(next) {
+        if (!ended) data.name = next
+        return span
+      },
+      end(endTime) {
+        if (ended) return
+        ended = true
+        data.endTime = endTime ?? Date.now()
+        pushSpan(batch, data)
+      },
+    }
+    return span
+  }
+
+  const emit: Logger['emit'] = (severity, message, attributes, emitOptions = {}) => {
+    if (SEVERITY_NUMBER[severity] < minSeverity) return
+    const current = store.getStore()
+    const span = current?.span
+    pushLog(current?.batch, {
+      time: emitOptions.time ?? Date.now(),
+      severity,
+      body: truncate(message, 32_000),
+      attributes: { ...plain(attributes), ...(emitOptions.error !== undefined && exceptionAttributes(emitOptions.error)) },
+      ...(span && span.traceId !== ZERO_TRACE && { traceId: span.traceId, spanId: span.spanId }),
+      ...(emitOptions.eventName && { eventName: emitOptions.eventName }),
+    })
+  }
+
+  const loggerWith = (bound: Attributes): Logger => {
+    const at = (severity: SeverityName) => (message: string, attributes?: Attributes, error?: unknown) =>
+      emit(severity, message, { ...bound, ...attributes }, { error })
+    return {
+      trace: at('trace'),
+      debug: at('debug'),
+      info: at('info'),
+      warn: at('warn'),
+      error: at('error'),
+      fatal: at('fatal'),
+      emit: (severity, message, attributes, emitOptions) => emit(severity, message, { ...bound, ...attributes }, emitOptions),
+      child: (attributes) => loggerWith({ ...bound, ...attributes }),
+    }
+  }
+
+  const withSpan = <T>(span: Span, fn: () => T): T => store.run({ batch: store.getStore()?.batch, span }, fn)
+
+  return {
+    enabled: true,
+    dbQueryText: options.dbQueryText !== false,
+    log: loggerWith({}),
+    startSpan: makeSpan,
+    withSpan,
+    async span(name, fn, startOptions) {
+      const span = makeSpan(name, startOptions)
+      try {
+        return await withSpan(span, () => fn(span))
+      } catch (error) {
+        span.recordException(error)
+        span.setStatus('error', errorMessage(error))
+        throw error
+      } finally {
+        span.end()
+      }
+    },
+    activeSpan: () => store.getStore()?.span,
+    traceparent() {
+      const span = store.getStore()?.span
+      return span && span.traceId !== ZERO_TRACE ? formatTraceparent(span) : undefined
+    },
+    async run(fn, runOptions = {}) {
+      const batch: Batch = { logs: [], spans: [], closed: false }
+      const finish = () => {
+        batch.closed = true
+        const flushing = drain(batch)
+        if (runOptions.waitUntil) {
+          try {
+            runOptions.waitUntil(flushing)
+            return Promise.resolve()
+          } catch {
+            // no usable waitUntil: await it instead
+          }
+        }
+        return flushing
+      }
+      try {
+        return await store.run({ batch, span: store.getStore()?.span }, fn)
+      } finally {
+        await finish()
+      }
+    },
+    flush() {
+      const batch = store.getStore()?.batch
+      return drain(batch && !batch.closed ? batch : backlog)
+    },
+    exportSpans(spans) {
+      if (spans.length === 0) return Promise.resolve()
+      return send([], spans).catch(() => {})
+    },
+  }
+}
+
+/** Attributes as given, with any object an untyped caller put in flattened (`err` → `exception.*`). */
+function plain(attributes: Attributes | undefined): Attributes | undefined {
+  if (!attributes) return attributes
+  const values = Object.values(attributes) as unknown[]
+  if (!values.some((v) => v !== null && typeof v === 'object' && !Array.isArray(v))) return attributes
+  const out: Attributes = {}
+  flattenInto(out, '', attributes)
+  return out
+}
+
+const OFF = /^(?:0|false|off|no|disabled?)$/i
+
+/**
+ * `HoustonOptions` from a Worker's env, or null (off) unless both `HOUSTON_OTLP_ENDPOINT` and `HOUSTON_API_KEY`
+ * are set. `HOUSTON_ENABLED=false` (or `0`, `off`) turns it off with both set. `HOUSTON_SERVICE_NAME`,
+ * `HOUSTON_SERVICE_VERSION` and `HOUSTON_ENVIRONMENT` override `defaults`; the version falls back to a
+ * `CF_VERSION_METADATA` binding's id when there is one. `HOUSTON_DB_QUERY_TEXT=false` keeps SQL text out.
+ */
+export function houstonOptionsFromEnv(
+  env: object,
+  defaults: Partial<Omit<HoustonOptions, 'endpoint' | 'apiKey'>> = {},
+): HoustonOptions | null {
+  const vars = env as Record<string, unknown>
+  const str = (key: string) => {
+    const value = vars[key]
+    return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+  }
+  const endpoint = str('HOUSTON_OTLP_ENDPOINT')
+  const apiKey = str('HOUSTON_API_KEY')
+  const enabled = str('HOUSTON_ENABLED')
+  if (!endpoint || !apiKey || (enabled && OFF.test(enabled))) return null
+  const metadata = vars.CF_VERSION_METADATA as { id?: unknown } | undefined
+  const versionId = typeof metadata?.id === 'string' && metadata.id ? metadata.id : undefined
+  const options: HoustonOptions = {
+    ...defaults,
+    endpoint,
+    apiKey,
+    serviceName: str('HOUSTON_SERVICE_NAME') ?? defaults.serviceName ?? 'unknown_service',
+  }
+  const serviceVersion = str('HOUSTON_SERVICE_VERSION') ?? defaults.serviceVersion ?? versionId
+  const environment = str('HOUSTON_ENVIRONMENT') ?? defaults.environment
+  const queryText = str('HOUSTON_DB_QUERY_TEXT')
+  if (queryText) options.dbQueryText = !OFF.test(queryText)
+  if (serviceVersion) options.serviceVersion = serviceVersion
+  if (environment) options.environment = environment
+  return options
+}

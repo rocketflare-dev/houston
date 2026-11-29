@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite --port 5299",
-    "build": "tsc -b && vite build && npm run build --workspace cli",
+    "build": "tsc -b && vite build && npm run build --workspace cli && npm run build --workspace otel",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
@@ -16,7 +16,8 @@
     "deploy:config": "node --experimental-strip-types scripts/deploy-config.ts",
     "deploy": "npm run deploy:config && WRANGLER_CONFIG=wrangler.production.jsonc npm run build && wrangler deploy",
     "cli": "node cli/dist/cli.js",
-    "cli:parity": "node --experimental-strip-types scripts/cli-parity.ts"
+    "cli:parity": "node --experimental-strip-types scripts/cli-parity.ts",
+    "otel:dogfood": "node --experimental-strip-types scripts/otel-dogfood.ts"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
@@ -45,6 +46,7 @@
     "wrangler": "^4.148.0"
   },
   "workspaces": [
-    "cli"
+    "cli",
+    "otel"
   ]
 }
