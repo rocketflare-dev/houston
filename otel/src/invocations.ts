@@ -170,21 +170,25 @@ export interface WorkflowStepLike {
  */
 export function tracedStep<S extends WorkflowStepLike>(houston: Houston, step: S, options: Omit<WithStepOptions, 'attributes'> = {}): S {
   if (!houston.enabled) return step
-  const original = step.do as unknown as (name: string, ...rest: unknown[]) => Promise<unknown>
+  const call = (name: string, ...rest: unknown[]) => (step as unknown as { do: (...a: unknown[]) => Promise<unknown> }).do(name, ...rest)
   const traced = (name: string, ...rest: unknown[]) => {
     const at = rest.length - 1
     const fn = rest[at]
-    if (typeof fn !== 'function') return original.call(step, name, ...rest)
+    if (typeof fn !== 'function') return call(name, ...rest)
     const args = [...rest]
     args[at] = () => withStep(houston, name, () => (fn as () => unknown)(), options)
-    return original.call(step, name, ...args)
+    return call(name, ...args)
   }
-  // methods bound to the real step: a runtime object may keep private state a proxy receiver can't reach
+  // Methods are called on the real step as `step[key](...)`, never through `.call`/`.bind`: the runtime's
+  // WorkflowStep is an RPC stub, which treats `do.call` as a remote method named `call`. It may also keep private
+  // state a proxy receiver can't reach.
   return new Proxy(step, {
     get(target, key) {
       if (key === 'do') return traced
       const value = Reflect.get(target, key)
-      return typeof value === 'function' ? value.bind(target) : value
+      return typeof value === 'function'
+        ? (...args: unknown[]) => (target as unknown as Record<PropertyKey, (...a: unknown[]) => unknown>)[key](...args)
+        : value
     },
   })
 }

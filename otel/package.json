@@ -1,6 +1,6 @@
 {
   "name": "@rocketflare/houston-otel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Logs, request spans, SQL spans and gen_ai spans from Cloudflare Workers to houston over OTLP/HTTP JSON, batched in waitUntil, with no runtime dependencies",
   "license": "MIT",
   "type": "module",

@@ -20,7 +20,7 @@ import {
 /** `telemetry.sdk.name` and the instrumentation scope name. */
 export const SDK_NAME = '@rocketflare/houston-otel'
 /** `telemetry.sdk.version`; kept equal to package.json's version by a test. */
-export const SDK_VERSION = '0.1.0'
+export const SDK_VERSION = '0.1.1'
 
 /** What `createHouston` needs. `houstonOptionsFromEnv` builds it from a Worker's env. */
 export interface HoustonOptions {

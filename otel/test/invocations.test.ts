@@ -122,6 +122,33 @@ describe('Workflow steps', () => {
     ])
   })
 
+  it('tracedStep works on an RPC-stub step (no .call/.bind on its methods)', async () => {
+    const rec = recordingFetch()
+    const houston = createHouston({ ...OPTIONS, fetch: rec.fetchImpl })
+    // like the runtime's WorkflowStep: every property is a callable proxy, and .call/.bind/.apply are remote methods
+    const remote = (impl: (...a: unknown[]) => unknown) =>
+      new Proxy(impl, {
+        get(_t, key) {
+          if (key === 'call' || key === 'bind' || key === 'apply') {
+            return () => { throw new Error(`The RPC receiver does not implement the method "${String(key)}"`) }
+          }
+          return undefined
+        },
+      })
+    const stub = new Proxy({} as Record<string, unknown>, {
+      get(_t, key) {
+        if (key === 'do') return remote((_n, ...rest) => (rest.at(-1) as () => unknown)())
+        if (key === 'sleep') return remote(async () => 'slept')
+        return undefined
+      },
+    }) as unknown as { do: (name: string, ...rest: unknown[]) => Promise<unknown>; sleep: () => Promise<string> }
+    const step = tracedStep(houston, stub)
+    expect(await step.do('one', async () => 1)).toBe(1)
+    expect(await step.do('two', { retries: { limit: 1 } }, async () => 2)).toBe(2)
+    expect(await step.sleep()).toBe('slept')
+    expect(rec.spans().map((s) => s.name)).toEqual(['step one', 'step two'])
+  })
+
   it('a failing step is ERROR and rethrows (so the workflow retries it)', async () => {
     const rec = recordingFetch()
     const houston = createHouston({ ...OPTIONS, fetch: rec.fetchImpl })
