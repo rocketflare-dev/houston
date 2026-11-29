@@ -2,7 +2,8 @@
 
 `houston` lets you work with [houston](https://github.com/rocketflare-dev/houston), Workers-native observability for OTLP logs, traces and
 metrics, from a terminal, a script or a coding agent. It can search logs and spans, aggregate, follow traces, tail
-live, ask in plain words, and manage saved queries, monitors and channels. Admins can also manage projects, keys and
+live, ask in plain words, query metrics and rollups across projects, ask a notebook, and manage dashboards, notebooks,
+saved queries, monitors and channels. Admins can also manage projects, keys and
 users. Every houston API route has a command.
 
 ## Install
@@ -102,6 +103,22 @@ houston monitors create --name "Server errors" --signal spans 'kind=SERVER' --ag
   --threshold 0.02 --window 5m --channel <id>
 houston monitors mute <id> --for 2h
 ```
+
+## Cubes, dashboards, notebooks
+
+```sh
+houston cube meta                                             # the Logs, Spans, Metrics cubes: measures, dimensions
+houston cube query '{"measures":["Spans.p95DurationMs"],"dimensions":["Spans.service"],
+  "timeDimensions":[{"dimension":"Spans.ts","dateRange":"last 1 day"}]}'   # every project unless --project
+houston cube sql @query.json                                  # the SQL it would run; runs nothing
+houston dashboards list
+houston dashboards get overview --config                      # Houston overview's drizzle-cube config
+houston notebook ask "Which routes fail most?" --since 6h     # streamed: text, queries, charts
+houston notebook ask "And by version?" --notebook <id>        # continues a notebook and saves the exchange
+```
+
+Cube queries are drizzle-cube JSON (inline, `@file` or `-` for stdin), windowed by their `dateRange` (default the last
+24 hours, at most 30 days).
 
 ## Send test data
 

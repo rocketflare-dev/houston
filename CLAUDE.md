@@ -1,8 +1,8 @@
 # houston
 
 Workers-native observability: OTLP logs, traces and metrics in (`/v1/*`), stored as Iceberg tables on R2 via Basin,
-then searched (Explorer, Traces, Services), tailed live, alerted on (Monitors) and asked about in plain words (Ask, notebooks), from the
-app or the `houston` CLI. One team per install: invite-only users, admins, projects shared by everyone. MIT.
+then searched (Explorer, Traces, Services), charted (Dashboards), tailed live, alerted on (Monitors) and asked about in
+plain words (Ask, notebooks), from the app or the `houston` CLI. One team per install: invite-only users, admins, projects shared by everyone. MIT.
 
 **This repo is public: no secrets, no personal or customer details** (code, comments, docs, tests, fixtures,
 commit messages): no account or resource ids, email addresses or production domain. `wrangler.jsonc` holds
@@ -16,8 +16,10 @@ products the design draws on.**
 - D1 (SQLite) with plain prepared statements, no ORM. Basin streams (`LOGS`, `SPANS`, `METRICS`) write Iceberg tables
   in R2 (`DATA`); queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
   the semantic layer under `/api/cube` (`worker/lib/cube/`: Logs, Spans, Metrics cubes; results cached in the `CACHE`
-  KV namespace). The `TAIL` Durable Object (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask. Cron
-  `* * * * *` runs the monitors.
+  KV namespace). The `TAIL` Durable Object (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask and
+  notebooks. Cron `* * * * *` runs the monitors.
+- drizzle-cube's React UI (with recharts) draws the dashboard and notebook pages only, in a lazy chunk; every other
+  chart is hand-rolled SVG.
 - Tailwind v4 + daisyUI 5 (themes in `src/theme.css`), zustand (`src/store/`), a hand-rolled router. Vite 8 +
   `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
 - `cli/`: the `houston` CLI, an npm workspace (commander + chalk, bundled by esbuild). `otel/`:
@@ -40,7 +42,8 @@ products the design draws on.**
 - Workers client release: `npm version patch|minor --workspace otel` (and `SDK_VERSION`), commit, push an annotated
   tag `otel-v<version>`; `.github/workflows/publish-otel.yml` publishes (`otel/CLAUDE.md`).
 - Scripts run with `node --experimental-strip-types scripts/<name>.ts`: `seed.ts`, `basin-setup.ts`, `explain.ts`,
-  `match-parity.ts`, `ask-bench.ts`, `gen-otlp.ts`, `deploy-config.ts`, `cli-parity.ts`, `otel-dogfood.ts` (`scripts/CLAUDE.md`).
+  `match-parity.ts`, `ask-bench.ts`, `notebook-bench.ts`, `gen-otlp.ts`, `deploy-config.ts`, `cli-parity.ts`,
+  `otel-dogfood.ts` (`scripts/CLAUDE.md`).
 - Dev doesn't run crons: trigger the monitors with
   `curl -X POST 'http://localhost:5299/cdn-cgi/local/explorer/api/local/scheduled?worker=houston' -H 'content-type: application/json' -d '{"cron":"* * * * *"}'`.
 
@@ -56,11 +59,14 @@ otel/            @rocketflare/houston-otel, the Workers client: src/ (entries . 
 basin/           stream schemas and pipeline SQL, one set per signal and version (CLAUDE.md)
 scripts/         dev, setup and check scripts (CLAUDE.md); scripts/spike/ is the original Basin spike
 migrations/      D1 schema, numbered
-docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin measurements), ask-bench.md, notebook-bench.md
+docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin measurements), ask-bench.md,
+                 notebook-bench.md
 ```
 
 ## URL layout
-- SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`, `/traces/:traceId`, `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name: `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
+- SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`,
+  `/traces/:traceId`, `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
+  `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/monitors/channels`, `/account` (your CLI sessions),
   `/cli?code=` (confirms `houston login`), `/login`, `/auth/verify`. Admin only (others are sent to `/`): `/projects`,
   `/projects/:slug` (settings and keys), `/admin/users` (also `/admin`). Query pages keep their state in the query
@@ -74,9 +80,10 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
 ## Data model (`migrations/`, details in `.claude/rules/database.md`)
 Times are epoch ms. Users and sign-in: `users`, `sessions`, `magic_links`, `app_state`, `cli_logins`, `cli_tokens`.
 Projects: `projects`, `api_keys` (ingest keys), `ingest_stats`. Query: `query_stats`, `facet_cache`, `saved_queries`.
-Tail: `tail_state`. Dashboards and notebooks: `dashboards`, `notebooks`. Monitors: `channels`, `monitors`, `monitor_channels`, `monitor_state`, `monitor_groups`,
-`alert_events`. Ask and notebook questions: `ask_calls` (`kind`). Telemetry itself lives in Basin, one shared table per signal (`logs_v1`, `spans_v1`,
-`metrics_v1`), every row carrying `project_id`.
+Tail: `tail_state`. Dashboards and notebooks: `dashboards`, `notebooks`. Monitors: `channels`, `monitors`,
+`monitor_channels`, `monitor_state`, `monitor_groups`, `alert_events`. Ask and notebook questions: `ask_calls` (`kind`).
+Telemetry itself lives in Basin, one shared table per signal (`logs_v1`, `spans_v1`, `metrics_v1`), every row carrying
+`project_id`.
 
 ## Rules that hold everywhere
 - **Every API route ships with its CLI command in the same change.** `cli/src/routes.ts` maps each route to a command
@@ -86,8 +93,10 @@ Tail: `tail_state`. Dashboards and notebooks: `dashboards`, `notebooks`. Monitor
   `worker/lib/cube/` (cube queries, every WHERE from `scope.ts`, checked by its bounds test). Every query is bounded by
   `project_id`, the `ts` window and the `__ingest_ts` margin. The model in Ask never writes SQL. `.claude/rules/query.md`.
 - **Basin streams are immutable**: a schema change is a new `_v2` file set, stream, sink and binding (`basin/CLAUDE.md`).
-- **Colour literals live only in `src/theme.css`** (the `public/` logo files and the email HTML in `worker/email.ts` aside), held to WCAG AA by
-  `shared/theme-contrast.test.ts`. Colour carries meaning only. `.claude/rules/ui.md`.
+- **Colour literals live only in `src/theme.css`** (the `public/` logo files and the email HTML in `worker/email.ts`
+  aside), held to WCAG AA by `shared/theme-contrast.test.ts`. Colour carries meaning only. `.claude/rules/ui.md`.
+- **The Shell owns the header**: two rows on every page (title, project, time, Refresh; then the page's toolbar),
+  filled through `components/PageChrome.tsx`. `.claude/rules/ui.md`.
 - **Schema changes are new numbered files in `migrations/`**; never edit an applied one.
 - **Pure logic goes in `shared/` or `worker/lib/` with vitest tests.** Route tests run the real app on the node:sqlite
   D1 stand-in with the real migrations (`worker/lib/test-app.ts`). Tests check structure and behaviour, never copy.
@@ -117,4 +126,5 @@ Folder guides (`CLAUDE.md` in each): `worker/`, `worker/auth/`, `worker/lib/quer
 `scripts/`.
 
 Human docs: `README.md`, `CONTRIBUTING.md`, `docs/self-host.md` (production and real dev data), `docs/sending-data.md`,
-`docs/cli.md`, `docs/basin-spike.md` (why the query rules are what they are), `docs/ask-bench.md`, `docs/notebook-bench.md`.
+`docs/cli.md`, `docs/basin-spike.md` (why the query rules are what they are), `docs/ask-bench.md`,
+`docs/notebook-bench.md`.

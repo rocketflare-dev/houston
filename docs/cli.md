@@ -1,7 +1,8 @@
 # The houston CLI
 
 `houston` does from a terminal what the app does in a browser: search logs and spans, aggregate, chart, follow traces,
-tail live, run `ask`, manage saved queries, monitors and channels, and (for admins) projects, keys and users. Every API
+tail live, run `ask`, query the cubes (metrics, rollups across projects), manage dashboards and notebooks and ask a
+notebook, manage saved queries, monitors and channels, and (for admins) projects, keys and users. Every API
 route has a command; the rule is enforced by a test (see "For contributors" below).
 
 ## Install

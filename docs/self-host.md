@@ -1,10 +1,12 @@
 # Self-hosting houston
 
-Everything runs in your own Cloudflare account: one Worker, a D1 database, an R2 bucket with Basin streams, and a
-Resend account for email.
+Everything runs in your own Cloudflare account: one Worker, a D1 database, a KV namespace, an R2 bucket with Basin
+streams, Workers AI, and a Resend account for email.
 
 ## What you need
-- A Cloudflare account with Workers, D1, R2 and Basin.
+- A Cloudflare account on the Workers Paid plan with Workers, D1, KV, R2, Basin and Workers AI. Workers AI needs no
+  setup or keys: the `AI` binding reaches it, and the models (`AI_MODEL` for Ask, `NOTEBOOK_MODEL` for notebooks) are
+  billed per use on the same account. Both must be Workers AI `@cf/` models with tool calling.
 - A Resend account for sign-in links and monitor emails (or another sender, with a small change to `worker/email.ts`).
   Without `RESEND_API_KEY`, production refuses sign-in requests (503 `email_disabled`) and counts every monitor email as
   a failed delivery (logged as `email_disabled`); Slack channels still work.
@@ -25,11 +27,13 @@ For other wrangler commands against production pass `--config wrangler.productio
 
 ## D1
 `npx wrangler d1 create houston` and put the id in `deploy.jsonc` (`d1_databases[0].database_id`), then
-`npm run db:migrate:remote`.
+`npm run db:migrate:remote`. Run it again after pulling new files in `migrations/` (0011–0013 add cross-project query
+stats, dashboards, notebooks and notebook question logging); deploy after migrating, never before.
 
 ## KV
 `npx wrangler kv namespace create houston-cache` and put the id in `deploy.jsonc` (`kv_namespaces[0].id`, binding
-`CACHE`). It caches cube query results (dashboards, notebooks, `houston cube`) for `CUBE_CACHE_TTL_S` seconds.
+`CACHE`). It caches cube query results (dashboards, notebooks, `houston cube`) for `CUBE_CACHE_TTL_S` seconds. An
+install upgraded from before dashboards needs this namespace before its next deploy.
 
 ## R2
 The data bucket (binding `DATA`, default `houston-data`) is created by the Basin setup below. Put its name in
@@ -91,16 +95,16 @@ Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at 
 first monitors.
 
 ## Vars and secrets
-- Vars (defaults in `wrangler.jsonc`, production values in `deploy.jsonc`): `APP_URL` (your public origin), `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per
-  database), `INGEST_MODE` (`fire-and-forget`, the default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with
-  the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns
-  "Describe what you want to see" into a query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding,
-  no other keys), `NOTEBOOK_MODEL` (the Workers AI model that answers notebook questions with charts; it needs
-  multi-turn tool calling, see `docs/notebook-bench.md`), `ASK_RATE_PER_MIN` (questions per user per minute, default
-  20, for Ask and notebooks each), `CUBE_CACHE_TTL_S` (seconds a cube
-  result stays in the `CACHE` KV, default 60), `GOOGLE_CLIENT_ID` and
+- Vars (defaults in `wrangler.jsonc`, production values in `deploy.jsonc`): `APP_URL` (your public origin),
+  `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per database), `INGEST_MODE` (`fire-and-forget`, the
+  default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with the catalog) and `BASIN_NAMESPACE` (default
+  `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns "Describe what you want to see" into a
+  query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding, no other keys), `NOTEBOOK_MODEL` (the
+  Workers AI model that answers notebook questions with charts; it needs multi-turn tool calling, see
+  `docs/notebook-bench.md`), `ASK_RATE_PER_MIN` (questions per user per minute, default 20, for Ask and notebooks
+  each), `CUBE_CACHE_TTL_S` (seconds a cube result stays in the `CACHE` KV, default 60), `GOOGLE_CLIENT_ID` and
   `GOOGLE_ALLOWED_DOMAINS` (Google sign-in, below), `MAGIC_LINKS_ENABLED` (`"false"` turns emailed sign-in links off;
-  below).
+  below). The defaults in `wrangler.jsonc` reach production without an entry in `deploy.jsonc`.
 - Secrets (`npx wrangler secret put <NAME> --config wrangler.production.jsonc`, value on stdin): `RESEND_API_KEY`,
   `BASIN_SQL_TOKEN` (an account API token with SQL Read and R2 read; queries answer 503 `not_configured` without it),
   `GOOGLE_CLIENT_SECRET` (optional, Google sign-in).
@@ -142,3 +146,6 @@ the custom domain (its zone must be on the same account, with no other record fo
 
 The live tail's Durable Object (`TAIL`, class `Tail`) needs no setup: the first deploy creates it from the migration in
 `wrangler.jsonc`. Run `npm run db:migrate:remote` after pulling new migrations (the tail uses `tail_state`).
+
+Dashboards and notebooks need no setup beyond the `CACHE` namespace and the migrations: Houston overview is created the
+first time dashboards are listed (Home, `/dashboards`, `houston dashboards list`), and notebooks use the `AI` binding.

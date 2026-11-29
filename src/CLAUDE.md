@@ -87,9 +87,9 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `hs:project`), the time picker and Refresh (+ Auto where the page offers it). Row 2: the page's toolbar, absent when
   the page has none. `components/PageChrome.tsx` is how a page fills them (state in `store/chrome.ts`): `<PageTitle>`,
   `<PageBar>` (portals; `below` for full-width strips such as the Explorer's Ask and filter rows), `<PageHeader>`
-  (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Services, dashboards; off
-  while a dashboard is edited), `useRefreshControl(run, autoSeconds?)`, `useProjectLock` (dashboards: the switcher
-  shows the dashboard's scope, read-only). Controls a page doesn't turn on stay in place, disabled with the reason.
+  (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Services, dashboards,
+  notebooks; off while a dashboard is edited), `useRefreshControl(run, autoSeconds?)`, `useProjectLock` (dashboards and
+  notebooks: the switcher shows the item's scope, read-only). Controls a page doesn't turn on stay in place, disabled with the reason.
 - `lib/explorer.ts`: `useProjectParam` (keeps `?project=` and the switcher in step: a link opens its project, switching
   rewrites the URL), `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,
   `errorText`. `lib/useAsync.ts`, `lib/facets.ts`, `lib/monitors.ts`, `lib/theme.ts`.

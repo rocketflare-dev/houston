@@ -35,6 +35,9 @@ Layout, config and login are in `cli/CLAUDE.md`. These are the rules for adding 
   codes `EXIT`: 0 ok, 1 error, 2 not signed in, 3 not found, 4 invalid input (400/422), 5 server unavailable. Under
   `--json` errors are JSON on stderr.
 - Never print a token in full: `redact()` (first 12 chars).
+- Project routes take `ctx.project()` (`--project`, `HOUSTON_PROJECT` or the profile's). Cube commands and
+  `notebook ask` send `X-Houston-Project` only for an explicit `--project`, so they cover every project by default;
+  dashboard and notebook writes put the scope in the body (`--project` / `--cross`).
 - Query commands share `queryOptions` (`--since`/`--from`/`--to`, `--search`, `--signal`, `--limit`, `--url` prints the
   app link instead of running).
 

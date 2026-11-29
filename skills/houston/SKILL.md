@@ -1,6 +1,6 @@
 ---
 name: houston
-description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, find what's failing in production, look at a slow endpoint, follow a trace, tail live logs or spans, check a deploy, create or check monitors and alerts, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
+description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, find what's failing in production, look at a slow endpoint, follow a trace, tail live logs or spans, check a deploy, create or check monitors and alerts, chart metrics or compare numbers across projects, read or edit dashboards and notebooks, ask a notebook a question, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
 ---
 
 # houston CLI

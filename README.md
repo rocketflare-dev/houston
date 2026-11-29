@@ -9,7 +9,8 @@
 # houston
 
 Logs, traces and metrics for apps on Cloudflare Workers, running on Workers itself. Send OpenTelemetry (OTLP)
-from your services; houston stores it as Iceberg tables on R2 (via Basin) and lets you search, tail and alert on it.
+from your services; houston stores it as Iceberg tables on R2 (via Basin) and lets you search, chart, tail and alert
+on it, and ask about it in plain words.
 
 One Worker serves everything: OTLP ingest under `/v1`, a Hono API under `/api` and a React single-page app.
 Sign-in is by emailed link or Google, invite only.
@@ -21,6 +22,7 @@ Sign-in is by emailed link or Google, invite only.
 ## What it does
 
 - **Ingest:** OTLP/HTTP logs, traces and metrics (protobuf or JSON, gzip) at `/v1/*`, one API key per project.
+- **Home:** an ask box, the dashboards and notebooks, and the monitors firing, one click from everything else.
 - **Explorer:** search and filter logs and spans, a histogram you can drag to zoom, aggregates (count, percentiles,
   error rate) grouped by any field, a detail drawer, and saved queries.
 - **Questions:** describe what you want to see in plain words and get an editable query back (Workers AI).
@@ -35,8 +37,6 @@ Sign-in is by emailed link or Google, invite only.
 - **Monitors:** thresholds on any aggregate, per group, checked every minute; alerts by email or Slack, with history
   and mute.
 - **Team:** sign-in by emailed link or Google (restricted to your domains), invite only, admins and members, projects shared by everyone.
-
-Metrics are stored but not yet charted.
 
 ## CLI
 
@@ -77,6 +77,9 @@ houston trace 4bf92f3577b34da6a3ce929d0e0e4736                  # one trace's wa
 houston tail service=api                                        # live, as rows arrive
 houston ask "slowest checkout requests in the last hour"        # plain words to a query
 houston monitors list
+houston cube query @cpu.json                                    # metrics and rollups, every project
+houston dashboards get overview                                 # Houston overview's charts
+houston notebook ask "do we have a problem?" --since 6h         # an answer with its queries and charts
 ```
 
 Filters are `field=value`, `!=`, `>`, `>=`, `<`, `<=`, `~` (contains), `^` (prefix), `?` (exists), with
@@ -114,7 +117,9 @@ On top of that:
   A monitor checked every minute is about $1.10/month, and every 5 minutes about $0.22.
 - **Searching** in the app or the CLI is about $0.000025 a query (at the minimum), and a page view runs two or three.
   A thousand queries a day is about $0.75/month.
-- **Ask** is one Workers AI call, about $0.001 a question. A **notebook** question is several (one per turn, up to 8) plus the queries it runs. **Live tail** costs nothing when nobody is watching.
+- **Ask** is one Workers AI call, about $0.001 a question. A **notebook** question is several (one per turn, up to 8)
+  plus the queries it runs. Dashboard cards are one query each, cached for a minute. **Live tail** costs nothing when
+  nobody is watching.
 
 At high volume the costs come from the ingest requests and bytes. Trim noisy attributes, or turn SQL text off with
 `HOUSTON_DB_QUERY_TEXT=false`, to send less. The figures use Cloudflare's published prices as of late 2026:
