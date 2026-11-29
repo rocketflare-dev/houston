@@ -187,7 +187,7 @@ The CLI is published to npm by GitHub Actions (`.github/workflows/publish-cli.ym
 1. Bump the version: `npm version patch` (or `minor`) in `cli/`, or `npm version patch --workspace cli` from the repo
    root, which also updates `package-lock.json`.
 2. Commit the bump.
-3. Tag and push: `git tag cli-v0.1.2 && git push origin cli-v0.1.2` (the tag is `cli-v` + the new version).
+3. Tag and push: `git tag -a cli-v0.1.5 -m "cli 0.1.5" && git push origin cli-v0.1.5` (the tag is `cli-v` + the new version).
 
 The workflow runs on `cli-v*` tags (or by hand, with `workflow_dispatch`) in the GitHub environment `npm`. It stops if
 the tag doesn't match `cli/package.json`'s version, then runs `npm ci`, `npm test` and `npx tsc -b`, and publishes with

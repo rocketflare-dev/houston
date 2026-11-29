@@ -33,12 +33,12 @@ the parity test: it imports the Worker). `npm run build` then `npm run cli -- --
 
 ## Release
 - Steps: `npm version patch|minor` in `cli/` (or `npm version … --workspace cli` from the root, which also updates
-  `package-lock.json`), commit, then push a tag `cli-v<version>`: `git tag cli-v0.1.2 && git push origin cli-v0.1.2`.
+  `package-lock.json`), commit, then push a tag `cli-v<version>`: `git tag -a cli-v0.1.5 -m "cli 0.1.5" && git push origin cli-v0.1.5`.
   `.github/workflows/publish-cli.yml` publishes. **Never run `npm publish` locally.**
 - The workflow (GitHub environment `npm`, also runnable by hand with `workflow_dispatch`) fails unless the tag equals
   `cli-v` + `cli/package.json`'s version, then runs `npm ci`, `npm test`, `npx tsc -b` and `npm publish --access public`
   with trusted publishing (OIDC, no token; provenance added by npm).
 - Versioning is semver. Any change to `--json` output shapes or exit codes is at least a minor bump.
-- Bump for any change under `cli/src/` or to the `shared/` code it bundles.
+- Bump for any change under `cli/src/`, `cli/README.md` (the npm page) or the `shared/` code it bundles. Use annotated tags (`-a -m`).
 - One-time setup: an npm trusted publisher for org `rocketflare-dev`, repo `houston`, workflow `publish-cli.yml`,
   environment `npm` (`docs/cli.md` → Releasing).

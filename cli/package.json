@@ -1,6 +1,6 @@
 {
   "name": "@rocketflare/houston",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Command line for houston: search logs and traces, tail live, manage monitors, from a terminal or an agent",
   "license": "MIT",
   "type": "module",
