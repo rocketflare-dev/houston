@@ -16,6 +16,8 @@ Sign-in is by emailed link or Google, invite only.
 
 **Status:** early, but usable end to end. Not yet run in production for long.
 
+![A trace in houston: a checkout request across five services, with spans coloured by type (HTTP in, HTTP out, database, internal), hatched self time, and the drawer open on an INSERT showing its formatted SQL](docs/images/trace.png)
+
 ## What it does
 
 - **Ingest:** OTLP/HTTP logs, traces and metrics (protobuf or JSON, gzip) at `/v1/*`, one API key per project.
