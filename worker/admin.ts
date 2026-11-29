@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { requireAdmin, type AppEnv } from './auth'
-import { deliverLink, emailEnabled } from './auth/magic-link'
+import { signInMethods } from './auth'
+import { deliverInvite, deliverLink, emailEnabled } from './auth/magic-link'
 import { isValidEmail } from './lib/auth-utils'
 import { issueLink } from './lib/magic-links'
 import { projectAdmin } from './projects'
@@ -18,13 +19,18 @@ admin.route('/channels', channelAdmin) // notification channels (webhook secrets
 
 admin.get('/users', async (c) => c.json({ users: await listUsers(c.env.DB) }))
 
-// body { email, admin? }: creates the user (if new) and sends them a sign-in link
+// body { email, admin? }: creates the user (if new) and sends them a sign-in link, or with magic links off an invite
+// that says to sign in with Google. With neither method on, nobody could sign in: 409 no_sign_in_method.
 admin.post('/users', async (c) => {
   const body = await c.req.json<{ email?: unknown; admin?: unknown }>().catch(() => ({}) as { email?: unknown; admin?: unknown })
   if (!isValidEmail(body.email)) return c.json({ error: 'invalid_email' }, 400)
+  const methods = signInMethods(c.env)
+  if (!methods.magicLinks && !methods.google) return c.json({ error: 'no_sign_in_method', message: 'Neither magic links nor Google sign-in is on.' }, 409)
   const { user, created } = await inviteUser(c.env.DB, body.email, body.admin === true)
   let sent = false
-  if (emailEnabled(c.env) && !user.disabledAt) {
+  if (!methods.magicLinks) {
+    if (emailEnabled(c.env) && !user.disabledAt) sent = await deliverInvite(c.env, c.req.url, user.email)
+  } else if (emailEnabled(c.env) && !user.disabledAt) {
     const token = await issueLink(c.env.DB, { email: user.email, cooldown: false })
     if (token) {
       await deliverLink(c.env, c.req.url, user.email, token, true)

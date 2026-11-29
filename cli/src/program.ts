@@ -1,0 +1,50 @@
+// The command tree, built without side effects: cli.ts parses argv with it, and the parity test walks it.
+import { Command } from 'commander'
+import { registerAdmin } from './commands/admin.ts'
+import { registerAuth } from './commands/auth.ts'
+import { registerMonitors } from './commands/monitors.ts'
+import { registerSearch } from './commands/search.ts'
+import { registerSend } from './commands/send.ts'
+import { registerTail } from './commands/tail.ts'
+import { VERSION } from './version.ts'
+
+export function buildProgram(): Command {
+  const program = new Command()
+    .name('houston')
+    .description('houston from the command line: search logs and traces, tail live, manage monitors')
+    .version(VERSION)
+    .option('--json', 'machine output: the API’s JSON (NDJSON for tail); errors as JSON on stderr')
+    .option('--project <slug>', 'project slug or id (default: HOUSTON_PROJECT, then the profile’s)')
+    .option('--profile <name>', 'saved profile (default: HOUSTON_PROFILE, then the current one)')
+    .showHelpAfterError()
+    .addHelpText(
+      'after',
+      `
+Filters: field=value  field!=value  field>n  field>=n  field<n  field<=n  field~text  field^prefix  field?  field!?
+         a,b lists (in / not in), "quoted" values, duration_ns>250ms, attr.<key> and res.<key> fields.
+Time:    --since 15m (default) or --from/--to (ISO, epoch ms, or 2h ago). Search lags 1-2 min; tail is live.
+Env:     HOUSTON_URL HOUSTON_TOKEN HOUSTON_PROJECT HOUSTON_PROFILE HOUSTON_CONFIG HOUSTON_INGEST_KEY
+Exit:    0 ok · 1 error · 2 not signed in · 3 not found · 4 invalid input · 5 server unavailable`,
+    )
+  registerAuth(program)
+  registerAdmin(program)
+  registerSearch(program)
+  registerTail(program)
+  registerMonitors(program)
+  registerSend(program)
+  return program
+}
+
+/** Every command's full name (`monitors list`), for the route manifest's check. */
+export function commandNames(program: Command): Set<string> {
+  const out = new Set<string>()
+  const walk = (c: Command, prefix: string[]) => {
+    for (const sub of c.commands) {
+      const path = [...prefix, sub.name()]
+      out.add(path.join(' '))
+      walk(sub, path)
+    }
+  }
+  walk(program, [])
+  return out
+}

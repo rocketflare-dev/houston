@@ -1,0 +1,32 @@
+{
+  "name": "@rocketflare/houston",
+  "version": "0.1.0",
+  "description": "Command line for houston: search logs and traces, tail live, manage monitors, from a terminal or an agent",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "houston": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "observability",
+    "opentelemetry",
+    "logs",
+    "traces",
+    "cli"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "chalk": "^6.0.1",
+    "commander": "^15.1.0",
+    "esbuild": "^0.28.2"
+  }
+}

@@ -7,6 +7,8 @@ import type { Row } from '../shared/query/match'
 import { Hub, type Client, type SavedFilter } from './lib/tail/hub'
 import { planTail, setTailUntil, TAIL_REFRESH_MS } from './lib/tail/gate'
 import { TAIL_SIGNALS, type TailSignal } from './lib/tail/protocol'
+import { LIVE_TOKEN_SQL } from './lib/cli-tokens'
+import { TOKEN_SESSION_PREFIX } from './tail'
 
 /** Sockets per project. */
 export const MAX_SOCKETS = 50
@@ -200,7 +202,7 @@ export class Tail extends DurableObject<Env> {
     }
   }
 
-  /** Closes sockets whose session no longer exists, has expired, or whose user is disabled. */
+  /** Closes sockets whose session (or CLI token) no longer exists, has expired or been revoked, or whose user is disabled. */
   private async checkSessions(sockets: WebSocket[]) {
     const bySession = new Map<string, WebSocket[]>()
     for (const ws of sockets) {
@@ -211,15 +213,17 @@ export class Tail extends DurableObject<Env> {
     const ids = [...bySession.keys()]
     if (!ids.length) return
     const live = new Set<string>()
-    for (let i = 0; i < ids.length; i += 50) {
-      const part = ids.slice(i, i + 50)
-      const r = await this.env.DB.prepare(
-        `SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id IN (${part.map(() => '?').join(', ')}) AND s.expires_at > ? AND u.disabled_at IS NULL`,
-      )
-        .bind(...part, Date.now())
-        .all<{ id: string }>()
-      for (const row of r.results) live.add(row.id)
-    }
+    const sessions = ids.filter((id) => !id.startsWith(TOKEN_SESSION_PREFIX))
+    const tokens = ids.filter((id) => id.startsWith(TOKEN_SESSION_PREFIX)).map((id) => id.slice(TOKEN_SESSION_PREFIX.length))
+    const SESSION_SQL = 'SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id IN (%s) AND s.expires_at > ? AND u.disabled_at IS NULL'
+    for (const [list, sql, prefix] of [[sessions, SESSION_SQL, ''], [tokens, LIVE_TOKEN_SQL, TOKEN_SESSION_PREFIX]] as const)
+      for (let i = 0; i < list.length; i += 50) {
+        const part = list.slice(i, i + 50)
+        const r = await this.env.DB.prepare(sql.replace('%s', part.map(() => '?').join(', ')))
+          .bind(...part, Date.now())
+          .all<{ id: string }>()
+        for (const row of r.results) live.add(prefix + row.id)
+      }
     for (const [id, list] of bySession)
       if (!live.has(id))
         for (const ws of list) {

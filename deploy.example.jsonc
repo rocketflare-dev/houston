@@ -27,6 +27,8 @@
     "BASIN_NAMESPACE": "houston",
     // Google sign-in (optional: leave both "" to keep it off). The secret is GOOGLE_CLIENT_SECRET (wrangler secret put).
     "GOOGLE_CLIENT_ID": "<google oauth client id, or empty>",
-    "GOOGLE_ALLOWED_DOMAINS": "<your-workspace-domain.com, or empty>"
+    "GOOGLE_ALLOWED_DOMAINS": "<your-workspace-domain.com, or empty>",
+    // "false" = Google only: no emailed sign-in links (needs Google on, or nobody can sign in). Default "true".
+    "MAGIC_LINKS_ENABLED": "true"
   }
 }

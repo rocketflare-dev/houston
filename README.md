@@ -46,10 +46,27 @@ npm run build
 For data, see "Real data in local dev" in [docs/self-host.md](docs/self-host.md): it points dev ingest at streams in a
 bucket of your own and seeds them (`scripts/seed.ts`).
 
+## Command line and agents
+
+`houston` is a CLI for everything the app does: search, tail, traces, monitors and admin. It is built for scripts and
+coding agents too (`--json` everywhere, stable exit codes).
+
+```sh
+npm i -g @rocketflare/houston
+houston login --url https://<your houston>     # shows a code; confirm it in the browser
+houston projects use <slug>
+houston logs 'severity=ERROR' --since 15m
+houston tail service=api
+```
+
+An agent skill teaches coding agents to use it: `houston skill install` writes it to `~/.claude/skills/houston/`.
+See [docs/cli.md](docs/cli.md).
+
 ## More
 
 - Running your own: [docs/self-host.md](docs/self-host.md)
 - Sending data from your apps, and first monitors: [docs/sending-data.md](docs/sending-data.md)
+- The CLI and the agent skill: [docs/cli.md](docs/cli.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Licence

@@ -17,6 +17,8 @@ import { Monitors } from './pages/Monitors'
 import { Monitor } from './pages/Monitor'
 import { MonitorEdit } from './pages/MonitorEdit'
 import { Channels } from './pages/Channels'
+import { Account } from './pages/Account'
+import { CliConfirm } from './pages/CliConfirm'
 
 /** Settings pages: admins only; anyone else is sent to the Explorer. */
 const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers']
@@ -49,6 +51,8 @@ function Page({ route }: { route: Route }) {
       return <ProjectSettings slug={route.slug} />
     case 'adminUsers':
       return <AdminUsers />
+    case 'account':
+      return <Account />
     default:
       return <Placeholder title="Not found" />
   }
@@ -73,6 +77,7 @@ export function App() {
   if (route.name === 'login') return <Login />
   if (!loaded || !user) return null
   if (!user.isAdmin && ADMIN_ONLY.includes(route.name)) return null
+  if (route.name === 'cliConfirm') return <CliConfirm />
   return (
     <Shell route={route}>
       <Page route={route} />

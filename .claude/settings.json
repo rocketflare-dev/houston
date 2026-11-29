@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --experimental-strip-types \"$CLAUDE_PROJECT_DIR\"/scripts/cli-parity.ts --hook",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

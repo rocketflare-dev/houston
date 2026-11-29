@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AuthFrame } from '../components/AuthFrame'
 import { Icon } from '../components/Icon'
 import { api, errorText } from '../lib/api'
@@ -10,6 +10,15 @@ export function Verify() {
   const token = new URLSearchParams(location.search).get('token')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(token ? null : 'This link isn’t valid. Ask for a new one.')
+
+  // MAGIC_LINKS_ENABLED=false: say so rather than offer a button that can only fail
+  useEffect(() => {
+    api<{ magicLinks?: boolean }>('/auth/config')
+      .then((c) => {
+        if (c.magicLinks === false) setError('Sign-in links are disabled on this server. Sign in with Google instead.')
+      })
+      .catch(() => {})
+  }, [])
 
   async function confirm() {
     setBusy(true)

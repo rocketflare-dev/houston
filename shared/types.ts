@@ -21,3 +21,14 @@ export type ApiKey = {
 
 /** Only returned when a key is created: the raw key is never stored. */
 export type NewApiKey = ApiKey & { key: string }
+
+/** A command-line sign-in (`houston login`). The raw `hsc_` token is only in the poll that collects it. */
+export type CliToken = {
+  id: string
+  name: string
+  prefix: string
+  createdAt: number
+  lastUsedAt: number | null
+  expiresAt: number
+  revokedAt: number | null
+}

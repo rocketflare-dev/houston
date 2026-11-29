@@ -28,6 +28,7 @@ export const errorText = (e: unknown): string => {
     invalid_email: 'That doesn’t look like an email address.',
     email_disabled: 'Email sign-in isn’t set up on this server.',
     last_admin: 'There must always be at least one admin.',
+    no_sign_in_method: 'No sign-in method is on (magic links and Google are both off), so nobody could accept an invite.',
     slug_taken: 'That slug is already used by another project.',
     invalid_slug: 'Slugs are lowercase letters, numbers and dashes.',
     invalid_name: 'Give it a name.',

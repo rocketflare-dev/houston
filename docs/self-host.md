@@ -92,7 +92,8 @@ first monitors.
   the catalog) and `BASIN_NAMESPACE` (default `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns
   "Describe what you want to see" into a query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding,
   no other keys), `ASK_RATE_PER_MIN` (questions per user per minute, default 20), `GOOGLE_CLIENT_ID` and
-  `GOOGLE_ALLOWED_DOMAINS` (Google sign-in, above).
+  `GOOGLE_ALLOWED_DOMAINS` (Google sign-in, below), `MAGIC_LINKS_ENABLED` (`"false"` turns emailed sign-in links off;
+  below).
 - Secrets (`npx wrangler secret put <NAME> --config wrangler.production.jsonc`, value on stdin): `RESEND_API_KEY`,
   `BASIN_SQL_TOKEN` (an account API token with SQL Read and R2 read; queries answer 503 `not_configured` without it),
   `GOOGLE_CLIENT_SECRET` (optional, Google sign-in).
@@ -113,6 +114,18 @@ Missing any of the three turns it off: the button is hidden and `/api/auth/googl
 can sign in: the ID token's `hd` claim and the address's domain must both be on the list, so consumer accounts never
 can. The flow is the authorization code with PKCE (S256), `state` and `nonce`; the ID token is checked against Google's
 published keys.
+
+## Google only (magic links off)
+Set `"MAGIC_LINKS_ENABLED": "false"` in `deploy.jsonc`'s `vars` (default `"true"`; anything but `"false"` is on). Then:
+- `POST /api/auth/magic-link` and `/api/auth/magic-link/verify` answer 404, `/login` shows only "Continue with Google",
+  and an old emailed link's page says links are disabled.
+- Admin invites still create the user; the email has no link that signs in, only `<APP_URL>/login` and "sign in with
+  Google". `ADMIN_EMAIL` bootstraps through Google as before.
+- `houston login` (the CLI) works unchanged: it is confirmed from a browser session, however that session was made.
+
+Turn Google on first. With both off nobody can sign in: `GET /api/auth/config` answers
+`{ "google": false, "magicLinks": false, "warning": "no_sign_in_method" }`, `/login` says no sign-in method is
+configured, the Worker logs a warning, and invites are refused (409 `no_sign_in_method`).
 
 ## Deploy
 `npm run deploy`, then set the secrets (first time only), sign in as `ADMIN_EMAIL` and invite the rest of your team.

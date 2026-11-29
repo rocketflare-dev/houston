@@ -60,7 +60,7 @@ export async function setAdmin(db: D1Database, id: string, isAdmin: boolean): Pr
   return (await getUser(db, id))!
 }
 
-/** Disabled users can't sign in; their sessions and unused links go. */
+/** Disabled users can't sign in; their sessions, unused links and pending CLI logins go, and their CLI tokens are revoked. */
 export async function disableUser(db: D1Database, id: string, now = Date.now()): Promise<AdminUser | UserError> {
   const u = await guard(db, id)
   if (typeof u === 'string') return u
@@ -68,6 +68,8 @@ export async function disableUser(db: D1Database, id: string, now = Date.now()):
     db.prepare('UPDATE users SET disabled_at = COALESCE(disabled_at, ?) WHERE id = ?').bind(now, id),
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
     db.prepare('DELETE FROM magic_links WHERE email = ?').bind(u.email),
+    db.prepare('UPDATE cli_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(now, id),
+    db.prepare('DELETE FROM cli_logins WHERE user_id = ?').bind(id),
   ])
   return (await getUser(db, id))!
 }
@@ -85,6 +87,8 @@ export async function deleteUser(db: D1Database, id: string): Promise<true | Use
   await db.batch([
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
     db.prepare('DELETE FROM magic_links WHERE email = ?').bind(u.email),
+    db.prepare('DELETE FROM cli_tokens WHERE user_id = ?').bind(id),
+    db.prepare('DELETE FROM cli_logins WHERE user_id = ?').bind(id),
     db.prepare('DELETE FROM users WHERE id = ?').bind(id),
   ])
   return true

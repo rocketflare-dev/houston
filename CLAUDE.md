@@ -18,7 +18,8 @@ the monitors, see Monitors).
 
 ## Commands
 - `npm run dev` (= `npx vite --port 5299`). Sign-in links follow the request's port and are logged to the console.
-- `npm test` (vitest: `shared/**`, `worker/lib/**`), `npx tsc -b` (app, worker and node tsconfigs), `npm run build`.
+- `npm test` (vitest: `shared/**`, `worker/lib/**`, `cli/src/**`), `npx tsc -b` (app, worker, node and `cli/` tsconfigs),
+  `npm run build` (also bundles the CLI). `npm run cli -- <args>` runs the built CLI; `npm run cli:parity` the parity check.
 - `npm run db:migrate:local` / `db:migrate:remote`; `npm run cf-typegen` after changing vars or bindings (reads
   `.dev.vars.example`, not `.dev.vars`, so local-only settings stay out of `Env`).
 - `node --experimental-strip-types scripts/gen-otlp.ts` regenerates `shared/otlp/gen/` (committed) from a pinned
@@ -48,19 +49,22 @@ the monitors, see Monitors).
 - SPA, hand-rolled router (`src/lib/router.ts`, `navigate()`, `onLinkClick` for `<a>`, `useSearch()` for the query
   string): `/` Explorer, `/traces`, `/traces/:traceId` (waterfall), `/services`, `/tail`, `/monitors`, `/projects`,
   `/projects/:slug` (settings and keys; admin only, like `/admin/users`, others are sent to `/`), `/admin/users`, `/login`,
-  `/auth/verify`, `/monitors`, `/monitors/new` (takes the Explorer's query string), `/monitors/:id`, `/monitors/:id/edit`,
+  `/auth/verify`, `/account` (your CLI sessions; the rail's address links it), `/cli?code=` (confirms `houston login`), `/monitors`, `/monitors/new` (takes the Explorer's query string), `/monitors/:id`, `/monitors/:id/edit`,
   `/monitors/channels`. Tail's query string: `project`, `signal`, `f`, `q` only.
 - Query pages keep their state in the query string (`shared/query/url.ts`): `project`, `signal` (default per page),
   `last` or `from`+`to` (epoch ms), repeated `f=field~op~<JSON value>`, `q` (free text), `agg=fn[:field]`, `by=a,b`,
   `all=1` (Traces: every span). Trace pages: `?project=&ts=<hint ms>&span=<selected id>`; Services: `?window=`.
-- `/api/*` Hono. Public: `/api/auth/*`. Everything else needs a session; `/api/admin/*` 404s for non-admins.
-  Writes with a foreign `Origin` are refused (`crossOriginWrite`).
+- `/api/*` Hono. Public: `/api/auth/*`. Everything else needs a session or a CLI token (Bearer); `/api/admin/*` 404s for non-admins.
+  Writes with a foreign `Origin` are refused (`crossOriginWrite`), unless the request has an `Authorization` header (then
+  it is authenticated by that alone, never the cookie).
 
 ## Data model (`migrations/`)
 Times are epoch ms. `users` (id, email unique lowercased, is_admin, disabled_at, created_at, last_seen_at),
 `magic_links` (token_hash, email, return_to, expires_at, used_at), `sessions` (id = SHA-256 of the cookie token),
 `projects` (id, name, slug unique), `api_keys` (project_id, name, prefix, key_hash SHA-256, last_used_at, revoked_at).
-Projects are shared by every signed-in user (one team). `query_stats`, `facet_cache`, `saved_queries` (`0005_query.sql`, see Query). `ingest_stats` (project_id, day = UTC midnight ms, signal;
+Projects are shared by every signed-in user (one team). `cli_logins` (device_hash = SHA-256 of the device code, user_code
+unique, name, expires_at, user_id + confirmed_at, used_at) and `cli_tokens` (user_id, name, prefix, token_hash SHA-256,
+last_used_at, expires_at, revoked_at) in `0009_cli.sql`, see CLI. `query_stats`, `facet_cache`, `saved_queries` (`0005_query.sql`, see Query). `ingest_stats` (project_id, day = UTC midnight ms, signal;
 requests, accepted, rejected, failed, bytes, sent_bytes): one upsert per ingest request. Monitors (`0007_monitors.sql`):
 `channels` (name, kind email|slack, config_json; shared by all projects), `monitors` (project, name, query_json
 {signal, filters, search}, agg_fn/agg_field, group_by, op, threshold, recovery, window_ms, interval_ms, renotify_ms,
@@ -89,8 +93,35 @@ the secret and verifier, verifies the ID token (RS256 against Google's JWKS, cac
 `enabledUserId` (magic links use it too: the `ADMIN_EMAIL` bootstrap, then an enabled user), and the session is
 `createSession`'s. Failures redirect to `/login?error=` `google_failed`, `google_cancelled` or `google_refused` (one
 answer for wrong domain, unverified, unknown and disabled).
+`MAGIC_LINKS_ENABLED` (`magicLinksOn`: on unless `"false"`; production turns it off in `deploy.jsonc`): off, both
+`/api/auth/magic-link` routes 404, `/login` shows only Google, `/auth/verify` says links are disabled, and an invite
+emails `<APP_URL>/login` with no token (`deliverInvite`). `GET /api/auth/config` is `{ google, magicLinks }`, plus
+`warning: 'no_sign_in_method'` when both are off (`signInMethods` also warns once per isolate; `/login` says so; invites
+409 `no_sign_in_method` before creating anyone).
 Admin (`worker/admin.ts`): list, invite (creates the user, sends a link), make/remove admin, disable (sets `disabled_at`,
-deletes sessions and links), enable, delete. The last enabled admin can't be demoted, disabled or deleted (409 `last_admin`).
+deletes sessions, links and pending CLI logins, revokes CLI tokens), enable, delete (removes their CLI tokens too). The last enabled admin can't be demoted, disabled or deleted (409 `last_admin`).
+
+## CLI (`cli/`, `worker/auth/cli.ts`, `worker/lib/cli-tokens.ts`, `shared/query/cli-filters.ts`, `docs/cli.md`)
+**Every API route ships with its CLI command in the same change; the parity test enforces it.** `cli/src/routes.ts` maps
+`METHOD /path` (as Hono registers it) to a command; browser-only routes go in `NO_COMMAND` with the reason.
+`cli/src/parity.test.ts` walks `app.routes` + `ingest.routes` (method `ALL` = middleware, skipped) and the commander tree;
+`scripts/cli-parity.ts` is the same check bundled with esbuild (~0.3 s), run by the `.claude/settings.json` PostToolUse hook
+after edits under `worker/` or `cli/src/` (exit 2 + the gaps on stderr; silent when clean).
+- Login is device-code style (works over SSH): `POST /api/auth/cli/start` `{ name }` → device code (secret, polled with,
+  stored hashed), user code `XXXX-XXXX` (20 consonants), `verifyUrl` `/cli?code=`, 10 min. The page (`CliConfirm`) shows
+  the code; its Sign in POSTs `/api/auth/cli/confirm` (cookie session only, Origin required and ours); the next
+  `POST /api/auth/cli/poll` mints the token, once (`used` after; `expired`, `invalid`). 500 pending max (503 `busy`).
+- Tokens `hsc_` + 43 base64url, prefix 12, 90 days sliding (each use, at most once a minute, moves `expires_at`).
+  `authenticate()` (`auth/session.ts`): an `Authorization` header means Bearer only (no cookie fallback); `c.get('auth')`
+  is `{ via: 'session' | 'token', hash, tokenId? }`. `POST /api/auth/logout` with a token revokes it. `GET|DELETE
+  /api/cli-tokens[/:id]`: your own. The tail passes `x-tail-session: tok:<token_hash>` and the object rechecks those in
+  `cli_tokens`; a token upgrade skips the Origin check.
+- The package `@rocketflare/houston` (bin `houston`, npm workspace) is commander + chalk, bundled by `cli/build.mjs`
+  with the `shared/` code it imports (filters, AST, url state, waterfall, format) into one `dist/cli.js`. Config
+  `~/.config/houston/config.json` (600): profiles `{ url, token, project }`; `HOUSTON_URL|TOKEN|PROJECT|PROFILE` override.
+  The default server is the placeholder `https://houston.example.com`. Exit codes 0/1, 2 auth, 3 not found, 4 invalid,
+  5 unavailable. Never print a token in full (`redact`).
+- Agent skill: `skills/houston/SKILL.md` (`houston skill install` writes it to `~/.claude/skills/houston/`).
 
 ## Projects and keys (`worker/projects.ts`, `worker/lib/api-keys.ts`)
 Settings are admin only: `/api/admin/projects[/:ref[/keys[/:keyId]]]` (list, create, rename, keys) 404s for

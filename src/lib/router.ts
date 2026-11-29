@@ -14,6 +14,8 @@ export type Route =
   | { name: 'projects' }
   | { name: 'project'; slug: string }
   | { name: 'adminUsers' }
+  | { name: 'account' }
+  | { name: 'cliConfirm' }
   | { name: 'login' }
   | { name: 'verify' }
   | { name: 'notFound' }
@@ -35,6 +37,8 @@ export function parse(path: string): Route {
   const m = path.match(/^\/projects\/([a-z0-9-]+)$/)
   if (m) return { name: 'project', slug: m[1] }
   if (path === '/admin' || path === '/admin/users') return { name: 'adminUsers' }
+  if (path === '/account') return { name: 'account' }
+  if (path === '/cli') return { name: 'cliConfirm' }
   if (path === '/login') return { name: 'login' }
   if (path === '/auth/verify') return { name: 'verify' }
   return { name: 'notFound' }

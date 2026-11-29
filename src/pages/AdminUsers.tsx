@@ -35,7 +35,7 @@ export function AdminUsers() {
     void act(async () => {
       sent = (await api<{ sent: boolean }>('/admin/users', { body: { email: to } })).sent
       setEmail('')
-    }).then(() => setNote((n) => (n && !n.ok ? n : { ok: sent, text: sent ? `Invited ${to}.` : `Added ${to}, but no link was sent (disabled, or email isn’t set up).` })))
+    }).then(() => setNote((n) => (n && !n.ok ? n : { ok: sent, text: sent ? `Invited ${to}.` : `Added ${to}, but no email was sent (disabled, or email isn’t set up).` })))
   }
 
   return (

@@ -56,7 +56,10 @@
     // Google sign-in (next to magic links): the OAuth client id (not a secret) and the Workspace domains allowed in,
     // comma-separated. It is off (button hidden, routes 404) unless both are set and the GOOGLE_CLIENT_SECRET secret is.
     "GOOGLE_CLIENT_ID": "",
-    "GOOGLE_ALLOWED_DOMAINS": "example.com"
+    "GOOGLE_ALLOWED_DOMAINS": "example.com",
+    // magic-link sign-in (emailed links): "false" turns it off (the routes 404, /login shows only Google, invites send no
+    // link and need Google on). Anything else, or missing, keeps it on.
+    "MAGIC_LINKS_ENABLED": "true"
   }
   // Secrets (wrangler secret put): RESEND_API_KEY, BASIN_SQL_TOKEN (account API token with SQL Read and R2 read),
   // GOOGLE_CLIENT_SECRET

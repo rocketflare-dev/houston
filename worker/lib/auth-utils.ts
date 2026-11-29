@@ -29,6 +29,9 @@ export function safeReturnTo(v: string | null | undefined): string {
 export const isDevMode = (appUrl: string | undefined): boolean =>
   !!appUrl && (appUrl.startsWith('http://localhost') || appUrl.startsWith('http://127.0.0.1'))
 
+/** MAGIC_LINKS_ENABLED: on unless it says "false" (any case). */
+export const magicLinksOn = (v: string | undefined): boolean => (v ?? '').trim().toLowerCase() !== 'false'
+
 export const normalizeEmail = (e: string): string => e.trim().toLowerCase()
 
 export const isValidEmail = (e: unknown): e is string =>

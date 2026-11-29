@@ -22,3 +22,5 @@ ASK_RATE_PER_MIN=20
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 GOOGLE_ALLOWED_DOMAINS=example.com
+# magic-link sign-in: false = off (Google only; needs Google on). Default true.
+MAGIC_LINKS_ENABLED=true

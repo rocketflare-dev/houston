@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
-import { magicLinkEmail, sendEmail } from '../email'
-import { appOrigin, isDevMode, isValidEmail } from '../lib/auth-utils'
+import { inviteEmail, magicLinkEmail, sendEmail } from '../email'
+import { appOrigin, isDevMode, isValidEmail, magicLinksOn } from '../lib/auth-utils'
 import { issueLink, pruneLinks, redeemLink } from '../lib/magic-links'
 import { createSession } from './session'
 
@@ -20,7 +20,32 @@ export async function deliverLink(env: Env, requestUrl: string, email: string, t
   }
 }
 
+/**
+ * An invite without a link (magic links off): it says where to sign in instead (Google). Logged in dev without a Resend
+ * key. true when it went out (or was logged).
+ */
+export async function deliverInvite(env: Env, requestUrl: string, email: string): Promise<boolean> {
+  const login = `${appOrigin(env.APP_URL, requestUrl)}/login`
+  if (!env.RESEND_API_KEY) {
+    console.log(`[dev] invite for ${email}: sign in at ${login}`)
+    return true
+  }
+  try {
+    await sendEmail(env, { to: email, ...inviteEmail(login) })
+    return true
+  } catch (e) {
+    console.error('invite email failed', e)
+    return false
+  }
+}
+
 export const magicLink = new Hono<{ Bindings: Env }>()
+
+// MAGIC_LINKS_ENABLED=false: both routes are gone (404, like any unknown route)
+magicLink.use('*', async (c, next) => {
+  if (!magicLinksOn(c.env.MAGIC_LINKS_ENABLED)) return c.json({ error: 'not_found' }, 404)
+  await next()
+})
 
 // Invite only: every valid address gets the same reply, sent or not, so nobody can tell who has an account.
 // Sending happens after the response so its timing doesn't tell either.

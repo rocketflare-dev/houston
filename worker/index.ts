@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { auth, requireUser, type AppEnv } from './auth'
+import { auth, cliTokens, requireUser, signInMethods, type AppEnv } from './auth'
 import { admin } from './admin'
 import { projectRefs } from './projects'
 import { crossOriginWrite } from './lib/auth-utils'
@@ -13,9 +13,16 @@ export { Tail } from './tail-do'
 
 export const app = new Hono<AppEnv>().basePath('/api')
 
-// CSRF backstop for every cookie-authenticated write
+// CSRF backstop for every cookie-authenticated write. A request with an Authorization header is authenticated by it
+// alone (never the cookie; see bearer() in auth/session.ts), so it is exempt.
 app.use('*', async (c, next) => {
-  if (crossOriginWrite(c.req.method, c.req.header('origin'), c.req.url)) return c.json({ error: 'forbidden' }, 403)
+  if (!c.req.header('authorization') && crossOriginWrite(c.req.method, c.req.header('origin'), c.req.url)) return c.json({ error: 'forbidden' }, 403)
+  await next()
+})
+
+// warns (once per isolate) when no sign-in method is on
+app.use('*', async (c, next) => {
+  signInMethods(c.env)
   await next()
 })
 
@@ -25,6 +32,7 @@ app.route('/auth', auth)
 // --- everything below requires a user ---
 app.use('*', requireUser)
 app.route('/projects', projectRefs) // id, name, slug only
+app.route('/cli-tokens', cliTokens) // the user's own CLI sign-ins
 app.route('/admin', admin) // 404 unless users.is_admin
 app.route('/tail', tail) // WebSocket upgrade, proxied to the project's Tail object
 app.route('/monitors', monitors) // ?project= on every route

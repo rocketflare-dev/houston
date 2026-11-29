@@ -1,0 +1,181 @@
+# The houston CLI
+
+`houston` does from a terminal what the app does in a browser: search logs and spans, aggregate, chart, follow traces,
+tail live, run `ask`, manage saved queries, monitors and channels, and (for admins) projects, keys and users. Every API
+route has a command; the rule is enforced by a test (see "For contributors" below).
+
+## Install
+
+```sh
+npm i -g @rocketflare/houston    # Node 22 or later
+houston --help
+```
+
+Or without installing: `npx @rocketflare/houston <command>`.
+
+## Sign in
+
+```sh
+houston login --url https://<your houston>
+```
+
+The CLI prints a URL and a code (`BCDF-GHJK`). Open the URL in a browser where you're signed in to houston, check that
+it shows the same code, and press Sign in. The CLI is waiting and picks up the token. This works over SSH and in
+containers: nothing has to reach back to the machine you ran `login` on. The browser can be signed in by magic link
+or by Google; either works.
+
+- The server URL is saved, so later logins and commands need no `--url`.
+- The token (`hsc_…`) acts as you, with your admin rights if you have them. It expires 90 days after it was last used.
+  Your CLI sessions are listed under your account in the app (click your address in the rail), where you can revoke
+  them. `houston tokens list` and `houston tokens revoke <id>` do the same.
+- `houston logout` revokes the token on the server and removes it locally.
+- Disabling or deleting a user revokes their tokens.
+
+### Config
+
+`~/.config/houston/config.json` (mode 600) holds named profiles, each with a server URL, token and default project.
+`--profile <name>` picks one for a single command, and `houston profiles use <name>` changes the default. `houston login
+--profile staging --url …` adds a profile.
+
+| Env | Overrides |
+| --- | --- |
+| `HOUSTON_URL` | the server |
+| `HOUSTON_TOKEN` | the token (CI: a token from `houston login` stored as a secret) |
+| `HOUSTON_PROJECT` | the project |
+| `HOUSTON_PROFILE` | the profile |
+| `HOUSTON_CONFIG` | the config file's path |
+| `HOUSTON_INGEST_KEY` | the ingest key for `houston send` |
+
+## Projects
+
+Every query command needs a project: `houston projects use <slug>` saves a default, and `--project <slug>` overrides it
+for one command.
+
+## Searching
+
+```sh
+houston logs 'severity=ERROR' service=checkout --since 1h
+houston spans 'http_status>=500' --since 15m --fields ts,service,name,trace_id
+houston spans --roots 'duration_ns>1s' --since 1h          # one row per trace
+houston count --by service --since 1h
+houston agg p95:duration_ns 'kind=SERVER' --signal spans --by http_route --since 1h
+houston agg error_ratio --signal spans --by service
+houston histogram --since 1h                                # stacked by severity (logs) or status (spans)
+houston facets http_route --signal spans --window 24h
+houston services --window 1h
+houston trace <trace id> --ts <time of one of its rows>
+houston trace-errors <id> <id> … --since 1h
+```
+
+Filters are arguments of the form `field<op>value`:
+
+| Form | Meaning |
+| --- | --- |
+| `field=value` | equals |
+| `field=a,b` | one of |
+| `field!=value`, `field!=a,b` | not equal, not one of (absent counts as not equal) |
+| `field>n`, `>=`, `<`, `<=` | numbers, or RFC3339 times on `ts` |
+| `field~text` | contains (case-insensitive) |
+| `field^prefix` | starts with |
+| `field?` / `field!?` | present / absent |
+| `field="a, b"` | a JSON-quoted string (commas, spaces, `"42"` as text) |
+
+Quote filters with `>`, `<`, `?`, `!` or spaces for your shell. Fields are the signal's columns (`houston logs bogus=1`
+lists them), `attr.<key>` and `res.<key>`; promoted OpenTelemetry keys map to their columns (`attr.http.route` →
+`http_route`). Number columns take numbers, and `duration_ns` takes units (`250ms`, `1.5s`). Attribute values are
+typed by the text: `42` is a number, `true` a boolean, `"42"` a string. Other words are the free-text search (body for
+logs, name for spans), or use `--search`.
+
+Time: `--since 15m` (the default), or `--from` / `--to` as ISO times, epoch ms or durations ago (`--from 2h --to 1h`).
+At most 30 days. Each search prints its cost on stderr (`50 rows · 2.1 s · 1.9 MB scanned`): it's the data scanned, so
+narrow windows and filters are cheaper as well as faster.
+
+Search lags ingest by 1–2 minutes. `tail` doesn't.
+
+`--url` on any search prints the app's link for the same query instead of running it.
+
+## Tail
+
+```sh
+houston tail service=api 'severity=ERROR,FATAL'
+houston tail --signal spans 'status=ERROR' --json            # NDJSON, one row per line
+houston tail service=api --for 2m --count 100                 # stops by itself
+```
+
+Rows stream until Ctrl-C, `--for` or `--count`. A new tail starts with the matching rows of the last few minutes
+(`--no-replay` skips them). It reconnects on its own and doesn't print a row twice.
+
+## Ask
+
+```sh
+houston ask "p95 latency of checkout by route in the last hour"
+houston ask "errors in payments" --run --json
+```
+
+`ask` prints the query it proposes as a `houston` command. `--run` runs it, and `--json` includes the AST and the
+command.
+
+## Saved queries, monitors and channels
+
+```sh
+houston saved save "5xx" spans 'http_status>=500' --since 1h
+houston saved run 5xx
+houston monitors test --signal spans 'kind=SERVER' --agg error_ratio --by service --threshold 0.02   # saves nothing
+houston monitors create --name "Server errors" --signal spans 'kind=SERVER' --agg error_ratio --by service \
+  --threshold 0.02 --window 5m --channel <id>
+houston monitors edit <id> --threshold 0.05                   # only the flags given change
+houston monitors mute <id> --for 2h
+houston monitors series <id> --hours 6
+houston channels create --name ops --email ops@example.com    # admin
+```
+
+## Sending test data
+
+```sh
+HOUSTON_INGEST_KEY=hs_… houston send logs "hello from the cli" --service my-svc --severity WARN --attr build=42
+houston send spans --service my-svc --name "GET /checkout" --duration 320ms --status error --http-status 503
+houston send metrics queue.depth 17 --service my-svc
+```
+
+`send` posts one OTLP/JSON record to `/v1/*` with an ingest key (`houston keys create <name>` makes one; admins only).
+The record shows up in `houston tail` at once, which makes it a quick end-to-end check of a project and key.
+
+## Output and exit codes
+
+Human output is plain-text tables. Colour marks severity, status and monitor state only, and it's off when the output
+isn't a terminal or `NO_COLOR` is set. `--json` prints the API's JSON unchanged (NDJSON for `tail`), and errors go to
+stderr as `{ error, exitCode, body }`.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | ok |
+| 1 | error |
+| 2 | not signed in (or the token was revoked or expired): `houston login` |
+| 3 | not found (an admin route answers 404 to non-admins too) |
+| 4 | invalid input: a bad filter, flag or query (400, 409, 422) |
+| 5 | unavailable: network, 5xx (Basin not configured, timeouts), 429 |
+
+## The agent skill
+
+`skills/houston/SKILL.md` teaches a coding agent to use the CLI: signing in, choosing a project, the filter syntax,
+`--json` and narrow windows, the search lag, recipes and what not to do. Install it for Claude Code:
+
+```sh
+houston skill install          # writes ~/.claude/skills/houston/SKILL.md
+houston skill show             # prints it
+```
+
+Or copy `skills/houston/SKILL.md` into `~/.claude/skills/houston/` (all projects) or `.claude/skills/houston/` (one
+repo).
+
+## For contributors
+
+- The CLI is `cli/` (the `@rocketflare/houston` package, a workspace). `npm run build` bundles it, with the `shared/`
+  code it uses, into `cli/dist/cli.js`. `node cli/dist/cli.js` runs it, and so does `npm run cli -- <args>`.
+- **Every API route ships with its CLI command in the same change.** `cli/src/routes.ts` maps each route (method + path,
+  as Hono registers it) to its command. A few browser-only routes (OAuth, the magic-link and `login` confirm pages)
+  are listed in `NO_COMMAND` with the reason. `cli/src/parity.test.ts` reads the real app's routes and fails on a route
+  that isn't mapped, an entry for a route that's gone, or a command that doesn't exist. `npm run cli:parity` runs the
+  same check in about 0.3 s, and the repo's Claude Code hook (`.claude/settings.json`) runs it after every edit
+  under `worker/` or `cli/src/`.
+- Publishing (maintainers): `cd cli && npm publish --access public`. `prepublishOnly` builds it.

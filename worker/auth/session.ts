@@ -2,8 +2,12 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { Context, MiddlewareHandler } from 'hono'
 import type { User } from '../../shared/types'
 import { randomToken, sha256Hex } from '../lib/auth-utils'
+import { revokeToken, userForToken } from '../lib/cli-tokens'
 
-export type AppEnv = { Bindings: Env; Variables: { user: User } }
+/** How the request signed in: the cookie (hash = the session id) or a CLI token (hash = its token_hash). */
+export type Auth = { via: 'session'; hash: string } | { via: 'token'; hash: string; tokenId: string }
+
+export type AppEnv = { Bindings: Env; Variables: { user: User; auth: Auth } }
 
 export const COOKIE = 'hs_session'
 const DAY = 24 * 60 * 60 * 1000
@@ -28,8 +32,33 @@ export async function createSession<E extends { Bindings: Env }>(c: Context<E>, 
   writeCookie(c, token, now + TTL)
 }
 
+/**
+ * `Authorization: Bearer <token>`, or null when there's no such header. A request that carries one is authenticated by
+ * it alone (never the cookie), which is why it may skip the cross-origin write check: a browser page can't add the
+ * header to a cross-site request without a CORS preflight, which this API never answers.
+ */
+export function bearer(c: Context): string | null {
+  const h = c.req.header('authorization')
+  if (!h) return null
+  const m = /^Bearer\s+(\S+)\s*$/i.exec(h)
+  return m ? m[1] : ''
+}
+
+/** The signed-in user and how, from a Bearer CLI token if the request has one, else the cookie. */
+export async function authenticate<E extends { Bindings: Env }>(c: Context<E>): Promise<{ user: User; auth: Auth } | null> {
+  const raw = bearer(c)
+  if (raw !== null) {
+    const t = await userForToken(c.env.DB, raw)
+    return t && { user: t.user, auth: { via: 'token', hash: t.tokenHash, tokenId: t.tokenId } }
+  }
+  const s = await sessionUser(c)
+  return s && { user: s.user, auth: { via: 'session', hash: s.hash } }
+}
+
+export const currentUser = async <E extends { Bindings: Env }>(c: Context<E>): Promise<User | null> => (await authenticate(c))?.user ?? null
+
 /** Validates the cookie (disabled users have none left, but are excluded anyway), slides expiry near the end. */
-export async function currentUser<E extends { Bindings: Env }>(c: Context<E>): Promise<User | null> {
+async function sessionUser<E extends { Bindings: Env }>(c: Context<E>): Promise<{ user: User; hash: string } | null> {
   const token = getCookie(c, COOKIE)
   if (!token || token.length > 100) return null
   const id = await sha256Hex(token)
@@ -50,19 +79,26 @@ export async function currentUser<E extends { Bindings: Env }>(c: Context<E>): P
     writeCookie(c, token, now + TTL)
   }
   if (!r.last_seen_at || r.last_seen_at < now - SEEN_EVERY) await c.env.DB.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').bind(now, r.id).run()
-  return { id: r.id, email: r.email, isAdmin: !!r.is_admin }
+  return { user: { id: r.id, email: r.email, isAdmin: !!r.is_admin }, hash: id }
 }
 
+/** Signs out: a Bearer request revokes its CLI token; otherwise the cookie's session goes. */
 export async function destroySession<E extends { Bindings: Env }>(c: Context<E>) {
+  if (bearer(c) !== null) {
+    const a = await authenticate(c)
+    if (a?.auth.via === 'token') await revokeToken(c.env.DB, a.user.id, a.auth.tokenId)
+    return
+  }
   const token = getCookie(c, COOKIE)
   if (token) await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(await sha256Hex(token)).run()
   deleteCookie(c, COOKIE, { path: '/', secure: isHttps(c), httpOnly: true, sameSite: 'Lax' })
 }
 
 export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const user = await currentUser(c)
-  if (!user) return c.json({ error: 'unauthorized' }, 401)
-  c.set('user', user)
+  const a = await authenticate(c)
+  if (!a) return c.json({ error: 'unauthorized' }, 401)
+  c.set('user', a.user)
+  c.set('auth', a.auth)
   await next()
 }
 

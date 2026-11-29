@@ -1,0 +1,146 @@
+---
+name: houston
+description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, find what's failing in production, look at a slow endpoint, follow a trace, tail live logs or spans, check a deploy, create or check monitors and alerts, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
+---
+
+# houston CLI
+
+houston stores OpenTelemetry logs, spans and metrics and searches them. The `houston` command reads them from a
+terminal. Every search reads stored data, and **the cost is the data scanned**, so keep windows narrow and filters
+specific.
+
+## Setup
+
+```sh
+npm i -g @rocketflare/houston      # or: npx @rocketflare/houston <command>
+houston whoami --json              # signed in? which server and project?
+```
+
+If `whoami` exits 2 (not signed in), a human has to sign in once. Run this and give them the URL and code it prints:
+
+```sh
+houston login --url https://<their houston server>
+```
+
+They open the URL in a browser where they're signed in, check that the code matches, and press Sign in. The token
+goes into `~/.config/houston/config.json`. In CI, set `HOUSTON_URL` and `HOUSTON_TOKEN` instead.
+
+Choose the project before searching:
+
+```sh
+houston projects list --json
+houston projects use <slug>        # saved; or pass --project <slug> on any command, or set HOUSTON_PROJECT
+```
+
+## Rules
+
+- Always pass `--json`. The output keeps a stable shape: the API's JSON. Errors go to stderr as JSON, with a non-zero
+  exit code: 2 not signed in, 3 not found, 4 invalid input, 5 server unavailable.
+- Always pass a window, and start small: `--since 15m`, then widen to `1h` or `6h` only if you need to. Searches are
+  capped at 30 days. Never search days of data to find one thing.
+- Narrow with filters (`service=`, `severity=`, `http_status>=`) and keep `--limit` low (20 to 50). Use
+  `--fields ts,service,body` to cut rows down to what you need.
+- Prefer aggregates (`count --by`, `agg`) to pulling raw rows when the question is "how many" or "which".
+- Search lags 1 to 2 minutes behind ingest. For the last minute, or to watch something happen, use
+  `houston tail`, which is live.
+- Never print, log or commit a token or an ingest key. `whoami` and `tokens list` only show prefixes. Leave them that
+  way.
+
+## Filter syntax
+
+Filters are arguments. Quote them in the shell when they contain `>`, `<`, `?`, spaces or `!`.
+
+| Form | Meaning |
+| --- | --- |
+| `field=value` | equals |
+| `field=a,b` | one of (in) |
+| `field!=value`, `field!=a,b` | not equal / not in (also matches when absent) |
+| `'field>n'` `'field>=n'` `'field<n'` `'field<=n'` | numbers, or RFC3339 times on `ts` |
+| `field~text` | contains, case-insensitive |
+| `field^prefix` | starts with |
+| `'field?'` / `'field!?'` | present / absent |
+| `field="a, b"` | a quoted (JSON) string: commas, spaces, `"42"` as a string |
+
+Fields are columns: `service`, `severity` (TRACE DEBUG INFO WARN ERROR FATAL), `severity_number`, `body`, `trace_id`,
+`span_id`, `env`, `host`, `service_version`, `http_method`, `http_route`, `http_status`. Spans also have `name`, `kind`
+(SERVER CLIENT INTERNAL PRODUCER CONSUMER), `status` (OK ERROR UNSET), `duration_ns` and `parent_span_id`. Attributes
+are `attr.<key>` and resource attributes `res.<key>`. OpenTelemetry names map to their columns, so
+`attr.http.route` is `http_route`. `duration_ns` takes units: `'duration_ns>250ms'`. Words that aren't filters become
+the free-text search (body for logs, name for spans), or pass `--search`.
+
+## Commands
+
+```sh
+houston logs  [filters] --since 15m --limit 50 --json
+houston spans [filters] [--roots] --since 15m --json        # --roots: one row per trace
+houston count [filters] --by service --since 1h --json
+houston agg p95:duration_ns 'kind=SERVER' --signal spans --by http_route --since 1h --json
+houston agg error_ratio --signal spans --by service --since 1h --json
+houston histogram [filters] --since 1h --json               # over time, by severity or status
+houston facets service --window 1h --json                   # top values of a field
+houston services --window 1h --json                         # per service: spans, errors, p50/p95, logs
+houston trace <trace_id> --ts <time of a row in it> --json
+houston trace-errors <id> <id> … --since 1h --json
+houston tail [filters] --signal logs|spans --for 30s --count 50 --json   # live NDJSON, then exits
+houston ask "slow checkout requests in the last hour" --json            # proposes a query; add --run
+houston saved list|save|run|update|delete
+houston monitors list|get|create|edit|delete|mute|unmute|test|events|series
+houston send logs|spans|metrics …                           # one test record, with an ingest key
+```
+
+Every search command takes `--url`, which prints the browser link for the same query so you can give it to a human.
+
+## Recipes
+
+**What's failing in production right now?**
+```sh
+houston services --window 1h --json
+houston count 'severity=ERROR,FATAL' --by service --since 1h --json
+houston logs 'severity=ERROR,FATAL' service=<worst> --since 15m --limit 20 --fields ts,body,trace_id --json
+```
+
+**A slow endpoint**
+```sh
+houston agg p95:duration_ns 'kind=SERVER' --signal spans --by http_route --since 1h --json
+houston spans 'kind=SERVER' http_route=/api/checkout 'duration_ns>1s' --since 1h --limit 10 --json
+```
+
+**From an error log to its trace**
+```sh
+houston logs 'severity=ERROR' 'trace_id?' --since 15m --limit 5 --fields ts,service,body,trace_id --json
+houston trace <trace_id> --ts <that row's ts> --json        # every span; status ERROR marks the failure
+houston logs trace_id=<trace_id> --from <ts - 1m> --to <ts + 1m> --json
+```
+
+**Did a deploy break something?** Compare the window before with the window after (`service_version` tells versions
+apart):
+```sh
+houston count --by service_version 'severity=ERROR,FATAL' service=<svc> --since 2h --json
+houston agg error_ratio --signal spans service=<svc> --by service_version --since 2h --json
+houston tail service=<svc> 'severity=ERROR,FATAL' --for 2m --json
+```
+
+**Create a monitor** (try it first with `test`, which saves nothing):
+```sh
+houston monitors test --signal spans 'kind=SERVER' --agg error_ratio --by service --op gt --threshold 0.02 --window 5m --json
+houston channels list --json
+houston monitors create --name "Server error rate" --signal spans 'kind=SERVER' --agg error_ratio --by service \
+  --op gt --threshold 0.02 --window 5m --channel <channel id> --json
+```
+
+**Verify instrumentation**: send a marker, then see it arrive live:
+```sh
+houston tail service=<svc> --for 60s --count 1 --json &     # live, no lag
+# trigger the instrumented code path, or send a synthetic record:
+HOUSTON_INGEST_KEY=<key from the environment, never echoed> houston send logs "instrumentation check" --service <svc> --json
+```
+If nothing arrives, check the exporter's endpoint (`<server>/v1/logs|traces|metrics`, OTLP/HTTP, not gRPC), the
+`Authorization: Bearer <ingest key>` header, and `service.name`.
+
+## Don't
+
+- Don't run wide or unwindowed searches (`--since 30d` without filters) to find one event. Narrow first.
+- Don't pull thousands of rows to count them: use `count` or `agg`.
+- Don't print tokens or ingest keys, or put them in files, commits or command lines that get logged. Read them from
+  the environment.
+- Don't create or edit monitors, channels, users or keys unless asked to. Admin commands change shared state.

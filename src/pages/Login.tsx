@@ -30,7 +30,10 @@ export function Login() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [googleError] = useState(() => GOOGLE_ERRORS[params.get('error') ?? ''] ?? (params.has('error') ? GOOGLE_ERRORS.google_failed : null))
-  const [google, setGoogle] = useState(false)
+  /** null until /api/auth/config answers */
+  const [methods, setMethods] = useState<{ google: boolean; magicLinks: boolean } | null>(null)
+  const google = !!methods?.google
+  const magicLinks = methods?.magicLinks ?? true
 
   useEffect(() => {
     // the error is shown once: a reload shouldn't bring it back
@@ -38,9 +41,9 @@ export function Login() {
       params.delete('error')
       history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : ''))
     }
-    api<{ google: boolean }>('/auth/config')
-      .then((c) => setGoogle(c.google))
-      .catch(() => setGoogle(false))
+    api<{ google: boolean; magicLinks: boolean }>('/auth/config')
+      .then((c) => setMethods({ google: c.google, magicLinks: c.magicLinks !== false }))
+      .catch(() => setMethods({ google: false, magicLinks: true }))
   }, [])
 
   async function submit(e: React.FormEvent) {
@@ -77,7 +80,15 @@ export function Login() {
       ) : (
         <>
           <h1 className="mb-1 text-xl font-semibold tracking-tight">Sign in</h1>
-          <p className="text-muted mb-5">{google ? 'With your Google work account, or a link by email.' : 'We’ll email you a sign-in link.'}</p>
+          <p className="text-muted mb-5">
+            {methods && !google && !magicLinks
+              ? 'No sign-in method is configured. Ask the person who runs this server.'
+              : google && magicLinks
+                ? 'With your Google work account, or a link by email.'
+                : google
+                  ? 'With your Google work account.'
+                  : 'We’ll email you a sign-in link.'}
+          </p>
           {googleError && (
             <p className="tone-error mb-4 flex items-start gap-1.5 text-[12px]" role="alert">
               <Icon name="warning" className="mt-px size-4" />
@@ -90,41 +101,43 @@ export function Login() {
                 <GoogleMark />
                 Continue with Google
               </a>
-              <div className="divider text-muted my-4 text-[12px]">or</div>
+              {magicLinks && <div className="divider text-muted my-4 text-[12px]">or</div>}
             </>
           )}
-          <form onSubmit={submit} className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="login-email" className="text-[12px] font-medium">
-                Email address
-              </label>
-              <label className="input input-sm w-full">
-                <Icon name="envelope" className="text-muted size-4" />
-                <input
-                  id="login-email"
-                  type="email"
-                  required
-                  autoFocus
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  className="grow"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  disabled={busy}
-                  aria-describedby={error ? 'login-error' : undefined}
-                />
-              </label>
-            </div>
-            {error && (
-              <p id="login-error" className="tone-error flex items-start gap-1.5 text-[12px]" role="alert">
-                <Icon name="warning" className="mt-px size-4" />
-                {error}
-              </p>
-            )}
-            <button type="submit" className="btn btn-primary btn-sm w-full" disabled={busy}>
-              {busy ? <span className="loading loading-spinner loading-xs" /> : 'Email me a sign-in link'}
-            </button>
-          </form>
+          {magicLinks && methods && (
+            <form onSubmit={submit} className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="login-email" className="text-[12px] font-medium">
+                  Email address
+                </label>
+                <label className="input input-sm w-full">
+                  <Icon name="envelope" className="text-muted size-4" />
+                  <input
+                    id="login-email"
+                    type="email"
+                    required
+                    autoFocus
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    className="grow"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={busy}
+                    aria-describedby={error ? 'login-error' : undefined}
+                  />
+                </label>
+              </div>
+              {error && (
+                <p id="login-error" className="tone-error flex items-start gap-1.5 text-[12px]" role="alert">
+                  <Icon name="warning" className="mt-px size-4" />
+                  {error}
+                </p>
+              )}
+              <button type="submit" className="btn btn-primary btn-sm w-full" disabled={busy}>
+                {busy ? <span className="loading loading-spinner loading-xs" /> : 'Email me a sign-in link'}
+              </button>
+            </form>
+          )}
         </>
       )}
     </AuthFrame>

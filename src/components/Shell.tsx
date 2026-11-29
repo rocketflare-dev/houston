@@ -49,9 +49,15 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
             <span className="rail-muted text-[11px] font-medium uppercase tracking-wide">Theme</span>
             <ThemeSwitch />
           </div>
-          <span className="rail-muted truncate px-1.5 font-mono text-[11px]" title={user?.email}>
+          <a
+            href="/account"
+            onClick={onLinkClick}
+            className="rail-item truncate font-mono text-[11px]"
+            title={`${user?.email}: account and CLI sessions`}
+            aria-current={route.name === 'account' ? 'page' : undefined}
+          >
             {user?.email}
-          </span>
+          </a>
           <button
             type="button"
             className="rail-item text-left"

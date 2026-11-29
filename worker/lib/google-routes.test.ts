@@ -99,7 +99,7 @@ const sessions = () => (t.sqlite.prepare('SELECT COUNT(*) AS n FROM sessions').g
 
 describe('google sign-in config', () => {
   it('is on when the client id, secret and allowed domains are all set', async () => {
-    expect(await (await browser(t)('/auth/config')).json()).toEqual({ google: true })
+    expect(await (await browser(t)('/auth/config')).json()).toMatchObject({ google: true })
   })
 
   it.each([
@@ -109,7 +109,7 @@ describe('google sign-in config', () => {
   ])('is off with %s: config says so and the routes 404', async (_, off) => {
     setup({ ...GOOGLE, ...off } as Partial<Env>)
     const b = browser(t)
-    expect(await (await b('/auth/config')).json()).toEqual({ google: false })
+    expect(await (await b('/auth/config')).json()).toMatchObject({ google: false })
     expect((await b('/auth/google/start')).status).toBe(404)
     expect((await b('/auth/google/callback?code=x&state=y')).status).toBe(404)
   })
