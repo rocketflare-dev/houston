@@ -2,12 +2,11 @@
 // and compareDateRange, inDateRange filters on a `ts` member), else `?from&to` / `?last` (shared/query/range.ts), else
 // the last 24 h. Rounded out to the minute so the result cache can hit within a minute. Longer than 30 days is refused.
 import { MAX_WINDOW_MS, resolveRange } from '../../../shared/query/ast'
-import { rangeFromSearch } from '../../../shared/query/range'
+import { rangeFromSearch, snapWindow } from '../../../shared/query/range'
 
 export type Window = { from: number; to: number }
 
 export const DEFAULT_WINDOW_MS = 86400_000
-const MINUTE = 60_000
 const DAY = 86400_000
 
 export class WindowError extends Error {
@@ -124,7 +123,7 @@ export function requestWindow(queries: unknown[], search: URLSearchParams, now: 
     const r = rangeFromSearch(search)
     w = r ? resolveRange(r, now) : { from: now - DEFAULT_WINDOW_MS, to: now }
   }
-  w = { from: Math.floor(w.from / MINUTE) * MINUTE, to: Math.ceil(w.to / MINUTE) * MINUTE }
+  w = snapWindow(w)
   if (!(w.to > w.from)) throw new WindowError('invalid_window', 'the query states an empty time range')
   if (w.to - w.from > MAX_WINDOW_MS) throw new WindowError('window_too_large', `This request spans ${Math.ceil((w.to - w.from) / DAY)} days.`)
   return w

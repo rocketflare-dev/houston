@@ -1,7 +1,8 @@
 // The dashboard itself (lazy, in the cube chunk): drizzle-cube's composable pieces under CubeRoot. Its edit toggle,
 // add buttons and filter bar go in the Shell's toolbar (PageBar) next to the page's own actions; the grid and its
-// modals render here. The time range is the top bar's (the cube window); Refresh and Auto refetch every card.
-// Re-mounted per item, scope, window and theme (drizzle-cube keeps its own state and palette per mount).
+// modals render here. The time range is the top bar's (the cube window, also the dateRangeHint auto granularity reads);
+// Refresh and Auto refetch every card. Re-mounted per item, scope, window and theme (drizzle-cube keeps its own state
+// and palette per mount, and reads `features` once).
 import { useMemo, useState, type ReactNode } from 'react'
 import {
   DashboardFilterBar,
@@ -15,7 +16,8 @@ import {
 import type { CubeItem } from '../../shared/cube-items'
 import type { TimeRange } from '../../shared/query/ast'
 import { REFRESH_SECONDS } from '../../shared/dashboards/overview'
-import { CubeRoot, useCubeTheme, type Palette } from './CubeRoot'
+import { rangeHint } from '../../shared/query/range'
+import { CubeRoot, rangeHeader, useCubeTheme, type Palette } from './CubeRoot'
 import { PageBar, useRefreshControl, useTimeControl } from './PageChrome'
 
 type DashboardFilter = NonNullable<DashboardConfig['filters']>[number]
@@ -68,7 +70,7 @@ function useViewerFilters(config: DashboardConfig, scoped: boolean) {
   return { filters, onChange }
 }
 
-function Board({ item, range, onRange, onSave, actions, palette }: Props & { palette: Palette }) {
+function Board({ item, range, onRange, onSave, actions, palette, hint }: Props & { palette: Palette; hint: { from: string; to: string } }) {
   const { meta } = useCubeMeta()
   const { filters, onChange } = useViewerFilters(item.config, !!item.project)
   return (
@@ -82,6 +84,7 @@ function Board({ item, range, onRange, onSave, actions, palette }: Props & { pal
       onDashboardFiltersChange={onChange}
       dashboardModes={['rows']}
       dashboardMeta={{ name: item.name, description: item.description ?? undefined }}
+      dateRangeHint={hint}
     >
       <Toolbar item={item} range={range} onRange={onRange} actions={actions} />
       <DashboardGridSurface />
@@ -93,9 +96,13 @@ function Board({ item, range, onRange, onSave, actions, palette }: Props & { pal
 export default function DashboardCanvas(props: Props) {
   const { theme, palette } = useCubeTheme()
   const { item, range } = props
+  const win = rangeHeader(range)
+  // resolved once per range (snapped to the minute, as the server does): a stable reference, so cards don't refetch
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const hint = useMemo(() => rangeHint(range, Date.now()), [win])
   return (
     <CubeRoot project={item.project?.id ?? null} range={range}>
-      <Board key={`${item.id}|${item.project?.id ?? ''}|${theme}`} {...props} palette={palette} />
+      <Board key={`${item.id}|${item.project?.id ?? ''}|${theme}`} {...props} palette={palette} hint={hint} />
     </CubeRoot>
   )
 }

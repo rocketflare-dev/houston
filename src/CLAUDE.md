@@ -20,7 +20,11 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   and Auto (the config's `refresh.intervalSeconds`, default 5 min) refetch every card. `components/CubeRoot.tsx` sets
   up `CubeProvider` on `/api/cube` (`X-Houston-Project` only for a project dashboard, `X-Houston-Range`; keyed by both,
   as the client caches by query alone), registers the `houston` palette from
-  `--series-1…8` and toggles `.dark` on `<html>` with the theme. The rail's Dashboards link opens the last one
+  `--series-1…8` and toggles `.dark` on `<html>` with the theme. Its `features` (read once per mount): no debug
+  button, no date-range filters (`dateRangeFilter: false`), unscaled and editable from a 1024 px canvas
+  (`desktopMinWidth`), and `autoGranularity`: the canvas passes `dateRangeHint` (`rangeHint`, the top bar's range
+  resolved and snapped to the minute as the server does, once per range) and drizzle-cube picks each time chart's
+  granularity from it (≤ 2 h minute, ≤ 2 d hour, ≤ 60 d day); the saved `granularity` is only the default. The rail's Dashboards link opens the last one
   (`lib/dashboards.ts`, localStorage `hs:dashboard`).
 - `Explorer.tsx` (`/explorer`): logs or spans, the top bar's time range (presets + absolute local time), filter chips (fields from the columns
   plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a

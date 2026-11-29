@@ -1,6 +1,6 @@
 // The app-wide time range: what the URL says wins for that view (and is remembered), a URL without one uses the
 // remembered range, and the remembered value is read back defensively (an old or hand-edited value falls back).
-import { DURATION_RE, durationMs, MAX_WINDOW_MS, type TimeRange } from './ast.ts'
+import { DURATION_RE, durationMs, MAX_WINDOW_MS, resolveRange, type TimeRange } from './ast.ts'
 
 export const DEFAULT_RANGE: TimeRange = { last: '15m' }
 
@@ -93,4 +93,16 @@ export function parseServicesWindow(w: string | null): string | null {
   if (!w || !DURATION_RE.test(w)) return null
   const ms = durationMs(w)
   return ms > 0 && ms <= SERVICES_MAX_MS ? w : null
+}
+
+const MINUTE = 60_000
+
+/** A window rounded out to the minute (from down, to up): the cube server's window, so its result cache can hit. */
+export const snapWindow = (w: { from: number; to: number }) => ({ from: Math.floor(w.from / MINUTE) * MINUTE, to: Math.ceil(w.to / MINUTE) * MINUTE })
+
+/** The window the cube server applies for a range at `now`, as ISO strings: a dashboard's `dateRangeHint` (it picks
+ *  the charts' granularity). Snapped to the minute, so a relative range gives the same hint all minute long. */
+export function rangeHint(r: TimeRange, now: number): { from: string; to: string } {
+  const w = snapWindow(resolveRange(r, now))
+  return { from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString() }
 }

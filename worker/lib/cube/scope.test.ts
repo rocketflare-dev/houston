@@ -104,3 +104,15 @@ describe('scope', () => {
     expect(sql).toContain(`WHEN 'p1' THEN 'One' WHEN 'p2' THEN 'Two' END`)
   })
 })
+
+describe('granularity', () => {
+  // the dashboards' auto granularity picks any of these from the window; each truncates ts and stays bounded
+  for (const g of ['minute', 'hour', 'day', 'week', 'month'])
+    it(`${g} buckets ts with DATE_TRUNC`, async () => {
+      const ctx = ctxOf([P1])
+      const { sl, seen } = recorder()
+      await sl.executeMultiCubeQuery({ measures: ['Spans.count'], timeDimensions: [{ dimension: 'Spans.ts', granularity: g }] } as never, ctx as never)
+      expect(flat(seen[0])).toContain(`DATE_TRUNC('${g}'`)
+      for (const b of bounds(ctx)) expect(flat(seen[0])).toContain(b)
+    })
+})

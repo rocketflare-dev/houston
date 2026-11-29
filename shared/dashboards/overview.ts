@@ -61,6 +61,7 @@ function portlet(s: Spec): PortletConfig {
 
 /** The whole window (no granularity). */
 const span = (cube: Cube) => [{ dimension: `${cube}.ts` }]
+/** Saved as hourly; the dashboard's autoGranularity picks the real one from the window at query time. */
 const hourly = (cube: Cube) => [{ dimension: `${cube}.ts`, granularity: 'hour' }]
 const server = [{ member: 'Spans.kind', operator: 'equals' as const, values: ['SERVER'] }]
 

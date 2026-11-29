@@ -46,6 +46,14 @@ const features = {
   // refresh is houston's (the top bar's Refresh and Auto), not drizzle-cube's per-card timers
   refresh: { enabled: false },
   portletExpand: true,
+  // houston's own debugging is the query log, not the card's config dump
+  showDebug: false,
+  // the time range is the top bar's (X-Houston-Range): no date filters, presets or chips of drizzle-cube's
+  dateRangeFilter: false,
+  // unscaled and editable from 1024 px of canvas (the rail and padding take the rest of a laptop screen)
+  desktopMinWidth: 1024,
+  // granularity from the window (DashboardProvider's dateRangeHint): minutes for 15 min, days for 7 days
+  autoGranularity: true,
 }
 const MODES = ['rows' as const]
 

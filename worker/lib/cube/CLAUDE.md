@@ -75,7 +75,8 @@ miss reaches Basin, so `query_stats` counts real Basin calls. `x-cache-control: 
 `houston cube query --no-cache`) skips the read and stores the fresh result; `x-cache-max-age: <s>` caps the age.
 
 ## Basin SQL notes
-drizzle-cube's Postgres dialect runs on Basin as is for the regular query mode: `DATE_TRUNC('hour', ts::timestamp)`,
+drizzle-cube's Postgres dialect runs on Basin as is for the regular query mode: `DATE_TRUNC('minute' … 'month', ts::timestamp)`
+(dashboards pick the granularity from the window: `src/CLAUDE.md`),
 `count(CASE WHEN … THEN … END)` for filtered measures, `COALESCE(AVG(…), 0)`, `NULLIF`, its own date filters as
 `ts >= '<ISO>'` string literals (Basin coerces), quoted `"ns"."table"."column"` identifiers. Not supported by Basin:
 OFFSET (rewritten), bound parameters (inlined), LATERAL (off via `databaseCapabilities`). EXPLAIN answers with Basin's
@@ -85,7 +86,7 @@ plan text (files and MB read), which drizzle-cube's Postgres parser only half un
 `basin-drizzle.test.ts` (literals, `$n`, OFFSET, column order, a typed select end to end), `window.test.ts`,
 `scope.test.ts` (the bounds test: every measure and dimension of every cube, executed and dry-run, has the project
 list, both ts bounds and the `__ingest_ts` bound; the upper `__ingest_ts` bound when due; a single-project context
-names only its project), `kv-cache.test.ts` (fake KV: entry shape, expiry,
+names only its project; every granularity auto mode picks truncates `ts` and stays bounded), `kv-cache.test.ts` (fake KV: entry shape, expiry,
 delete, paged deletePattern), `../cube-routes.test.ts` (routes with `fakeBasin`: auth, header scope, window, empty
 projects, Basin errors, `query_stats` incl. NULL for cross-project, KV and memory cache hits with one Basin call and one
 stats row, no-cache, a stable key 10 s apart, batch, sql, dry-run, explain).

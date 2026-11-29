@@ -29,7 +29,9 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
   `EXPLORER_PATH`, `/explorer`; `legacyExplorerRedirect` maps an old `/?<state>` link there, keeping only `EXPLORER_KEYS`).
 - `range.ts`: the app-wide range: `rangeFromSearch` / `withRange` (URL ⇄ range, null when none), `pickRange` (the
   URL's range wins and is remembered; without one, the remembered range is filled in), `parseStoredRange` /
-  `storeRange` (`{v:1, range}`; anything else gives `DEFAULT_RANGE`), `servicesWindow` (relative only, ≤ 7d).
+  `storeRange` (`{v:1, range}`; anything else gives `DEFAULT_RANGE`), `servicesWindow` (relative only, ≤ 7d),
+  `snapWindow` (rounded out to the minute: the cube window) and `rangeHint` (that window as ISO strings: a dashboard's
+  `dateRangeHint`).
 - `cli-filters.ts`: the CLI's `field<op>value` syntax ↔ filters (`.claude/rules/cli.md`).
 - `match.ts`: the AST's filters and search on one flattened row, for the live tail, with the compiler's semantics: SQL
   nulls; json values typed as Basin extracts them (numeric strings and inf/nan read as numbers, NaN sorts highest,

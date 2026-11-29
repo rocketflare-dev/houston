@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RANGE, parseServicesWindow, parseStoredRange, pickRange, rangeFromSearch, sameRange, servicesWindow, storeRange, validRange, withRange } from './range.ts'
+import { DEFAULT_RANGE, parseServicesWindow, parseStoredRange, pickRange, rangeFromSearch, rangeHint, sameRange, snapWindow, servicesWindow, storeRange, validRange, withRange } from './range.ts'
 
 const ABS = { from: 1_700_000_000_000, to: 1_700_003_600_000 }
 
@@ -76,5 +76,20 @@ describe('Services window', () => {
     expect(parseServicesWindow('8d')).toBeNull()
     expect(parseServicesWindow('x')).toBeNull()
     expect(parseServicesWindow(null)).toBeNull()
+  })
+})
+
+describe('rangeHint', () => {
+  const NOW = Date.parse('2026-11-29T10:20:30.500Z')
+  it('resolves a relative range at now, rounded out to the minute', () => {
+    expect(rangeHint({ last: '24h' }, NOW)).toEqual({ from: '2026-11-28T10:20:00.000Z', to: '2026-11-29T10:21:00.000Z' })
+  })
+  it('is the same all minute long', () => {
+    expect(rangeHint({ last: '15m' }, NOW + 20_000)).toEqual(rangeHint({ last: '15m' }, NOW))
+  })
+  it('keeps an absolute range on the minute as is', () => {
+    const from = Date.parse('2026-11-20T00:00:00Z')
+    expect(rangeHint({ from, to: from + 3600_000 }, NOW)).toEqual({ from: '2026-11-20T00:00:00.000Z', to: '2026-11-20T01:00:00.000Z' })
+    expect(snapWindow({ from: from + 1, to: from + 1 })).toEqual({ from, to: from + 60_000 })
   })
 })
