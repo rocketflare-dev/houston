@@ -5,7 +5,8 @@ import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
 import { evalWindow, evaluate, monitorSpecSchema, type MonitorSpec } from '../shared/monitors'
 import { querySchema } from '../shared/query/ast'
-import { basinConfig, basinQuery, BasinError, ERROR_STATUS, recordQuery } from './lib/basin'
+import { basinNamespace, basinRunner, BasinError, ERROR_STATUS } from './lib/basin'
+import type { MonitorSeriesResponse, MonitorTestResponse } from '../shared/query/responses'
 import { compileHistogram, CompileError } from './lib/query/compile'
 import { getProject } from './lib/projects'
 import { adminView, channelConfig, channelInputSchema, publicView } from './lib/monitors/channels'
@@ -153,7 +154,7 @@ monitors.get('/:id/series', async (c) => {
   return series(c, m, c.req.query('hours'))
 })
 
-async function test(c: Context<Vars>, m: MonitorSpec, prev: Parameters<typeof evaluate>[1], muted = false) {
+async function test(c: Context<Vars>, m: MonitorSpec, prev: Parameters<typeof evaluate>[1], muted = false): Promise<MonitorTestResponse> {
   const now = Date.now()
   const r = await measure(c.env, c.get('projectId'), m, now, waitUntil(c))
   const e = evaluate(m, prev, r, now, muted)
@@ -170,17 +171,9 @@ async function series(c: Context<Vars>, m: MonitorSpec, hoursRaw: unknown) {
   const span = Math.min(hours * 3_600_000, m.windowMs * MAX_SERIES_BUCKETS)
   const from = to - Math.ceil(span / m.windowMs) * m.windowMs
   const q = querySchema.parse({ signal: m.signal, timeRange: { from, to }, filters: m.filters, ...(m.search && { search: m.search }), agg: m.agg, ...(m.groupBy && { groupBy: [m.groupBy] }) })
-  const h = compileHistogram(q, { projectId: c.get('projectId'), now, namespace: c.env.BASIN_NAMESPACE || 'houston' }, (to - from) / m.windowMs)
-  const projectId = c.get('projectId')
-  try {
-    const r = await basinQuery(basinConfig(c.env), h.sql)
-    c.executionCtx.waitUntil(recordQuery(c.env.DB, { projectId, kind: 'monitor_series', ms: r.ms, bytesScanned: r.bytesScanned, filesScanned: r.filesScanned, rows: r.rows.length, error: null }).catch((e) => console.error('query_stats', e)))
-    return c.json({ buckets: r.rows, bucketSeconds: h.bucketSeconds, topN: h.topN, meta: { ms: r.ms, bytesScanned: r.bytesScanned, from, to } })
-  } catch (e) {
-    if (e instanceof BasinError && e.kind !== 'not_configured')
-      c.executionCtx.waitUntil(recordQuery(c.env.DB, { projectId, kind: 'monitor_series', ms: e.ms, bytesScanned: 0, filesScanned: 0, rows: 0, error: e.kind }).catch((err) => console.error('query_stats', err)))
-    throw e
-  }
+  const h = compileHistogram(q, { projectId: c.get('projectId'), now, namespace: basinNamespace(c.env) }, (to - from) / m.windowMs)
+  const r = await basinRunner(c.env, waitUntil(c))(h.sql, { kind: 'monitor_series', projectId: c.get('projectId') })
+  return c.json({ buckets: r.rows, bucketSeconds: h.bucketSeconds, topN: h.topN, meta: { ms: r.ms, bytesScanned: r.bytesScanned, from, to } } satisfies MonitorSeriesResponse)
 }
 
 // --- channels ---

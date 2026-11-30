@@ -2,7 +2,7 @@
 import { sql } from 'drizzle-orm'
 import { defineCube, type Cube } from 'drizzle-cube/server'
 import type { Tables } from '../tables'
-import { baseDims, col, countAll, jsonDims, named, scopedSql } from './common'
+import { baseDims, col, countAll, errorWhere, jsonDims, named, scopedSql } from './common'
 
 export function spansCube(t: Tables['spans']): Cube {
   const ms = () => sql`(${t.durationNs} / 1e6)`
@@ -33,7 +33,7 @@ export function spansCube(t: Tables['spans']): Cube {
       count: { ...countAll(t), title: 'Span count', synonyms: ['spans', 'throughput', 'calls'] },
       requests: { title: 'Requests', type: 'count', sql: col(t.ts), filters: [() => sql`${t.kind} = 'SERVER'`], description: 'SERVER spans: requests a service answered', synonyms: ['server spans', 'rpm'] },
       services: { title: 'Services', type: 'number', sql: () => sql`approx_distinct(${t.service})`, description: 'Distinct services (approximate)' },
-      errorCount: { title: 'Error spans', type: 'count', sql: col(t.ts), filters: [() => sql`${t.status} = 'ERROR'`], synonyms: ['errors'] },
+      errorCount: { title: 'Error spans', type: 'count', sql: col(t.ts), filters: [() => errorWhere(t, 'spans')], synonyms: ['errors'] },
       errorRate: { title: 'Error ratio', type: 'calculated', calculatedSql: '1.0 * {errorCount} / NULLIF({count}, 0)', format: 'percent', description: 'Error spans / spans (0–1)' },
       errorPercent: { title: 'Error rate', synonyms: ['error %', 'error percentage'], type: 'calculated', calculatedSql: '100.0 * {errorCount} / NULLIF({count}, 0)', description: 'Error spans / spans as a percentage (0–100): for number tiles and tables' },
       avgDurationMs: { title: 'Avg latency', description: 'Milliseconds', type: 'avg', sql: ms, synonyms: ['latency', 'mean latency'] },

@@ -18,7 +18,8 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
   long-lived request (SSE, 10 min) after the same error handling.
 - `src/output.ts`: dense tables, `inert()` for server text, `json()`.
 - `src/commands/`: `auth.ts` (login, logout, whoami, tokens, profiles, skill), `admin.ts` (projects, keys, users,
-  channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, trace, trace-errors, saved, ask),
+  channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, trace, trace-errors, saved, ask; row tables
+  use the app's `DEFAULT_COLUMNS` from `shared/columns.ts`, response types from `shared/query/responses.ts`),
   `tail.ts` (WebSocket, NDJSON under `--json`, reconnects with backoff), `monitors.ts`, `send.ts` (one OTLP/JSON record
   with an ingest key, `--key` or `HOUSTON_INGEST_KEY`), `cube.ts` (meta, query, sql, explain: drizzle-cube JSON inline,
   `@file` or `-`; `query --no-cache` sends `x-cache-control: no-cache`; only an explicit `--project` sends
@@ -37,7 +38,7 @@ unless `--no-browser`, polls, and saves the token in the current (or `--profile`
 the CLI's machine, so it works over SSH. `logout` revokes the token on the server (`--local` only forgets it).
 
 ## Testing
-`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts` and `src/parity.test.ts`; `npx tsc -b` includes
+`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts`, `src/commands/search.test.ts` (default columns) and `src/parity.test.ts`; `npx tsc -b` includes
 `cli/tsconfig.json` (which excludes the parity test: it imports the Worker). `npm run build` then `npm run cli --
 --help` to try it.
 

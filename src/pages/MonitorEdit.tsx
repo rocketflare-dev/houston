@@ -10,7 +10,8 @@ import { PageHeader } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'
-import { type ChannelOption, type Monitor, type MonitorSpecInput, type SeriesResult, type TestResult } from '../lib/monitors'
+import { type ChannelOption, type Monitor, type MonitorSpecInput } from '../lib/monitors'
+import type { MonitorSeriesResponse, MonitorTestResponse } from '../../shared/query/responses'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 
@@ -123,7 +124,7 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
-  const [tested, setTested] = useState<{ r: TestResult } | { error: unknown } | null>(null)
+  const [tested, setTested] = useState<{ r: MonitorTestResponse } | { error: unknown } | null>(null)
   const channels = useAsync('channels', (signal) => api<{ channels: ChannelOption[] }>('/channels', { signal }))
 
   const { spec, problem } = toSpec(d)
@@ -131,7 +132,7 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
   // the chart doesn't depend on the threshold, so typing one doesn't re-query
   const chartSpec = useMemo(() => ({ signal: d.signal, filters: d.filters, ...(d.search && { search: d.search }), agg: d.agg, ...(d.groupBy[0] && { groupBy: d.groupBy[0] }), op: d.op, threshold: 0, windowMs: d.windowMs, intervalMs: d.intervalMs }), [d.signal, d.filters, d.search, d.agg, d.groupBy, d.op, d.windowMs, d.intervalMs])
   const chartKey = useDebounced(project ? JSON.stringify([project, chartSpec, hours]) : null, 400)
-  const series = useAsync(chartKey, (signal) => api<SeriesResult>(withProject('/monitors/series', project!), { body: { spec: JSON.parse(chartKey!)[1], hours: JSON.parse(chartKey!)[2] }, signal }))
+  const series = useAsync(chartKey, (signal) => api<MonitorSeriesResponse>(withProject('/monitors/series', project!), { body: { spec: JSON.parse(chartKey!)[1], hours: JSON.parse(chartKey!)[2] }, signal }))
 
   const switchSignal = (signal: MonitorSignal) => {
     if (signal === d.signal) return
@@ -161,7 +162,7 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
     if (!project) return
     setTesting(true)
     try {
-      setTested({ r: await api<TestResult>(withProject('/monitors/test', project), { body: { spec: { ...spec, name: spec.name || 'preview' } } }) })
+      setTested({ r: await api<MonitorTestResponse>(withProject('/monitors/test', project), { body: { spec: { ...spec, name: spec.name || 'preview' } } }) })
     } catch (err) {
       setTested({ error: err })
     } finally {
@@ -366,7 +367,7 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
   )
 }
 
-function TestLine({ tested, agg }: { tested: { r: TestResult } | { error: unknown }; agg: { fn: AggFn; field?: string } }) {
+function TestLine({ tested, agg }: { tested: { r: MonitorTestResponse } | { error: unknown }; agg: { fn: AggFn; field?: string } }) {
   if ('error' in tested) return <ErrorState error={tested.error} />
   const r = tested.r
   const firing = r.groups.filter((g) => g.state === 'firing')

@@ -5,6 +5,8 @@ import { DEFAULT_COLUMNS } from '../../shared/columns'
 import { formatDuration, formatMs, formatPercent, formatTime, toMs } from '../../shared/format'
 import { CATEGORY_INFO, categoryBreakdown, SPAN_CATEGORIES, categoryVar, spanCategory, spanChips, spanSuffix, splitAttributes, type CategoryShare, type SpanCategory } from '../../shared/span-types'
 import { EXPLORER_PATH, parseTraceSearch, stateToSearch, defaultState, traceHref, valueFilter, type ExplorerState } from '../../shared/query/url'
+import type { TraceResponse } from '../../shared/query/responses'
+import { isError } from '../../shared/signals'
 import { barBox, layoutWaterfall, visibleRows, type WaterfallRow } from '../../shared/waterfall'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from '../components/Detail'
 import { ResultsTable, Service, shownColumns, spanTarget, type Column, type Row } from '../components/Results'
@@ -19,7 +21,7 @@ import { useAsync } from '../lib/useAsync'
 import { useColorBy, type ColorBy } from '../store/waterfall'
 
 type Span = Row & { span_id: string; parent_span_id?: string | null; trace_id: string; ts: string }
-type TraceResult = { traceId: string; spans: Span[]; meta: { from: number; to: number; ms: number } }
+type TraceResult = Omit<TraceResponse, 'spans'> & { spans: Span[] }
 
 /** Logs are looked for this far either side of the trace. */
 const LOG_PAD_MS = 60_000
@@ -339,7 +341,7 @@ function Waterfall({
         {shown.map((r) => {
           const s = r.span
           const box = barBox(r, total)
-          const err = s.status === 'ERROR'
+          const err = isError('spans', s)
           const isCollapsed = collapsed.has(s.span_id) && r.children > 0
           const nLogs = logsBySpan.get(s.span_id) ?? 0
           const step = color(s.service)

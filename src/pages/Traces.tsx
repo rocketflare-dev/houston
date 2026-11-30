@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { assignSeries } from '../../shared/colors'
 import type { QueryInput } from '../../shared/query/ast'
+import type { HistogramResponse, RowsResponse, TraceErrorsResponse } from '../../shared/query/responses'
 import { facetWindow } from '../../shared/query/fields'
 import { addFilter, histogramQuery, rootsWindow, rowsQuery, stateToSearch, traceHref, valueFilter } from '../../shared/query/url'
 import { FilterBar } from '../components/FilterBar'
-import { HistogramPanel, type HistogramResult } from '../components/HistogramPanel'
-import { ResultsTable, spanColumns, type Row } from '../components/Results'
+import { HistogramPanel } from '../components/HistogramPanel'
+import { ResultsTable, spanColumns } from '../components/Results'
 import { PageBar, PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, withProject } from '../lib/api'
@@ -14,7 +15,6 @@ import { navigate } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { ROWS_LIMIT, StatusLine } from './Explorer'
 
-type RowsResult = { rows: Row[]; meta: { ms: number; bytesScanned: number; from: number; to: number } }
 
 /** Span search: root spans by default (one row per trace), click through to the waterfall. */
 export function Traces() {
@@ -27,8 +27,8 @@ export function Traces() {
 
   const rowsBody: QueryInput = { ...rowsQuery(st, { limit: ROWS_LIMIT, roots: true }), timeRange: range }
   const histBody: QueryInput = { ...histogramQuery({ ...st, agg: undefined }, { roots: true }), timeRange: range }
-  const rows = useAsync(project ? JSON.stringify([project, rowsBody, nonce]) : null, (signal) => api<RowsResult>(withProject('/query', project!), { body: rowsBody, signal }))
-  const hist = useAsync(project ? JSON.stringify([project, histBody, nonce]) : null, (signal) => api<HistogramResult>(withProject('/query/histogram', project!), { body: histBody, signal }))
+  const rows = useAsync(project ? JSON.stringify([project, rowsBody, nonce]) : null, (signal) => api<RowsResponse>(withProject('/query', project!), { body: rowsBody, signal }))
+  const hist = useAsync(project ? JSON.stringify([project, histBody, nonce]) : null, (signal) => api<HistogramResponse>(withProject('/query/histogram', project!), { body: histBody, signal }))
 
   const list = rows.data?.rows ?? []
   const services = useMemo(() => assignSeries(list.map((r) => String(r.service ?? ''))), [list])
@@ -39,7 +39,7 @@ export function Traces() {
   const ids = [...new Set(list.map((r) => String(r.trace_id ?? '')).filter((id) => /^[0-9a-f]{32}$/.test(id)))].slice(0, 200)
   const errWindow = st.allSpans ? range : rootsWindow(list.filter((r) => ids.includes(String(r.trace_id))))
   const errBody = { traceIds: ids, ...errWindow }
-  const errs = useAsync(project && ids.length && errWindow ? JSON.stringify([project, errBody, nonce]) : null, (signal) => api<{ traceIds: string[] }>(withProject('/traces/errors', project!), { body: errBody, signal }))
+  const errs = useAsync(project && ids.length && errWindow ? JSON.stringify([project, errBody, nonce]) : null, (signal) => api<TraceErrorsResponse>(withProject('/traces/errors', project!), { body: errBody, signal }))
   const errorTraces = useMemo(() => new Set(errs.data?.traceIds ?? []), [errs.data])
 
   useTimeControl(st.range, (r) => set({ range: r }))

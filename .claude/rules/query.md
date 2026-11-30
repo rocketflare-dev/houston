@@ -23,11 +23,18 @@ Measurements behind these rules: `docs/basin-spike.md`. Subsystem guides: `share
   Ask fills a tool call that becomes an AST.
 - drizzle-cube, through `worker/lib/cube/` only, is the second writer: the `/api/cube/*` routes take cube queries
   (JSON, never SQL), and the cubes' `sql()` WHERE is `scopedWhere` (`worker/lib/cube/scope.ts`), the same three bounds
-  with `INGEST_MARGIN` shared from compile.ts. `worker/lib/cube/scope.test.ts` (the bounds test) runs every measure
-  and dimension of every cube, executed and dry-run, and fails if one lacks a bound. A new cube or member is covered
+  compile.ts `scope()` puts on its own: both render `scopeBounds` (`shared/signals.ts`, with `INGEST_MARGIN`).
+  `worker/lib/cube/scope.test.ts` (the bounds test) runs every measure and dimension of every cube, executed and
+  dry-run, and fails if one lacks a bound. A new cube or member is covered
   by it automatically; a new query mode (funnel, flow, retention) gets a case there. drizzle-orm is only this query
   builder: D1 stays on plain prepared statements.
-- `basinQuery(basinConfig(env), sql, { json })` (`worker/lib/basin.ts`) is the only caller of the Basin SQL API.
+- `basinRunner(env, waitUntil)(sql, { kind, projectId, json? })` (`worker/lib/basin.ts`) is how every caller runs
+  Basin SQL: it owns the config, books a `query_stats` row for each success and failure (not `not_configured`) and logs
+  a failed stats write; underneath it, `basinQuery` is the only caller of the Basin SQL API. `basinNamespace(env)` is
+  the namespace (default `houston`).
+- What an error is per signal (`ERROR_WHEN`: logs `severity_number >= 17`, spans `status = 'ERROR'`, metrics none)
+  lives in `shared/signals.ts` as a filter: compile.ts renders it (`error_ratio`, services, trace errors), the cubes
+  through `errorWhere` (`cubes/common.ts`), the SPA and CLI match it in memory (`isError`) or link with it.
 
 ## Every query is bounded
 - `project_id = <the request's project>`: from `?project=` via middleware, never from the AST or a body. All projects
@@ -57,8 +64,8 @@ these helpers. drizzle quotes the cubes' identifiers, and `inlineParams` (`worke
 `$n` parameters into literals the same way (Basin takes no bound parameters).
 
 ## Cost
-- A query costs its scan: bytes and files are recorded per query in `query_stats` (`recordQuery`, in `waitUntil`) with
-  a `QueryKind`. Add a kind for a new caller.
+- A query costs its scan: bytes and files are recorded per query in `query_stats` (by `basinRunner`, in `waitUntil`)
+  with a `QueryKind`. Add a kind for a new caller.
 - Latency is mostly a fixed round trip: ~2 s p50 and up to ~5 s p95 from Basin (spike), ~1.7–2 s p50 / 2.5–3 s p95
   through the Worker (spike addendum). Run independent queries in parallel (rows and histogram), never in series.
 - Prefer `approx_distinct` / `approx_percentile_cont`; high-cardinality histogram series get a top-N CTE (a second

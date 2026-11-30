@@ -3,6 +3,8 @@ import { assignSeries } from '../../shared/colors'
 import { formatBytes, formatCount, formatDuration, formatMs, formatPercent } from '../../shared/format'
 import { defaultState, EXPLORER_PATH, stateToSearch, type ExplorerState } from '../../shared/query/url'
 import type { Filter } from '../../shared/query/ast'
+import type { ServicesResponse } from '../../shared/query/responses'
+import { ERROR_WHEN } from '../../shared/signals'
 import { parseServicesWindow, servicesWindow } from '../../shared/query/range'
 import { Service } from '../components/Results'
 import { PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
@@ -13,8 +15,6 @@ import { navigate, onLinkClick, useSearch } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useTimeRange } from '../store/range'
 
-type Svc = { service: string; spans: number; spanErrors: number; p50Ns: number | null; p95Ns: number | null; logs: number; logErrors: number }
-type Result = { window: string; services: Svc[]; meta: { ms: number; bytesScanned: number } }
 
 
 /** Every service seen in the window: request rate, errors and latency from spans; log volume and errors. */
@@ -45,7 +45,7 @@ export function Services() {
     navigate(`/services?${p}`)
   })
   useRefreshControl(() => setNonce((n) => n + 1))
-  const r = useAsync(project ? `${project}|${win}|${nonce}` : null, (signal) => api<Result>(withProject(`/services?window=${win}`, project!), { signal }))
+  const r = useAsync(project ? `${project}|${win}|${nonce}` : null, (signal) => api<ServicesResponse>(withProject(`/services?window=${win}`, project!), { signal }))
   const list = r.data?.services ?? []
   const colors = assignSeries(list.map((s) => s.service))
   const link = (path: string, signal: 'logs' | 'spans', service: string, extra: Filter[] = []) => {
@@ -98,13 +98,13 @@ export function Services() {
                     </td>
                     <td className="text-end font-mono">{formatCount(s.spans)}</td>
                     <td className={`text-end font-mono ${rate ? 'tone-error' : 'text-muted'}`}>
-                      {rate === null ? '–' : rate ? <a className="link link-hover" href={link('/traces', 'spans', s.service, [{ field: 'status', op: 'eq', value: 'ERROR' }])} onClick={onLinkClick}>{formatPercent(rate)}</a> : '0%'}
+                      {rate === null ? '–' : rate ? <a className="link link-hover" href={link('/traces', 'spans', s.service, [ERROR_WHEN.spans!])} onClick={onLinkClick}>{formatPercent(rate)}</a> : '0%'}
                     </td>
                     <td className="text-end font-mono">{formatDuration(s.p50Ns)}</td>
                     <td className="text-end font-mono">{formatDuration(s.p95Ns)}</td>
                     <td className="text-end font-mono">{formatCount(s.logs)}</td>
                     <td className={`text-end font-mono ${s.logErrors ? 'tone-error' : 'text-muted'}`}>
-                      {s.logErrors ? <a className="link link-hover" href={link(EXPLORER_PATH, 'logs', s.service, [{ field: 'severity_number', op: 'gte', value: 17 }])} onClick={onLinkClick}>{formatCount(s.logErrors)}</a> : '0'}
+                      {s.logErrors ? <a className="link link-hover" href={link(EXPLORER_PATH, 'logs', s.service, [ERROR_WHEN.logs!])} onClick={onLinkClick}>{formatCount(s.logErrors)}</a> : '0'}
                     </td>
                     <td className="whitespace-nowrap text-end">
                       {s.logs > 0 && (

@@ -2,7 +2,7 @@
 // sends notices after. Each run is bounded: at most MAX_PER_RUN monitors, CONCURRENCY queries at a time, and no new
 // evaluation starts after BUDGET_MS (the rest stay due for the next run, longest-waiting first).
 import { evalWindow, evaluate, nextEvalAt, readRows, specQuery, type EvalResult, type MonitorSpec, type Transition } from '../../../shared/monitors'
-import { basinConfig, basinQuery, BasinError, pruneQueryStats, recordQuery } from '../basin'
+import { basinNamespace, basinRunner, BasinError, pruneQueryStats } from '../basin'
 import { compileQuery } from '../query/compile'
 import { formatNotices, deliver } from './notify'
 import { claim, dueMonitors, listGroups, monitorChannels, pruneEvents, saveError, saveEvaluation, type DueMonitor } from './store'
@@ -16,17 +16,9 @@ export type Measured = EvalResult & { window: { from: number; to: number }; ms: 
 /** Runs a monitor's query over its window ending at `now − EVAL_LAG_MS`, records the cost. Throws BasinError. */
 export async function measure(env: Env, projectId: string, m: MonitorSpec, now: number, waitUntil: (p: Promise<unknown>) => void): Promise<Measured> {
   const window = evalWindow(now, m.windowMs)
-  const { sql } = compileQuery(specQuery(m, window), { projectId, now, namespace: env.BASIN_NAMESPACE || 'houston' })
-  const stat = (s: { ms: number; bytesScanned: number; filesScanned: number; rows: number; error: string | null }) =>
-    waitUntil(recordQuery(env.DB, { projectId, kind: 'monitor', ...s }).catch((e) => console.error('query_stats', e)))
-  try {
-    const r = await basinQuery(basinConfig(env), sql)
-    stat({ ms: r.ms, bytesScanned: r.bytesScanned, filesScanned: r.filesScanned, rows: r.rows.length, error: null })
-    return { ...readRows(m, r.rows), window, ms: r.ms, bytesScanned: r.bytesScanned }
-  } catch (e) {
-    if (e instanceof BasinError && e.kind !== 'not_configured') stat({ ms: e.ms, bytesScanned: 0, filesScanned: 0, rows: 0, error: e.kind })
-    throw e
-  }
+  const { sql } = compileQuery(specQuery(m, window), { projectId, now, namespace: basinNamespace(env) })
+  const r = await basinRunner(env, waitUntil)(sql, { kind: 'monitor', projectId })
+  return { ...readRows(m, r.rows), window, ms: r.ms, bytesScanned: r.bytesScanned }
 }
 
 export type RunSummary = { due: number; evaluated: number; failed: number; skipped: number; notices: number }

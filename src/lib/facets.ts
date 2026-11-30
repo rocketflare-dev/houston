@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, withProject } from './api'
 
-export type FacetValue = { value: unknown; count: number }
+import type { FacetsResponse, FacetValue } from '../../shared/query/responses'
+
+export type { FacetValue }
 
 // per tab: the server caches for 5 minutes too
 const cache = new Map<string, { at: number; values: FacetValue[] }>()
@@ -17,7 +19,7 @@ export function useFacets(project: string | null, signal: string, field: string 
     if (hit && Date.now() - hit.at < TTL) return setValues(hit.values)
     const ac = new AbortController()
     const t = setTimeout(() => {
-      api<{ values: FacetValue[] }>(withProject(`/facets/${encodeURIComponent(field)}?signal=${signal}&window=${window}`, project), { signal: ac.signal }).then(
+      api<FacetsResponse>(withProject(`/facets/${encodeURIComponent(field)}?signal=${signal}&window=${window}`, project), { signal: ac.signal }).then(
         (r) => {
           cache.set(key, { at: Date.now(), values: r.values })
           setValues(r.values)

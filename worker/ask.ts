@@ -3,7 +3,7 @@
 import type { Context } from 'hono'
 import type { AppEnv } from './auth'
 import { querySchema, timeRangeSchema, type QueryInput, type TimeRange } from '../shared/query/ast'
-import { basinConfig } from './lib/basin'
+import { basinRunner } from './lib/basin'
 import type { Ctx } from './lib/query/compile'
 import { isDevMode } from './lib/auth-utils'
 import { modelRunner, ModelError } from './lib/model'
@@ -50,7 +50,7 @@ export async function askRoute(c: Context<Vars>, ctx: Ctx) {
   const waitUntil = (p: Promise<unknown>) => c.executionCtx.waitUntil(p)
   const t0 = Date.now()
   try {
-    const hints = await askContext({ db: c.env.DB, basin: basinConfig(c.env), ctx, waitUntil }, signal ? [signal] : ASK_SIGNALS)
+    const hints = await askContext({ db: c.env.DB, basin: basinRunner(c.env, waitUntil), ctx, waitUntil }, signal ? [signal] : ASK_SIGNALS)
     const r = await ask(modelRunner(c.env), model, { question, signal, current, timeRange, now: ctx.now, timeZone, ...hints })
     waitUntil(finishCall(c.env.DB, call.id, { outcome: r.outcome, ms: r.ms, error: r.ok ? null : (r.outcome === 'refused' ? r.reason : r.issues.join('; ')).slice(0, 500) }).catch((e) => console.error('ask_calls', e)))
     if (!r.ok) return c.json({ error: 'unanswerable', message: r.reason }, 422)

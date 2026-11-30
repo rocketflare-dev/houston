@@ -74,6 +74,10 @@ houston trace <trace id> --ts <root ts> --dur <root ms>      # a root span: 2 mi
 houston trace-errors <id> <id> … --since 1h                  # --since/--from/--to: where their roots are
 ```
 
+`logs` and `spans` show the app's default columns (time, severity or name, service, method, route, status, and duration
+for spans), hiding the HTTP ones when no row has them, plus the trace id for spans; the message or span name comes last
+and is cut to the terminal. `--fields a,b,c` picks your own (and trims `--json` rows to them).
+
 Filters are arguments of the form `field<op>value`:
 
 | Form | Meaning |

@@ -1,5 +1,6 @@
 // Trace waterfall layout: spans nested under their parents, in start order, on one time axis.
 import { toMs } from './format.ts'
+import { isError } from './signals.ts'
 
 export type SpanLike = { span_id: string; parent_span_id?: string | null; ts: unknown; duration_ns?: unknown; status?: unknown; service?: unknown }
 
@@ -65,14 +66,14 @@ export function layoutWaterfall<S extends SpanLike>(spans: S[]): Waterfall<S> {
     }
     row.errorBelow = err
     if (row.children) row.gaps = selfGaps([row.offset, row.offset + row.duration], covered).map(([a, b]) => ({ offset: a, duration: b - a }))
-    return err || s.status === 'ERROR'
+    return err || isError('spans', s)
   }
   for (const r of roots) visit(r, 0)
   // spans only reachable through a parent cycle
   for (const s of list.sort(order)) if (!placed.has(s.span_id)) visit(s, 0)
 
   const services = [...new Set(list.map((s) => String(s.service ?? '')))].filter(Boolean)
-  return { rows, start, end, total: Math.max(end - start, 0), services, errors: list.filter((s) => s.status === 'ERROR').length }
+  return { rows, start, end, total: Math.max(end - start, 0), services, errors: list.filter((s) => isError('spans', s)).length }
 }
 
 /** The parts of `span` that none of `kids` covers (kids are clipped to it). */

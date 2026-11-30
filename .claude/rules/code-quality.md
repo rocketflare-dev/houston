@@ -31,7 +31,8 @@ paths:
   imports are extensionless, except a `worker/` file a script loads under node (`compile.ts` imports `ast.ts` with the
   extension; keep it).
 - Infer types from zod (`z.infer`) for the AST and monitor specs; `shared/types.ts` holds the shapes the API and the
-  SPA share. `Env` comes from `npm run cf-typegen`, never by hand.
+  SPA share, `shared/query/responses.ts` the query and monitor route bodies (the Worker checks its `c.json` against
+  them with `satisfies`; the SPA and the CLI import them). `Env` comes from `npm run cf-typegen`, never by hand.
 - `shared/` imports nothing from `worker/`, `src/` or `cli/`, and no runtime-specific APIs: it runs in the Worker, the
   browser and node.
 

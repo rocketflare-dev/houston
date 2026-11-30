@@ -1,5 +1,6 @@
 // Basin SQL over REST: one POST per query. Parses rows (json columns arrive as JSON text, timestamps as µs RFC3339),
-// maps failures to a few kinds, and records bytes scanned and latency in D1 query_stats.
+// maps failures to a few kinds, and records bytes scanned and latency in D1 query_stats. `basinRunner` is what callers
+// use: config, namespace and the query_stats row in one place.
 export type BasinConfig = { accountId: string; token: string; bucket: string; fetch?: typeof fetch; timeoutMs?: number }
 
 export type BasinMetrics = { bytesScanned: number; filesScanned: number }
@@ -96,6 +97,33 @@ export function parseRow(row: Record<string, unknown>, json: string[], timestamp
 }
 
 export type QueryKind = 'events' | 'aggregate' | 'histogram' | 'facet' | 'trace' | 'trace_errors' | 'services' | 'monitor' | 'monitor_series' | 'ask_keys' | 'cube'
+
+/** The Basin namespace the tables live in. */
+export const basinNamespace = (env: Pick<Env, 'BASIN_NAMESPACE'>) => env.BASIN_NAMESPACE || 'houston'
+
+export type RunOpts = { kind: QueryKind; projectId: string | null; json?: string[] }
+/** Runs one query and books it; throws BasinError. */
+export type BasinRunner = (sql: string, o: RunOpts) => Promise<BasinResult>
+
+/**
+ * The one way to run Basin SQL: config from `env`, and a query_stats row per query in `waitUntil`, for a success and
+ * for a failure (not for `not_configured`: nothing ran). A failed stats write is logged, never thrown.
+ */
+export function basinRunner(env: Env, waitUntil: (p: Promise<unknown>) => void): BasinRunner {
+  const cfg = basinConfig(env)
+  const book = (o: RunOpts, s: { ms: number; bytesScanned: number; filesScanned: number; rows: number; error: string | null }) =>
+    waitUntil(recordQuery(env.DB, { projectId: o.projectId, kind: o.kind, ...s }).catch((e) => console.error('query_stats', e)))
+  return async (sql, o) => {
+    try {
+      const r = await basinQuery(cfg, sql, { json: o.json })
+      book(o, { ms: r.ms, bytesScanned: r.bytesScanned, filesScanned: r.filesScanned, rows: r.rows.length, error: null })
+      return r
+    } catch (e) {
+      if (e instanceof BasinError && e.kind !== 'not_configured') book(o, { ms: e.ms, bytesScanned: 0, filesScanned: 0, rows: 0, error: e.kind })
+      throw e
+    }
+  }
+}
 
 /** One row per query: cost (bytes scanned) and latency, ok or the error kind. projectId null = every project (cube). */
 export async function recordQuery(db: D1Database, s: { projectId: string | null; kind: QueryKind; ms: number; bytesScanned: number; filesScanned: number; rows: number; error: string | null }, now = Date.now()) {

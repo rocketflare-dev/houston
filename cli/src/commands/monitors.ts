@@ -5,6 +5,7 @@ import chalk from 'chalk'
 import type { Command } from 'commander'
 import { COMPARISON_LABEL, COMPARISONS, DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, INTERVALS, RENOTIFY, WINDOWS, type MonitorSpecInput } from '../../../shared/monitors.ts'
 import { durationMs } from '../../../shared/query/ast.ts'
+import type { MonitorSeriesResponse, MonitorTestResponse } from '../../../shared/query/responses.ts'
 import { CliSyntaxError, formatFilter, parseAgg, parseFieldList, parseFilters } from '../../../shared/query/cli-filters.ts'
 import { act, type Ctx } from '../context.ts'
 import { CliError, EXIT } from '../errors.ts'
@@ -132,9 +133,7 @@ const specOptions = (c: Command) =>
 
 const enabledOf = (o: SpecOpts & { disabled?: boolean }) => ({ ...o, enabled: o.disabled ? false : o.enabled ? true : undefined })
 
-type Tested = { window: { from: number; to: number }; state: string; value: number | null; groups: { key: string; value: number | null; state: string }[]; transitions: { group: string; from: string | null; to: string; notice: string | null }[]; notices: number; truncated: boolean }
-
-function testedText(spec: Partial<Spec>, r: Tested) {
+function testedText(spec: Partial<Spec>, r: MonitorTestResponse) {
   return [
     fields([
       ['window', `${when(r.window.from)} → ${when(r.window.to)}`],
@@ -149,9 +148,7 @@ function testedText(spec: Partial<Spec>, r: Tested) {
   ].join('\n')
 }
 
-type Series = { buckets: Record<string, unknown>[]; bucketSeconds: number }
-
-function seriesText(spec: Partial<Spec>, r: Series) {
+function seriesText(spec: Partial<Spec>, r: MonitorSeriesResponse) {
   const vals = r.buckets.map((b) => Number(b.value)).filter(Number.isFinite)
   const max = Math.max(1, spec.threshold ?? 0, ...vals)
   const at = Math.round(((spec.threshold ?? 0) / max) * 30)
@@ -263,12 +260,12 @@ export function registerMonitors(program: Command) {
       act(async (ctx, id: string | undefined, args: string[], o: SpecOpts & { disabled?: boolean }) => {
         if (id && UUID.test(id)) {
           const { monitor } = await ctx.api().request<{ monitor: Monitor }>('GET', `/api/monitors/${enc(id)}`, { query: q(ctx) })
-          const r = await ctx.api().request<Tested>('POST', `/api/monitors/${enc(id)}/test`, { query: q(ctx), body: {} })
+          const r = await ctx.api().request<MonitorTestResponse>('POST', `/api/monitors/${enc(id)}/test`, { query: q(ctx), body: {} })
           return ctx.print(r, () => testedText(monitor, r))
         }
         const spec = await specFrom(id ? [id, ...args] : args, enabledOf(o))
         if (spec.threshold === undefined) throw new CliError('--threshold is required to test a spec.', { exitCode: EXIT.invalid })
-        const r = await ctx.api().request<Tested>('POST', '/api/monitors/test', { query: q(ctx), body: { spec } })
+        const r = await ctx.api().request<MonitorTestResponse>('POST', '/api/monitors/test', { query: q(ctx), body: { spec } })
         ctx.print(r, () => testedText(spec, r))
       }),
     )
@@ -298,12 +295,12 @@ export function registerMonitors(program: Command) {
       act(async (ctx, id: string | undefined, args: string[], o: SpecOpts & { disabled?: boolean; hours: string }) => {
         if (id && UUID.test(id)) {
           const { monitor } = await ctx.api().request<{ monitor: Monitor }>('GET', `/api/monitors/${enc(id)}`, { query: q(ctx) })
-          const r = await ctx.api().request<Series>('GET', `/api/monitors/${enc(id)}/series`, { query: { ...q(ctx), hours: o.hours } })
+          const r = await ctx.api().request<MonitorSeriesResponse>('GET', `/api/monitors/${enc(id)}/series`, { query: { ...q(ctx), hours: o.hours } })
           return ctx.print(r, () => seriesText(monitor, r))
         }
         const spec = await specFrom(id ? [id, ...args] : args, enabledOf(o))
         spec.threshold ??= 0
-        const r = await ctx.api().request<Series>('POST', '/api/monitors/series', { query: q(ctx), body: { spec, hours: Number(o.hours) } })
+        const r = await ctx.api().request<MonitorSeriesResponse>('POST', '/api/monitors/series', { query: q(ctx), body: { spec, hours: Number(o.hours) } })
         ctx.print(r, () => seriesText(spec, r))
       }),
     )

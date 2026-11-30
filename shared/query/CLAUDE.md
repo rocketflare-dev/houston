@@ -40,6 +40,13 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
   "true"/"false" as booleans); a json column over `JSON_GET_MAX_BYTES` (2000, its JSON text in UTF-8) reads as absent,
   as the compiler's guarded reads do; code-point string order; timestamps by instant.
 - `match.fixtures.ts`: the parity fixtures (below).
+- `responses.ts`: the success bodies of the query and monitor routes (`RowsResponse`, `HistogramResponse`,
+  `TraceResponse`, `TraceErrorsResponse`, `FacetsResponse`, `ServicesResponse`, `MonitorSeriesResponse`,
+  `MonitorTestResponse`; `QueryMeta` = ms, bytesScanned, from, to). The Worker checks its `c.json` against them
+  (`satisfies`); the SPA and the CLI import them rather than declaring their own.
+- Beside this folder, `shared/signals.ts`: per-signal facts every reader agrees on: `ERROR_WHEN` (the error rule as a
+  filter; `isError` matches a row with it), `INGEST_MARGIN` and `scopeBounds(projectIds, window, now)` (the bounds both
+  SQL writers render).
 
 ## Invariants
 - The AST is the contract between the UI, the CLI, Ask, monitors and the compiler. A new field rule or op goes here

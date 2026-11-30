@@ -2,7 +2,7 @@
 import { sql } from 'drizzle-orm'
 import { defineCube, type Cube } from 'drizzle-cube/server'
 import type { Tables } from '../tables'
-import { baseDims, col, countAll, jsonDims, named, scopedSql } from './common'
+import { baseDims, col, countAll, errorWhere, jsonDims, named, scopedSql } from './common'
 
 export function logsCube(t: Tables['logs']): Cube {
   return defineCube('Logs', {
@@ -26,9 +26,9 @@ export function logsCube(t: Tables['logs']): Cube {
     }),
     measures: named({
       count: { ...countAll(t), title: 'Log lines', synonyms: ['logs', 'log count', 'volume'] },
-      errorCount: { title: 'Error logs', type: 'count', sql: col(t.ts), filters: [() => sql`${t.severityNumber} >= 17`], synonyms: ['errors'] },
+      errorCount: { title: 'Error logs', type: 'count', sql: col(t.ts), filters: [() => errorWhere(t, 'logs')], synonyms: ['errors'] },
       // one measure per severity tone (shared/colors.ts severityTone), so a chart's series are fixed and in order
-      severityError: { title: 'ERROR / FATAL', type: 'count', sql: col(t.ts), filters: [() => sql`${t.severityNumber} >= 17`], description: 'Log lines at ERROR or FATAL' },
+      severityError: { title: 'ERROR / FATAL', type: 'count', sql: col(t.ts), filters: [() => errorWhere(t, 'logs')], description: 'Log lines at ERROR or FATAL' },
       severityWarn: { title: 'WARN', type: 'count', sql: col(t.ts), filters: [() => sql`${t.severityNumber} >= 13 AND ${t.severityNumber} < 17`], description: 'Log lines at WARN' },
       severityInfo: { title: 'INFO', type: 'count', sql: col(t.ts), filters: [() => sql`${t.severityNumber} >= 9 AND ${t.severityNumber} < 13`], description: 'Log lines at INFO' },
       severityDebug: {

@@ -1,7 +1,9 @@
-// The bounds on every cube query, the same three compile.ts puts on its own: the request's projects, the ts window and
-// the __ingest_ts margin (INGEST_MARGIN, shared so the two can't drift). Each cube's `sql()` returns this as its WHERE.
+// The bounds on every cube query, the same three compile.ts puts on its own (shared/signals.ts scopeBounds, so the two
+// can't drift): the request's projects, the ts window and the __ingest_ts margin. Each cube's `sql()` returns this as
+// its WHERE.
 import { sql, type SQL } from 'drizzle-orm'
-import { INGEST_MARGIN, str, ts } from '../query/compile'
+import { scopeBounds } from '../../../shared/signals'
+import { str, ts } from '../query/compile'
 import type { Window } from './window'
 import type { SignalTable } from './tables'
 
@@ -19,16 +21,13 @@ export type CubeContext = {
 
 /** `project_id IN (…) AND ts >= from AND ts < to AND __ingest_ts >= from − 10 min [AND __ingest_ts < to + 60 min]`. */
 export function scopedWhere(t: SignalTable, ctx: CubeContext): SQL {
-  const { from, to } = ctx.window
+  const col = { project_id: t.projectId, ts: t.ts, __ingest_ts: t.ingestTs }
   // literals through compile.ts's quoting; no projects matches nothing (and the request never reaches Basin)
-  const ids = ctx.projectIds.length ? sql.raw(ctx.projectIds.map(str).join(', ')) : sql.raw('NULL')
-  const w = [
-    sql`${t.projectId} IN (${ids})`,
-    sql`${t.ts} >= ${sql.raw(ts(from))}`,
-    sql`${t.ts} < ${sql.raw(ts(to))}`,
-    sql`${t.ingestTs} >= ${sql.raw(ts(from - INGEST_MARGIN.beforeMs))}`,
-  ]
-  if (to + INGEST_MARGIN.afterMs < ctx.now) w.push(sql`${t.ingestTs} < ${sql.raw(ts(to + INGEST_MARGIN.afterMs))}`)
+  const w = scopeBounds(ctx.projectIds, ctx.window, ctx.now).map((b) =>
+    b.column === 'project_id'
+      ? sql`${col[b.column]} IN (${sql.raw(b.value.length ? b.value.map(str).join(', ') : 'NULL')})`
+      : sql`${col[b.column]} ${sql.raw(b.op === 'gte' ? '>=' : '<')} ${sql.raw(ts(b.value))}`,
+  )
   return sql.join(w, sql.raw(' AND '))
 }
 

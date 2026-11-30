@@ -4,12 +4,13 @@ import { SEARCH_LAG_TEXT } from '../../shared/freshness'
 import { cleanColumns, isDefaultColumns } from '../../shared/columns'
 import { formatBytes, formatCount, formatMs } from '../../shared/format'
 import { parseField, type AggFn, type QueryInput } from '../../shared/query/ast'
+import type { HistogramResponse, RowsResponse } from '../../shared/query/responses'
 import { facetWindow } from '../../shared/query/fields'
 import { addFilter, aggQuery, EXPLORER_PATH, histogramQuery, rowsQuery, stateFromQuery, stateToSearch, tailHref, valueFilter, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
 import { AggControls, aggLabel } from '../components/AggControls'
 import { AskBar } from '../components/AskBar'
 import { FilterBar } from '../components/FilterBar'
-import { aggFormat, HistogramPanel, type HistogramResult } from '../components/HistogramPanel'
+import { aggFormat, HistogramPanel } from '../components/HistogramPanel'
 import { ColumnEditor, ResultsTable, shownColumns, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
 import { SavedQueries } from '../components/SavedQueries'
@@ -24,8 +25,6 @@ import { useAsync } from '../lib/useAsync'
 export const ROWS_LIMIT = 200
 const AGG_LIMIT = 100
 
-type Meta = { ms: number; bytesScanned: number; from: number; to: number }
-type RowsResult = { rows: Row[]; meta: Meta }
 
 /** Rows seen last per signal: they feed the field picker's attribute keys (aggregate mode has no rows of its own). */
 const seen: Record<ExplorerSignal, Row[]> = { logs: [], spans: [] }
@@ -56,8 +55,8 @@ export function Explorer() {
   const rowsKey = project ? JSON.stringify([project, rowsBody, nonce]) : null
   const histKey = project ? JSON.stringify([project, histBody, nonce]) : null
   // in parallel: the histogram doesn't wait for the rows
-  const rows = useAsync(rowsKey, (signal) => api<RowsResult>(withProject('/query', project!), { body: rowsBody, signal }))
-  const hist = useAsync(histKey, (signal) => api<HistogramResult>(withProject('/query/histogram', project!), { body: histBody, signal }))
+  const rows = useAsync(rowsKey, (signal) => api<RowsResponse>(withProject('/query', project!), { body: rowsBody, signal }))
+  const hist = useAsync(histKey, (signal) => api<HistogramResponse>(withProject('/query/histogram', project!), { body: histBody, signal }))
   if (!aggMode && rows.data) seen[st.signal] = rows.data.rows
 
   const list = rows.data?.rows ?? []
@@ -178,7 +177,7 @@ export function Explorer() {
 }
 
 /** Row count, timing and cost of the rows query, and the lag note. */
-export function StatusLine({ rows, loading, limit, unit }: { rows?: RowsResult; loading: boolean; limit: number; unit: string }) {
+export function StatusLine({ rows, loading, limit, unit }: { rows?: RowsResponse; loading: boolean; limit: number; unit: string }) {
   const n = rows?.rows.length ?? 0
   return (
     <div className="text-muted flex min-h-7 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 py-1 border-b border-base-300 bg-base-200 px-3 text-[12px]">

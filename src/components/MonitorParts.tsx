@@ -4,7 +4,7 @@ import { assignSeries, seriesVar } from '../../shared/colors'
 import { formatValue, ZERO_WHEN_EMPTY, type MonitorStateName } from '../../shared/monitors'
 import type { AggFn } from '../../shared/query/ast'
 import { ApiError } from '../lib/api'
-import type { SeriesResult } from '../lib/monitors'
+import type { MonitorSeriesResponse } from '../../shared/query/responses'
 import type { Async } from '../lib/useAsync'
 import { ErrorState } from './States'
 import { Legend, TimeChart } from './TimeChart'
@@ -27,7 +27,7 @@ export function MonitorChart({
   recovery,
   height = 150,
 }: {
-  series: Async<SeriesResult>
+  series: Async<MonitorSeriesResponse>
   agg: { fn: AggFn; field?: string }
   groupBy?: string
   threshold: number | null

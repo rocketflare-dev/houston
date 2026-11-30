@@ -1,7 +1,9 @@
 // What every cube shares: the scoped base query, the project dimensions, ts, the resource columns and json reads.
-import { sql, type AnyColumn, type SQL } from 'drizzle-orm'
+import { getTableColumns, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import type { Dimension, Measure, QueryContext } from 'drizzle-cube/server'
-import { JSON_GET_MAX_BYTES, str } from '../../query/compile'
+import type { Signal } from '../../../../shared/query/ast'
+import { ERROR_WHEN } from '../../../../shared/signals'
+import { JSON_GET_MAX_BYTES, num, str } from '../../query/compile'
 import { projectCase, scopedWhere, type CubeContext } from '../scope'
 import type { SignalTable } from '../tables'
 
@@ -20,6 +22,14 @@ type Kind = 'string' | 'number' | 'boolean'
 export function jsonGet(col: AnyColumn, key: string, kind: Kind = 'string'): SQL {
   const fn = { string: 'json_get_str', number: 'json_get_float', boolean: 'json_get_bool' }[kind]
   return sql`CASE WHEN octet_length(${col}) <= ${sql.raw(String(JSON_GET_MAX_BYTES))} THEN ${sql.raw(fn)}(${col}, ${sql.raw(str(key))}) END`
+}
+
+/** The signal's error rule (shared/signals.ts ERROR_WHEN) on its table, as compile.ts renders it. */
+export function errorWhere(t: SignalTable, signal: Exclude<Signal, 'metrics'>): SQL {
+  const e = ERROR_WHEN[signal]!
+  const c = Object.values(getTableColumns(t)).find((x) => x.name === e.field)
+  if (!c) throw new Error(`no column ${e.field}`)
+  return sql`${c} ${sql.raw(e.op === 'gte' ? '>=' : '=')} ${sql.raw(typeof e.value === 'number' ? num(e.value) : str(e.value))}`
 }
 
 export type Dims = Record<string, Omit<Dimension, 'name'>>

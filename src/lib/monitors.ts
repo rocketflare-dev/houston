@@ -1,5 +1,4 @@
-import type { BucketRow } from '../../shared/chart'
-import type { GroupStateName, MonitorSpec, MonitorSpecInput, MonitorStateName, Transition } from '../../shared/monitors'
+import type { GroupStateName, MonitorSpec, MonitorSpecInput, MonitorStateName } from '../../shared/monitors'
 
 export type MonitorStatus = {
   state: MonitorStateName
@@ -17,17 +16,6 @@ export type MonitorGroup = { key: string; state: GroupStateName; since: number; 
 export type AlertEvent = { id: number; group: string | null; at: number; from: string | null; to: string; value: number | null; threshold: number; windowFrom: number; windowTo: number; notice: string | null; error: string | null }
 export type ChannelOption = { id: string; name: string; kind: 'email' | 'slack'; summary: string }
 export type AdminChannel = { id: string; name: string; config: { kind: 'email'; to: string[] } | { kind: 'slack'; hint: string }; monitors: number; createdAt: number; updatedAt: number }
-export type TestResult = {
-  window: { from: number; to: number }
-  state: GroupStateName
-  value: number | null
-  groups: { key: string; value: number | null; state: GroupStateName }[]
-  transitions: Transition[]
-  notices: number
-  truncated: boolean
-  meta: { ms: number; bytesScanned: number }
-}
-export type SeriesResult = { buckets: BucketRow[]; bucketSeconds: number; topN: number | null; meta: { from: number; to: number; ms: number; bytesScanned: number } }
 export type { MonitorSpecInput }
 
 /** Muted now (muted_until in the future). */

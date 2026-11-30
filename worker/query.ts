@@ -3,12 +3,13 @@
 import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
 import { canonicalField, DURATION_RE, durationMs, JSON_COLUMNS, MAX_WINDOW_MS, parseField, querySchema, SIGNALS, type Query, type Signal } from '../shared/query/ast'
-import { basinConfig, basinQuery, BasinError, ERROR_STATUS, recordQuery, type BasinResult, type QueryKind } from './lib/basin'
+import { basinNamespace, basinRunner, BasinError, ERROR_STATUS, type BasinResult, type QueryKind } from './lib/basin'
 import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, TRACE_ROOT_MAX_MS, type Ctx } from './lib/query/compile'
 import { getProject } from './lib/projects'
 import { cachedFacet, storeFacet } from './lib/facets'
 import { createSaved, deleteSaved, getSaved, listSaved, updateSaved } from './lib/saved-queries'
 import { cleanColumns } from '../shared/columns'
+import type { FacetsResponse, HistogramResponse, QueryMeta, RowsResponse, ServicesResponse, ServiceSummary, TraceErrorsResponse, TraceResponse } from '../shared/query/responses'
 import { askRoute } from './ask'
 
 type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
@@ -16,23 +17,13 @@ type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
 /** Facets and services look back at most this far. */
 const MAX_LOOKBACK_MS = 7 * 86400_000
 
-const ctxOf = (c: Context<Vars>): Ctx => ({ projectId: c.get('projectId'), now: Date.now(), namespace: c.env.BASIN_NAMESPACE || 'houston' })
+const ctxOf = (c: Context<Vars>): Ctx => ({ projectId: c.get('projectId'), now: Date.now(), namespace: basinNamespace(c.env) })
 
-/** Runs compiled SQL, records its cost after the response, maps errors to HTTP. */
-async function run(c: Context<Vars>, kind: QueryKind, sql: string, json: string[] = []): Promise<BasinResult> {
-  const projectId = c.get('projectId')
-  try {
-    const r = await basinQuery(basinConfig(c.env), sql, { json })
-    c.executionCtx.waitUntil(recordQuery(c.env.DB, { projectId, kind, ms: r.ms, bytesScanned: r.bytesScanned, filesScanned: r.filesScanned, rows: r.rows.length, error: null }).catch((e) => console.error('query_stats', e)))
-    return r
-  } catch (e) {
-    if (e instanceof BasinError && e.kind !== 'not_configured')
-      c.executionCtx.waitUntil(recordQuery(c.env.DB, { projectId, kind, ms: e.ms, bytesScanned: 0, filesScanned: 0, rows: 0, error: e.kind }).catch((err) => console.error('query_stats', err)))
-    throw e
-  }
-}
+/** Runs compiled SQL for the request's project; its cost is recorded after the response. */
+const run = (c: Context<Vars>, kind: QueryKind, sql: string, json: string[] = []): Promise<BasinResult> =>
+  basinRunner(c.env, (p) => c.executionCtx.waitUntil(p))(sql, { kind, projectId: c.get('projectId'), json })
 
-const meta = (r: BasinResult, from: number, to: number) => ({ ms: r.ms, bytesScanned: r.bytesScanned, from, to })
+const meta = (r: BasinResult, from: number, to: number): QueryMeta => ({ ms: r.ms, bytesScanned: r.bytesScanned, from, to })
 
 const parseQuery = async (c: Context<Vars>): Promise<{ ok: true; q: Query } | { ok: false; res: Response }> => {
   const body = await c.req.json().catch(() => undefined)
@@ -76,7 +67,7 @@ query.post('/query', async (c) => {
   if (!p.ok) return p.res
   const { sql, from, to } = compileQuery(p.q, ctxOf(c))
   const r = await run(c, p.q.agg ? 'aggregate' : 'events', sql, p.q.agg ? [] : JSON_COLUMNS[p.q.signal])
-  return c.json({ rows: r.rows, meta: meta(r, from, to) })
+  return c.json({ rows: r.rows, meta: meta(r, from, to) } satisfies RowsResponse)
 })
 
 query.post('/query/histogram', async (c) => {
@@ -84,7 +75,7 @@ query.post('/query/histogram', async (c) => {
   if (!p.ok) return p.res
   const { sql, from, to, bucketSeconds, topN } = compileHistogram(p.q, ctxOf(c))
   const r = await run(c, 'histogram', sql)
-  return c.json({ buckets: r.rows, bucketSeconds, topN, meta: meta(r, from, to) })
+  return c.json({ buckets: r.rows, bucketSeconds, topN, meta: meta(r, from, to) } satisfies HistogramResponse)
 })
 
 // { traceIds, from, to }: which of these traces (a page of the Traces list) have an ERROR span; from/to is the span
@@ -97,7 +88,7 @@ query.post('/traces/errors', async (c) => {
   if (!Number.isInteger(from) || !Number.isInteger(to) || (to as number) <= (from as number) || (to as number) - (from as number) > MAX_WINDOW_MS) return c.json({ error: 'invalid_window' }, 400)
   const q = compileTraceErrors(ids as string[], { from: from as number, to: to as number }, ctxOf(c))
   const r = await run(c, 'trace_errors', q.sql)
-  return c.json({ traceIds: r.rows.map((x) => String(x.trace_id)), meta: meta(r, q.from, q.to) })
+  return c.json({ traceIds: r.rows.map((x) => String(x.trace_id)), meta: meta(r, q.from, q.to) } satisfies TraceErrorsResponse)
 })
 
 // ?ts= a time hint (epoch ms or RFC3339): a span's or log's ts. Searches ± 1 h around it; now when absent.
@@ -114,7 +105,7 @@ query.get('/traces/:traceId', async (c) => {
   const { sql, from, to } = compileTrace(id, around, ctxOf(c), dur)
   const r = await run(c, 'trace', sql, JSON_COLUMNS.spans)
   if (!r.rows.length) return c.json({ error: 'not_found', meta: meta(r, from, to) }, 404)
-  return c.json({ traceId: id, spans: r.rows, meta: meta(r, from, to) })
+  return c.json({ traceId: id, spans: r.rows, meta: meta(r, from, to) } satisfies TraceResponse)
 })
 
 // ?signal=logs|spans|metrics (default logs) &window=1h (≤ 7d). Cached in D1 for 5 minutes per project, signal, field, window.
@@ -127,12 +118,12 @@ query.get('/facets/:field', async (c) => {
   if (!win) return c.json({ error: 'invalid_window' }, 400)
   const ctx = ctxOf(c)
   const hit = await cachedFacet(c.env.DB, ctx.projectId, signal, field, win.w, ctx.now)
-  if (hit) return c.json({ field, signal, window: win.w, values: hit.values, computedAt: hit.computedAt, cached: true })
+  if (hit) return c.json({ field, signal, window: win.w, values: hit.values, computedAt: hit.computedAt, cached: true } satisfies FacetsResponse)
   const { sql } = compileFacet({ signal, timeRange: { last: win.w }, filters: [] }, field, ctx)
   const r = await run(c, 'facet', sql)
   const values = r.rows.map((x) => ({ value: x.value, count: Number(x.count) }))
   c.executionCtx.waitUntil(storeFacet(c.env.DB, ctx.projectId, signal, field, win.w, values, ctx.now).catch((e) => console.error('facet_cache', e)))
-  return c.json({ field, signal, window: win.w, values, computedAt: ctx.now, cached: false })
+  return c.json({ field, signal, window: win.w, values, computedAt: ctx.now, cached: false } satisfies FacetsResponse)
 })
 
 // ?window=1h (≤ 7d): every service seen in spans or logs, with span RED numbers and log counts
@@ -143,12 +134,12 @@ query.get('/services', async (c) => {
   const range = { from: ctx.now - win.ms, to: ctx.now }
   const q = compileServices(range, ctx)
   const [spans, logs] = await Promise.all([run(c, 'services', q.spans), run(c, 'services', q.logs)])
-  const by = new Map<string, { service: string; spans: number; spanErrors: number; p50Ns: number | null; p95Ns: number | null; logs: number; logErrors: number }>()
+  const by = new Map<string, ServiceSummary>()
   const get = (s: string) => by.get(s) ?? by.set(s, { service: s, spans: 0, spanErrors: 0, p50Ns: null, p95Ns: null, logs: 0, logErrors: 0 }).get(s)!
   for (const r of spans.rows) Object.assign(get(String(r.service)), { spans: Number(r.spans), spanErrors: Number(r.errors), p50Ns: r.p50_ns == null ? null : Number(r.p50_ns), p95Ns: r.p95_ns == null ? null : Number(r.p95_ns) })
   for (const r of logs.rows) Object.assign(get(String(r.service)), { logs: Number(r.logs), logErrors: Number(r.errors) })
   const services = [...by.values()].sort((a, b) => b.spans + b.logs - (a.spans + a.logs))
-  return c.json({ window: win.w, services, meta: { ms: Math.max(spans.ms, logs.ms), bytesScanned: spans.bytesScanned + logs.bytesScanned, ...range } })
+  return c.json({ window: win.w, services, meta: { ms: Math.max(spans.ms, logs.ms), bytesScanned: spans.bytesScanned + logs.bytesScanned, ...range } } satisfies ServicesResponse)
 })
 
 // --- saved queries: per project, shared by the team ---

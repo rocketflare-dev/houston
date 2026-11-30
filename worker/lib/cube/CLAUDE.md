@@ -12,7 +12,8 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
   from `basinQuery`), `explainRows` turns Basin's one `plan` row into the `QUERY PLAN` lines drizzle-cube reads.
 - `tables.ts`: `pgSchema(BASIN_NAMESPACE)` declarations mirroring `basin/*_v1.schema.json` plus `__ingest_ts`
   (camelCase keys, snake_case columns; timestamps in `string` mode, so Basin's RFC3339 passes through; json columns as
-  text). Built once per namespace (`NS_RE`).
+  text). Built once per namespace (`NS_RE`). Written by hand; `tables.test.ts` holds it to `STREAMS`
+  (`shared/otlp/schema.ts`): the same columns, types and nullability, so a `_v2` schema can't desync the cubes.
 - `window.ts` (pure): `requestWindow(queries, search, now)`: the union of the ranges the request's queries state
   (`timeDimensions[].dateRange` and `compareDateRange`, `inDateRange` filters on a `*.ts` member, through and/or), else
   `?from&to` / `?last` (`rangeFromSearch`; `worker/cube.ts` fills these from the `X-Houston-Range` header, `last=` or
@@ -26,7 +27,7 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
   batch request (body or `?query=`).
 - `scope.ts`: `CubeContext` `{ projects, projectIds, scope, window, now, userId }`; `scopedWhere(table, ctx)` =
   `project_id IN (…) AND ts >= from AND ts < to AND __ingest_ts >= from − 10 min [AND __ingest_ts < to + 60 min]`
-  (`INGEST_MARGIN` and the quoting helpers from compile.ts); `projectCase` = the `CASE project_id WHEN … THEN … END`
+  (`scopeBounds` from `shared/signals.ts`, the bounds compile.ts renders too, with the quoting helpers from compile.ts); `projectCase` = the `CASE project_id WHEN … THEN … END`
   behind the `project` (slug) and `projectName` dimensions, from the context's projects only.
 - `cubes/`: `common.ts` (`scopedSql`: every cube's FROM + WHERE; `baseDims`: project, projectName, projectId (hidden),
   ts, the resource columns, raw json (hidden); `jsonDims`: a fixed list of semconv keys read with `json_get_*`, flat
@@ -60,7 +61,8 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
 Every cube: `count` (rows), dimensions `ts` (time), `project` (slug), `projectName`, `service`, `env`, `host`,
 `serviceVersion`, `scope`, `cloudRegion`, `sdkLanguage`, `k8sNamespace`; hidden `projectId`, `resourceRaw`,
 `attributesRaw`.
-- `Logs`: measures `count`, `errorCount` (`severity_number >= 17`), and one count per severity tone, so a chart's
+- `Logs`: measures `count`, `errorCount` (`severity_number >= 17`; `errorWhere` in `cubes/common.ts` renders
+  `ERROR_WHEN` from `shared/signals.ts`, as compile.ts does), and one count per severity tone, so a chart's
   series are fixed and ordered: `severityError` (ERROR and FATAL), `severityWarn`, `severityInfo`, `severityDebug`
   (DEBUG, TRACE and no severity). Dimensions `severity`, `severityNumber`,
   `severityText`, `body`, `eventName`, `traceId`, `spanId`, `httpMethod`, `httpRoute`, `httpStatus`, `exceptionType`,
@@ -98,7 +100,7 @@ short.
 Read the body once, derive the window and the context (404 / 400 before anything runs), build the cube app, forward a
 fresh `Request` with the same body; a request with `X-Houston-Range` (dashboards, notebooks: the top bar's range) gets
 its time series filled to that window first (`withWindowRanges`), so a series that stops shows as zero rather than
-ending, and a chart spans the whole range. Without the header (the CLI) rows are returned as observed. Every Basin call goes through `basinQuery` and is recorded in `query_stats` as
+ending, and a chart spans the whole range. Without the header (the CLI) rows are returned as observed. Every Basin call goes through `basinRunner` and is recorded in `query_stats` as
 `'cube'` (a cross-project request with `project_id` NULL, migration 0011). No projects: `run`
 answers empty without calling Basin. drizzle-cube answers a failed query as a 500 with the message; the route rethrows
 the `BasinError` it captured so `onError` maps it (`bad_query` 400, `timeout` 504, …). `batch` reports per-query errors

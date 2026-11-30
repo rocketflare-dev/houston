@@ -2,11 +2,14 @@
 // `field<op>value` arguments (shared/query/cli-filters.ts); other words become the free-text search.
 import chalk from 'chalk'
 import type { Command } from 'commander'
-import { canonicalField, querySchema, resolveRange, type QueryInput, type Signal } from '../../../shared/query/ast.ts'
+import { canonicalField, querySchema, resolveRange, SEARCH_COLUMN, type QueryInput, type Signal } from '../../../shared/query/ast.ts'
+import type { FacetsResponse, HistogramResponse, QueryMeta, Row, RowsResponse, ServicesResponse, TraceErrorsResponse, TraceResponse } from '../../../shared/query/responses.ts'
+import { ATTRS, columnLabel, DEFAULT_COLUMNS, visibleColumns } from '../../../shared/columns.ts'
 import { cliCommand, formatFilter, isFilterArg, parseAgg, parseFieldList, parseFilters, parseTimeRange, CliSyntaxError } from '../../../shared/query/cli-filters.ts'
 import { aggQuery, EXPLORER_PATH, histogramQuery, rowsQuery, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../../shared/query/url.ts'
 import { formatBytes, formatCount, formatDuration, formatPercent } from '../../../shared/format.ts'
 import { CATEGORY_INFO, spanCategory } from '../../../shared/span-types.ts'
+import { isError } from '../../../shared/signals.ts'
 import { layoutWaterfall } from '../../../shared/waterfall.ts'
 import { ApiError } from '../api.ts'
 import { act, type Ctx } from '../context.ts'
@@ -14,8 +17,6 @@ import { CliError, EXIT } from '../errors.ts'
 import { cell, day, dur, inert, severityStyle, statusStyle, table, when, type Column } from '../output.ts'
 
 const enc = encodeURIComponent
-type Row = Record<string, unknown>
-type Meta = { ms: number; bytesScanned: number; from: number; to: number }
 
 export type QueryOpts = { search?: string; since?: string; from?: string; to?: string; limit?: string; url?: boolean; signal?: string; by?: string; fields?: string; roots?: boolean }
 
@@ -79,7 +80,7 @@ export function checked(q: QueryInput): QueryInput {
 
 const explorerUrl = (ctx: Ctx, st: ExplorerState, page = EXPLORER_PATH, def: ExplorerSignal = 'logs') => `${ctx.cfg.url}${page}?${stateToSearch({ ...st, project: ctx.project() }, def)}`
 
-export const metaNote = (ctx: Ctx, n: number, m: Meta | undefined) => {
+export const metaNote = (ctx: Ctx, n: number, m: QueryMeta | undefined) => {
   if (!ctx.json && m) ctx.note(`${n} row${n === 1 ? '' : 's'} · ${formatDuration(m.ms * 1e6)} · ${formatBytes(m.bytesScanned)} scanned`)
 }
 
@@ -91,34 +92,30 @@ export function fieldValue(signal: Signal, row: Row, field: string): unknown {
   return row[f]
 }
 
-const LOG_COLS: Column<Row>[] = [
-  { header: 'TIME', value: (r) => when(r.ts) },
-  { header: 'SEVERITY', value: (r) => r.severity, style: (s, r) => severityStyle(r.severity)(s) },
-  { header: 'SERVICE', value: (r) => r.service, max: 30 },
-  { header: 'BODY', value: (r) => r.body },
-]
-const SPAN_COLS: Column<Row>[] = [
-  { header: 'TIME', value: (r) => when(r.ts) },
-  { header: 'SERVICE', value: (r) => r.service, max: 30 },
-  { header: 'DURATION', value: (r) => dur(r.duration_ns), right: true },
-  { header: 'STATUS', value: (r) => r.status, style: (s, r) => statusStyle(r.status)(s) },
-  { header: 'HTTP', value: (r) => r.http_status },
-  { header: 'TRACE', value: (r) => r.trace_id },
-  { header: 'NAME', value: (r) => r.name },
-]
+/** A table column for a field id: times, durations, severity and status styled; attr./res. keys read from json. */
+const fieldColumn = (signal: ExplorerSignal, f: string, header = f.toUpperCase()): Column<Row> => ({
+  header,
+  value: (r) => (f === 'ts' ? when(r.ts) : f === 'duration_ns' ? dur(r.duration_ns) : fieldValue(signal, r, f)),
+  style: f === 'severity' ? (s, r) => severityStyle(r.severity)(s) : f === 'status' ? (s, r) => statusStyle(r.status)(s) : undefined,
+  right: f === 'duration_ns' || undefined,
+  max: f === 'service' ? 30 : undefined,
+})
+
+/**
+ * The app's default columns (shared/columns.ts) minus the attribute summary, the empty ones hidden as there, plus the
+ * trace id for spans (what `houston trace` takes). The free text (body, name) goes last: the table cuts the last
+ * column to the terminal.
+ */
+export function defaultFields(signal: ExplorerSignal, rows: Row[]): string[] {
+  const ids = [...DEFAULT_COLUMNS[signal].filter((c) => c !== ATTRS), ...(signal === 'spans' ? ['trace_id'] : [])]
+  const text = SEARCH_COLUMN[signal]
+  return visibleColumns([...ids.filter((c) => c !== text), text], rows)
+}
 
 /** Rows as a table: the signal's default columns, or `--fields`. */
 export function rowsTable(signal: ExplorerSignal, rows: Row[], fieldList: string[]): string {
-  if (!fieldList.length) return table(rows, signal === 'logs' ? LOG_COLS : SPAN_COLS, '(no rows in this window)')
-  return table(
-    rows,
-    fieldList.map((f) => ({
-      header: f.toUpperCase(),
-      value: (r: Row) => (f === 'ts' ? when(r.ts) : f === 'duration_ns' ? dur(r.duration_ns) : fieldValue(signal, r, f)),
-      style: f === 'severity' ? (s: string, r: Row) => severityStyle(r.severity)(s) : f === 'status' ? (s: string, r: Row) => statusStyle(r.status)(s) : undefined,
-    })),
-    '(no rows in this window)',
-  )
+  const cols = fieldList.length ? fieldList.map((f) => fieldColumn(signal, f)) : defaultFields(signal, rows).map((f) => fieldColumn(signal, f, columnLabel(signal, f).toUpperCase()))
+  return table(rows, cols, '(no rows in this window)')
 }
 
 /** `--fields` trims JSON rows too, so an agent reads only what it asked for. */
@@ -143,7 +140,7 @@ export function aggTable(q: QueryInput, rows: Row[]): string {
 
 /** Runs a query (rows or aggregate) and prints it. */
 export async function runQuery(ctx: Ctx, q: QueryInput, fieldList: string[] = []) {
-  const r = await ctx.api().request<{ rows: Row[]; meta: Meta }>('POST', '/api/query', { query: { project: ctx.project() }, body: checked(q) })
+  const r = await ctx.api().request<RowsResponse>('POST', '/api/query', { query: { project: ctx.project() }, body: checked(q) })
   const rows = q.agg ? r.rows : pick(q.signal, r.rows, fieldList)
   ctx.print({ ...r, rows }, () => (q.agg ? aggTable(q, r.rows) : rowsTable(q.signal as ExplorerSignal, r.rows, fieldList)))
   metaNote(ctx, r.rows.length, r.meta)
@@ -164,7 +161,6 @@ async function aggregate(ctx: Ctx, aggSpec: string, args: string[], o: QueryOpts
   await runQuery(ctx, aggQuery(st, limitOf(o, 100)))
 }
 
-type Hist = { buckets: Row[]; bucketSeconds: number; topN?: number; meta: Meta }
 
 async function histogram(ctx: Ctx, args: string[], o: QueryOpts & { agg?: string; total?: boolean }) {
   const signal = signalOf(o.signal)
@@ -173,12 +169,12 @@ async function histogram(ctx: Ctx, args: string[], o: QueryOpts & { agg?: string
   let q = histogramQuery(st)
   if (o.total) q = { ...q, groupBy: undefined }
   else if (st.groupBy.length && !st.agg) q = { ...q, groupBy: [st.groupBy[0]] }
-  const r = await ctx.api().request<Hist>('POST', '/api/query/histogram', { query: { project: ctx.project() }, body: checked(q) })
+  const r = await ctx.api().request<HistogramResponse>('POST', '/api/query/histogram', { query: { project: ctx.project() }, body: checked(q) })
   ctx.print(r, () => histogramText(q, r))
   metaNote(ctx, r.buckets.length, r.meta)
 }
 
-function histogramText(q: QueryInput, r: Hist): string {
+function histogramText(q: QueryInput, r: HistogramResponse): string {
   const g = q.groupBy?.[0]
   const fn = q.agg?.fn ?? 'count'
   const additive = fn === 'count' || fn === 'sum'
@@ -208,7 +204,7 @@ function histogramText(q: QueryInput, r: Hist): string {
   ].join('\n')
 }
 
-type Trace = { traceId: string; spans: (Row & { span_id: string; parent_span_id?: string | null; ts: unknown })[]; meta: Meta }
+type Trace = Omit<TraceResponse, 'spans'> & { spans: (Row & { span_id: string; parent_span_id?: string | null; ts: unknown })[] }
 
 function waterfallText(t: Trace): string {
   const w = layoutWaterfall(t.spans)
@@ -218,7 +214,7 @@ function waterfallText(t: Trace): string {
   const head = `${chalk.bold(t.traceId)}  ${t.spans.length} spans · ${formatDuration(w.total * 1e6)} · ${w.services.join(', ')}${w.errors ? ` · ${chalk.red(`${w.errors} error${w.errors === 1 ? '' : 's'}`)}` : ''}`
   const lines = w.rows.map((r) => {
     const s = r.span
-    const err = s.status === 'ERROR'
+    const err = isError('spans', s)
     const name = cell(`${'  '.repeat(r.depth)}${r.orphan ? '… ' : ''}${s.name ?? s.span_id}`)
     const nm = (name.length > nameW ? name.slice(0, nameW - 1) + '…' : name).padEnd(nameW)
     const start = w.total ? Math.round((r.offset / w.total) * W) : 0
@@ -266,7 +262,7 @@ export function registerSearch(program: Command) {
     .option('--window <w>', '1h, 24h or 7d (up to 7d)', '1h')
     .action(
       act(async (ctx, field: string, o: { signal: string; window: string }) => {
-        const r = await ctx.api().request<{ values: { value: unknown; count: number }[]; cached: boolean }>('GET', `/api/facets/${enc(field)}`, { query: { project: ctx.project(), signal: o.signal, window: o.window } })
+        const r = await ctx.api().request<FacetsResponse>('GET', `/api/facets/${enc(field)}`, { query: { project: ctx.project(), signal: o.signal, window: o.window } })
         ctx.print(r, () => table(r.values, [{ header: 'COUNT', value: (v) => formatCount(v.count), right: true }, { header: field.toUpperCase(), value: (v) => v.value }], '(no values in this window)'))
       }),
     )
@@ -277,8 +273,7 @@ export function registerSearch(program: Command) {
     .option('--window <w>', 'look back (≤ 7d)', '1h')
     .action(
       act(async (ctx, o: { window: string }) => {
-        type S = { service: string; spans: number; spanErrors: number; p50Ns: number | null; p95Ns: number | null; logs: number; logErrors: number }
-        const r = await ctx.api().request<{ services: S[]; meta: Meta }>('GET', '/api/services', { query: { project: ctx.project(), window: o.window } })
+        const r = await ctx.api().request<ServicesResponse>('GET', '/api/services', { query: { project: ctx.project(), window: o.window } })
         ctx.print(r, () =>
           table(r.services, [
             { header: 'SERVICE', value: (s) => s.service },
@@ -330,7 +325,7 @@ export function registerSearch(program: Command) {
     .action(
       act(async (ctx, ids: string[], o: QueryOpts) => {
         const range = resolveRange(toInvalid(() => parseTimeRange(o.since || o.from || o.to ? o : { since: '1h' })), Date.now())
-        const r = await ctx.api().request<{ traceIds: string[]; meta: Meta }>('POST', '/api/traces/errors', { query: { project: ctx.project() }, body: { traceIds: ids.map((x) => x.toLowerCase()), ...range } })
+        const r = await ctx.api().request<TraceErrorsResponse>('POST', '/api/traces/errors', { query: { project: ctx.project() }, body: { traceIds: ids.map((x) => x.toLowerCase()), ...range } })
         ctx.print(r, () => (r.traceIds.length ? r.traceIds.map((x) => chalk.red(x)).join('\n') : chalk.dim('(none of them has an ERROR span)')))
       }),
     )
@@ -409,7 +404,7 @@ export function registerSearch(program: Command) {
         const q = { ...a.query, ...(o.limit && { limit: limitOf(o, 100) }) }
         if (ctx.json && !o.run) return ctx.print({ ...a, command }, () => '')
         if (ctx.json) {
-          const r = await ctx.api().request<{ rows: Row[]; meta: Meta }>('POST', '/api/query', { query: { project: ctx.project() }, body: q })
+          const r = await ctx.api().request<RowsResponse>('POST', '/api/query', { query: { project: ctx.project() }, body: q })
           return ctx.print({ ...a, command, result: r }, () => '')
         }
         if (a.explanation) process.stdout.write(inert(a.explanation) + '\n')

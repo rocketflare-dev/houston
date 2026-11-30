@@ -1,7 +1,7 @@
 # worker/lib/query/
 
 `compile.ts`: one of the two Basin SQL writers (the other is drizzle-cube through `worker/lib/cube/`, which shares
-`INGEST_MARGIN`, `NS_RE` and the quoting helpers from here). Input is a validated AST (`shared/query/ast.ts`) plus a
+`NS_RE` and the quoting helpers from here, and the bounds and error rules from `shared/signals.ts`). Input is a validated AST (`shared/query/ast.ts`) plus a
 `Ctx` (`{ projectId, now, namespace }`); output is `{ sql, from, to }`. Rules it upholds: `.claude/rules/query.md`.
 `compile.ts` imports `ast.ts` with the `.ts` extension because `scripts/explain.ts` loads it under node.
 
@@ -28,11 +28,13 @@
 - `neq` / `not_in` match absent fields (`IS NULL OR …`); `contains` is case-insensitive; timestamps compare as
   `TIMESTAMP '…Z'`.
 - Aggs: count, count_distinct (`approx_distinct`), avg/min/max/sum, p50/p90/p95/p99 (`approx_percentile_cont`),
-  error_ratio (logs `severity_number ≥ 17`, spans `status = 'ERROR'`).
-- Every `WHERE` starts from `scope()`: `project_id`, `ts` in `[from, to)`, `__ingest_ts` margin (`INGEST_MARGIN`).
+  error_ratio (`ERROR_WHEN`, `shared/signals.ts`: logs `severity_number ≥ 17`, spans `status = 'ERROR'`; also the
+  services error counts and the trace-errors lookup).
+- Every `WHERE` starts from `scope()`: `scopeBounds` (`shared/signals.ts`) rendered: `project_id = …`, `ts` in
+  `[from, to)`, the `__ingest_ts` margin (`INGEST_MARGIN`, re-exported here).
 
 ## Callers
-`worker/query.ts` (`run()` records `query_stats`, maps `BasinError` / `CompileError`), `worker/monitors.ts` and
+`worker/query.ts` (`run()` through `basinRunner`; `onError` maps `BasinError` / `CompileError`), `worker/monitors.ts` and
 `worker/lib/monitors/run.ts`, `worker/lib/ask/context.ts`. Routes (session, `?project=` on each):
 `POST /api/query`, `POST /api/query/histogram`, `GET /api/traces/:traceId?ts=[&dur=]` (`dur`: the root's ms, needs `ts`; bad → 400 `invalid_duration`),
 `POST /api/traces/errors` `{ traceIds, from, to }` (from/to: the roots' span), `GET /api/facets/:field?signal=&window=` (D1 `facet_cache`, 5 min per project + signal + field
@@ -40,13 +42,17 @@
 (per project, shared by everyone).
 
 ## Basin client (`worker/lib/basin.ts`)
-`basinQuery(basinConfig(env), sql, { json })` → `{ rows, columns, ms, bytesScanned, filesScanned }` (`columns`: the
-response schema's order); 20 s timeout; errors are `BasinError` kinds (`not_configured` 503,
-`bad_query` 400, `unauthorized` / `unavailable` 502, `timeout` 504); json columns parsed, µs timestamps trimmed to ms.
-`basinConfig` is null (→ `not_configured`) without `CF_ACCOUNT_ID`, `BASIN_SQL_TOKEN` or `BASIN_BUCKET`.
+`basinRunner(env, waitUntil)` → `(sql, { kind, projectId, json? })` is what every caller uses: config from `env`, a
+`query_stats` row per query in `waitUntil` (success with bytes, files and rows; failure with its kind; nothing for
+`not_configured`; projectId null = a cross-project cube query), a failed stats write logged. `basinNamespace(env)` is
+`BASIN_NAMESPACE` or `houston`. Underneath, `basinQuery(cfg, sql, { json })` → `{ rows, columns, ms, bytesScanned,
+filesScanned }` (`columns`: the response schema's order); 20 s timeout; errors are `BasinError` kinds
+(`not_configured` 503, `bad_query` 400, `unauthorized` / `unavailable` 502, `timeout` 504); json columns parsed, µs
+timestamps trimmed to ms. `basinConfig` is null (→ `not_configured`) without `CF_ACCOUNT_ID`, `BASIN_SQL_TOKEN` or
+`BASIN_BUCKET`. Response bodies: `shared/query/responses.ts`.
 
 ## Testing
-`compile.test.ts` asserts the clauses each shape emits (project, windows, quoting, limits) and runs the shared matcher
+`basin.test.ts` covers the client and the runner's recording rules. `compile.test.ts` asserts the clauses each shape emits (project, windows, quoting, limits) and runs the shared matcher
 fixtures through the compiled `filterClauses` on SQLite with Basin's json functions modelled. Route behaviour is in
 `worker/lib/query-routes.test.ts` with `fakeBasin`. Against real Basin: `scripts/explain.ts` (pruning) and
 `scripts/match-parity.ts`.

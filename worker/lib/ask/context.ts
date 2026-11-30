@@ -1,7 +1,7 @@
 // The prompt's hints: top values of a few key fields and the attribute keys seen recently, from the D1 facet cache
 // (5 min) or fresh from Basin, in parallel, within a time budget. Whatever isn't ready in time is left out.
 import { JSON_COLUMNS, KEY_RE, parseField } from '../../../shared/query/ast'
-import { basinQuery, recordQuery, type BasinConfig, type QueryKind } from '../basin'
+import { BasinError, type BasinRunner, type QueryKind } from '../basin'
 import { compileFacet, compileQuery, type Ctx } from '../query/compile'
 import { cachedFacet, storeFacet, type FacetValue } from '../facets'
 import { FACET_FIELDS, type AskSignal, type FacetHint, type KeysHint } from './prompt'
@@ -17,7 +17,8 @@ export const CONTEXT_BUDGET_MS = 5000
 
 export type ContextDeps = {
   db: D1Database
-  basin: BasinConfig | null
+  /** `basinRunner`: books every query in query_stats. */
+  basin: BasinRunner
   ctx: Ctx
   waitUntil(p: Promise<unknown>): void
   budgetMs?: number
@@ -44,21 +45,18 @@ export async function askContext(d: ContextDeps, signals: readonly AskSignal[]):
 async function cached(d: ContextDeps, signal: string, field: string, window: string, fresh: () => Promise<FacetValue[]>): Promise<FacetValue[]> {
   const hit = await cachedFacet(d.db, d.ctx.projectId, signal, field, window, d.ctx.now).catch(() => null)
   if (hit) return hit.values
-  if (!d.basin) return []
   try {
     const values = await fresh()
     d.waitUntil(storeFacet(d.db, d.ctx.projectId, signal, field, window, values, d.ctx.now).catch((e) => console.error('facet_cache', e)))
     return values
   } catch (e) {
-    console.error('ask context', signal, field, (e as Error)?.message)
+    if (!(e instanceof BasinError && e.kind === 'not_configured')) console.error('ask context', signal, field, (e as Error)?.message)
     return []
   }
 }
 
 async function query(d: ContextDeps, kind: QueryKind, sql: string, json: string[] = []) {
-  const r = await basinQuery(d.basin, sql, { json })
-  d.waitUntil(recordQuery(d.db, { projectId: d.ctx.projectId, kind, ms: r.ms, bytesScanned: r.bytesScanned, filesScanned: r.filesScanned, rows: r.rows.length, error: null }).catch(() => {}))
-  return r.rows
+  return (await d.basin(sql, { kind, projectId: d.ctx.projectId, json })).rows
 }
 
 const facet = (d: ContextDeps, signal: AskSignal, field: string) =>

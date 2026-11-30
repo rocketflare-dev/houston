@@ -1,9 +1,9 @@
 // drizzle-cube on Basin, per request: the security context (projects, window, user), a semantic layer whose queries
-// run through basinQuery (recorded in query_stats as 'cube'), and the cube Hono app the routes in worker/cube.ts
+// run through basinRunner (recorded in query_stats as 'cube'), and the cube Hono app the routes in worker/cube.ts
 // forward to. Results are cached in Workers KV (CACHE; in memory without it), keyed by the projects and window.
 import { createCubeApp } from 'drizzle-cube/adapters/hono'
 import { MemoryCacheProvider, SemanticLayerCompiler, type AgentConfig, type CacheProvider } from 'drizzle-cube/server'
-import { basinConfig, basinQuery, BasinError, recordQuery } from '../basin'
+import { basinNamespace, basinRunner, BasinError } from '../basin'
 import { getProject, listProjectRefs } from '../projects'
 import { basinDrizzle, type BasinRun } from './basin-drizzle'
 import { cubes } from './cubes'
@@ -126,25 +126,19 @@ export function cubeApp(env: Env, ctx: CubeContext, waitUntil: (p: Promise<unkno
   let failure: BasinError | null = null
   // a cross-project request is booked as NULL: every project
   const projectId = ctx.scope === 'project' ? ctx.projectIds[0] : null
-  const record = (s: { ms: number; bytesScanned: number; filesScanned: number; rows: number; error: string | null }) =>
-    waitUntil(recordQuery(env.DB, { projectId, kind: 'cube', ...s }).catch((e) => console.error('query_stats', e)))
+  const basin = basinRunner(env, waitUntil)
   const run: BasinRun = async (sql) => {
     // no projects: nothing to read, and no Basin call
     if (!ctx.projectIds.length) return { rows: [], columns: [] }
     try {
-      const r = await basinQuery(basinConfig(env), sql)
-      record({ ms: r.ms, bytesScanned: r.bytesScanned, filesScanned: r.filesScanned, rows: r.rows.length, error: null })
-      return r
+      return await basin(sql, { kind: 'cube', projectId })
     } catch (e) {
-      if (e instanceof BasinError) {
-        failure = e
-        if (e.kind !== 'not_configured') record({ ms: e.ms, bytesScanned: 0, filesScanned: 0, rows: 0, error: e.kind })
-      }
+      if (e instanceof BasinError) failure = e
       throw e
     }
   }
   const ttlMs = cacheTtlMs(env, ctx.window)
-  const semanticLayer = semanticLayerFor(env.BASIN_NAMESPACE || 'houston', run, { provider: cacheProvider(env, ttlMs), ttlMs })
+  const semanticLayer = semanticLayerFor(basinNamespace(env), run, { provider: cacheProvider(env, ttlMs), ttlMs })
   const app = createCubeApp({ semanticLayer, extractSecurityContext: () => ctx, basePath: CUBE_BASE, mcp: { enabled: false }, ...(agent && { agent }) })
   return { app, failure: () => failure }
 }

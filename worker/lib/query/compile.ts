@@ -3,13 +3,9 @@
 // the __ingest_ts window and a capped LIMIT. Identifiers are double-quoted, literals typed and escaped, timestamps
 // RFC3339 with Z.
 import { COLUMNS, JSON_COLUMNS, JSON_GET_MAX_BYTES, MAX_LIMIT, parseField, resolveRange, SEARCH_COLUMN, STREAM, type AggFn, type FieldRef, type Filter, type Query, type Signal } from '../../../shared/query/ast.ts' // .ts: scripts/explain.ts loads this under node
+import { ERROR_WHEN, INGEST_MARGIN, scopeBounds, type Bound } from '../../../shared/signals.ts'
 
-/**
- * Rows land in __ingest_ts order, not ts order: exporters batch and clocks skew (rows ingested a little before their
- * ts), and retries and backfills arrive late. The __ingest_ts window is [from − before, to + after); the upper bound is
- * left out when it would be in the future. Too tight loses rows silently (docs/basin-spike.md).
- */
-export const INGEST_MARGIN = { beforeMs: 10 * 60_000, afterMs: 60 * 60_000 } as const
+export { INGEST_MARGIN }
 /** Basin's own cap is 10,000 rows. */
 export const HARD_LIMIT = 10_000
 export const FACET_LIMIT = 20
@@ -111,13 +107,23 @@ function filterSql(signal: Signal, f: Filter): string {
 
 export { SEARCH_COLUMN }
 
-/** project, ts window, __ingest_ts window: on every query. */
+const OP_SQL = { gte: '>=', lt: '<' } as const
+/** One bound as SQL; a single project is `=` (what EXPLAIN shows pruning on, scripts/explain.ts). */
+const boundSql = (b: Bound) =>
+  b.column === 'project_id' ? (b.value.length === 1 ? `${ident(b.column)} = ${str(b.value[0])}` : `${ident(b.column)} IN (${b.value.map(str).join(', ')})`) : `${ident(b.column)} ${OP_SQL[b.op]} ${ts(b.value)}`
+
+/** project, ts window, __ingest_ts window (shared/signals.ts scopeBounds): on every query. */
 function scope(ctx: Ctx, from: number, to: number): string[] {
   if (!ctx.projectId) throw new CompileError('no project')
   if (!(to > from)) throw new CompileError('empty window')
-  const w = [`${ident('project_id')} = ${str(ctx.projectId)}`, `${ident('ts')} >= ${ts(from)}`, `${ident('ts')} < ${ts(to)}`, `${ident('__ingest_ts')} >= ${ts(from - INGEST_MARGIN.beforeMs)}`]
-  if (to + INGEST_MARGIN.afterMs < ctx.now) w.push(`${ident('__ingest_ts')} < ${ts(to + INGEST_MARGIN.afterMs)}`)
-  return w
+  return scopeBounds([ctx.projectId], { from, to }, ctx.now).map(boundSql)
+}
+
+/** The signal's error rule (shared/signals.ts ERROR_WHEN) as SQL. */
+function errorSql(signal: Signal): string {
+  const e = ERROR_WHEN[signal]
+  if (!e) throw new CompileError(`${signal} have no errors`)
+  return filterSql(signal, e)
 }
 
 /** The query's own conditions (filters, then search), without the scope: what the tail's matcher mirrors. */
@@ -141,9 +147,8 @@ const selectRows = (signal: Signal) => rowColumns(signal).map(ident).join(', ')
 function aggSql(signal: Signal, fn: AggFn, f?: string): string {
   if (fn === 'count') return 'COUNT(*)'
   if (fn === 'error_ratio') {
-    if (signal === 'logs') return `AVG(CASE WHEN ${ident('severity_number')} >= 17 THEN 1.0 ELSE 0.0 END)`
-    if (signal === 'spans') return `AVG(CASE WHEN ${ident('status')} = 'ERROR' THEN 1.0 ELSE 0.0 END)`
-    throw new CompileError('error_ratio is for logs and spans')
+    if (!ERROR_WHEN[signal]) throw new CompileError('error_ratio is for logs and spans')
+    return `AVG(CASE WHEN ${errorSql(signal)} THEN 1.0 ELSE 0.0 END)`
   }
   if (!f) throw new CompileError(`${fn} needs a field`)
   const ref = field(signal, f)
@@ -256,7 +261,7 @@ export function compileTraceErrors(traceIds: string[], roots: { from: number; to
   if (ids.some((id) => !TRACE_ID_RE.test(id))) throw new CompileError('bad trace id')
   const { from } = roots
   const to = roots.to + TRACE_ERRORS_PAD_MS
-  const w = [...scope(ctx, from, to), `${ident('status')} = 'ERROR'`, `${ident('trace_id')} IN (${ids.map(str).join(', ')})`]
+  const w = [...scope(ctx, from, to), errorSql('spans'), `${ident('trace_id')} IN (${ids.map(str).join(', ')})`]
   return { from, to, sql: `SELECT ${ident('trace_id')}\nFROM ${table('spans', ctx.namespace)}\nWHERE ${w.join('\n  AND ')}\nGROUP BY 1\n${limit(ids.length, TRACE_ERRORS_MAX)}` }
 }
 
@@ -270,11 +275,11 @@ export function compileServices(range: { from: number; to: number }, ctx: Ctx): 
   const s = ident('service')
   return {
     spans:
-      `SELECT ${s}, COUNT(*) AS ${ident('spans')}, SUM(CASE WHEN ${ident('status')} = 'ERROR' THEN 1 ELSE 0 END) AS ${ident('errors')}, ` +
+      `SELECT ${s}, COUNT(*) AS ${ident('spans')}, SUM(CASE WHEN ${errorSql('spans')} THEN 1 ELSE 0 END) AS ${ident('errors')}, ` +
       `approx_percentile_cont(${ident('duration_ns')}, 0.5) AS ${ident('p50_ns')}, approx_percentile_cont(${ident('duration_ns')}, 0.95) AS ${ident('p95_ns')}\n` +
       `FROM ${table('spans', ctx.namespace)}\nWHERE ${sw}\nGROUP BY 1\nORDER BY 2 DESC\n${limit(SERVICES_LIMIT, SERVICES_LIMIT)}`,
     logs:
-      `SELECT ${s}, COUNT(*) AS ${ident('logs')}, SUM(CASE WHEN ${ident('severity_number')} >= 17 THEN 1 ELSE 0 END) AS ${ident('errors')}\n` +
+      `SELECT ${s}, COUNT(*) AS ${ident('logs')}, SUM(CASE WHEN ${errorSql('logs')} THEN 1 ELSE 0 END) AS ${ident('errors')}\n` +
       `FROM ${table('logs', ctx.namespace)}\nWHERE ${lw}\nGROUP BY 1\nORDER BY 2 DESC\n${limit(SERVICES_LIMIT, SERVICES_LIMIT)}`,
   }
 }

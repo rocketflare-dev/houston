@@ -6,7 +6,8 @@ import { PageHeader, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'
-import { isMuted, specOf, type AlertEvent, type ChannelOption, type Monitor as MonitorT, type MonitorGroup, type SeriesResult, type TestResult } from '../lib/monitors'
+import { isMuted, specOf, type AlertEvent, type ChannelOption, type Monitor as MonitorT, type MonitorGroup } from '../lib/monitors'
+import type { MonitorSeriesResponse, MonitorTestResponse } from '../../shared/query/responses'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { MuteButton, useTick } from './Monitors'
@@ -19,13 +20,13 @@ export function Monitor({ id }: { id: string }) {
   const tick = useTick(30_000)
   const [hours, setHours] = useState(3)
   const [testing, setTesting] = useState(false)
-  const [tested, setTested] = useState<{ r: TestResult } | { error: unknown } | null>(null)
+  const [tested, setTested] = useState<{ r: MonitorTestResponse } | { error: unknown } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const base = project ? `/monitors/${id}` : null
   const data = useAsync(base ? `${project}|${id}|${tick}` : null, (signal) => api<{ monitor: MonitorT; groups: MonitorGroup[] }>(withProject(base!, project!), { signal }))
   useRefreshControl(data.reload)
   const events = useAsync(base ? `${project}|${id}|events|${tick}` : null, (signal) => api<{ events: AlertEvent[] }>(withProject(`${base}/events?limit=100`, project!), { signal }))
-  const series = useAsync(base ? `${project}|${id}|series|${hours}|${data.data?.monitor.updatedAt ?? 0}` : null, (signal) => api<SeriesResult>(withProject(`${base}/series?hours=${hours}`, project!), { signal }))
+  const series = useAsync(base ? `${project}|${id}|series|${hours}|${data.data?.monitor.updatedAt ?? 0}` : null, (signal) => api<MonitorSeriesResponse>(withProject(`${base}/series?hours=${hours}`, project!), { signal }))
   const channels = useAsync('channels', (signal) => api<{ channels: ChannelOption[] }>('/channels', { signal }))
 
   const reload = () => {
@@ -54,7 +55,7 @@ export function Monitor({ id }: { id: string }) {
   async function testNow() {
     setTesting(true)
     try {
-      setTested({ r: await api<TestResult>(withProject(`/monitors/${m.id}/test`, project!), { body: {} }) })
+      setTested({ r: await api<MonitorTestResponse>(withProject(`/monitors/${m.id}/test`, project!), { body: {} }) })
     } catch (e) {
       setTested({ error: e })
     } finally {
@@ -295,7 +296,7 @@ export function Monitor({ id }: { id: string }) {
 const RANK: Record<string, number> = { firing: 3, no_data: 2, resolved: 1, ok: 0 }
 const rank = (s: MonitorStateName) => RANK[s] ?? 0
 
-function TestResultLine({ tested, m }: { tested: { r: TestResult } | { error: unknown }; m: MonitorT }) {
+function TestResultLine({ tested, m }: { tested: { r: MonitorTestResponse } | { error: unknown }; m: MonitorT }) {
   if ('error' in tested) return <ErrorState error={tested.error} />
   const r = tested.r
   const changes = r.transitions.filter((t) => t.from !== t.to)

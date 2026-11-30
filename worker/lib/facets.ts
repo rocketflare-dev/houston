@@ -1,7 +1,9 @@
 // Facet values cached in D1 per project, signal, field and window.
 export const FACET_TTL_MS = 5 * 60_000
 
-export type FacetValue = { value: unknown; count: number }
+import type { FacetValue } from '../../shared/query/responses'
+
+export type { FacetValue }
 
 export async function cachedFacet(db: D1Database, projectId: string, signal: string, field: string, window: string, now = Date.now()) {
   const r = await db

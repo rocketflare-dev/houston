@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
 import { lagBand, SEARCH_LAG_TEXT } from '../../shared/freshness'
-import { toBuckets, type BucketRow, type Series } from '../../shared/chart'
+import { toBuckets, type Series } from '../../shared/chart'
 import { assignSeries, SEVERITY_ORDER, seriesVar, severityTone, statusTone, toneVar } from '../../shared/colors'
 import { formatCount, formatDuration, formatPercent } from '../../shared/format'
 import type { AggFn } from '../../shared/query/ast'
+import type { HistogramResponse } from '../../shared/query/responses'
 import { ApiError } from '../lib/api'
 import { onLinkClick } from '../lib/router'
 import type { Async } from '../lib/useAsync'
@@ -12,7 +13,6 @@ import { Legend, TimeChart } from './TimeChart'
 
 const LAG_NOTE = `Still arriving: search lags ingest by ${SEARCH_LAG_TEXT}. Live tail shows it now.`
 
-export type HistogramResult = { buckets: BucketRow[]; bucketSeconds: number; topN: number | null; meta: { from: number; to: number; ms: number; bytesScanned: number } }
 
 /** How an aggregate's values read: durations for duration_ns, percents for error rates, counts otherwise. */
 export function aggFormat(agg?: { fn: AggFn; field?: string }): (n: number) => string {
@@ -36,7 +36,7 @@ export function HistogramPanel({
   onPick,
   height,
 }: {
-  hist: Async<HistogramResult>
+  hist: Async<HistogramResponse>
   from: number
   to: number
   field: string | undefined
