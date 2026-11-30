@@ -54,7 +54,8 @@ stamps `last_used_at` at most once a minute.
   is being tailed. Dev mode logs one line per request.
 
 ## Rate limits (`lib/rate-limit.ts`)
-`allowed(binding, name, key)`: Workers Rate Limiting bindings (`wrangler.jsonc` `ratelimits`). `AUTH_LIMIT` (10 a
+`allowed(binding, name, key)`: Workers Rate Limiting bindings (`wrangler.jsonc` `ratelimits`), counted under
+`houston:<name>:<key>` so another Worker reusing a namespace id can't share houston's counters. `AUTH_LIMIT` (10 a
 minute per `cf-connecting-ip`) on `POST /api/auth/cli/start` and `POST /api/auth/magic-link` (429 `rate_limited`,
 `retryAfter`, `Retry-After: 60`); `INGEST_LIMIT` on `/v1` (above). A missing binding lets everything through and warns
 once per isolate; a binding that throws lets the request through and logs. Counts are per Cloudflare location.

@@ -18,10 +18,10 @@ describe('allowed', () => {
   })
 
   it('asks the binding with the key and answers its verdict', async () => {
-    const f = fake((k) => k === 'ok')
+    const f = fake((k) => k.endsWith(':ok'))
     expect(await allowed(f, 'T', 'ok')).toBe(true)
     expect(await allowed(f, 'T', 'no')).toBe(false)
-    expect(f.keys).toEqual(['ok', 'no'])
+    expect(f.keys).toEqual(['houston:T:ok', 'houston:T:no'])
   })
 
   it('lets the request through when the binding throws', async () => {
@@ -44,7 +44,7 @@ describe('AUTH_LIMIT on the sign-in starts', () => {
     expect(res.status).toBe(429)
     expect(res.headers.get('retry-after')).toBe('60')
     expect(await res.json()).toMatchObject({ error: 'rate_limited' })
-    expect(f.keys).toEqual(['192.0.2.7'])
+    expect(f.keys).toEqual(['houston:AUTH_LIMIT:192.0.2.7'])
     expect(t.sqlite.prepare('SELECT COUNT(*) AS n FROM cli_logins').get()).toEqual({ n: 0 })
   })
 

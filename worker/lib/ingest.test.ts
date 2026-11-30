@@ -281,7 +281,7 @@ describe('ingest rate limit', () => {
     expect(await res.json()).toMatchObject({ code: 8 })
     expect(t.streams.LOGS.sent).toEqual([])
     const id = (t.sqlite.prepare('SELECT id FROM api_keys').get() as { id: string }).id
-    expect(keys).toEqual([id])
+    expect(keys).toEqual([`houston:INGEST_LIMIT:${id}`])
   })
 
   it('lets requests through while INGEST_LIMIT allows them', async () => {

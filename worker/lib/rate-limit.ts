@@ -8,7 +8,11 @@ export const RETRY_AFTER_S = 60
 
 const warned = new Set<string>()
 
-/** false when `key` is over the limit. No binding, or a binding that throws, lets the request through. */
+/**
+ * false when `key` is over the limit. The binding counts `houston:<name>:<key>`: namespace ids are account-wide integers
+ * another Worker may reuse, and a prefixed key keeps houston's counters its own. No binding, or one that throws, lets
+ * the request through.
+ */
 export async function allowed(binding: Limiter | undefined, name: string, key: string): Promise<boolean> {
   if (!binding) {
     if (!warned.has(name)) {
@@ -18,7 +22,7 @@ export async function allowed(binding: Limiter | undefined, name: string, key: s
     return true
   }
   try {
-    return (await binding.limit({ key })).success
+    return (await binding.limit({ key: `houston:${name}:${key}` })).success
   } catch (e) {
     console.error(`${name}: limit check failed, letting the request through`, e)
     return true
