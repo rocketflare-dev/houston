@@ -113,6 +113,27 @@ textarea::placeholder,
   color: var(--rail-active-text);
   font-weight: 600;
 }
+/* the settings nav (SettingsLayout): on the page surface, lighter than the rail; the current page an inset tint
+   with a primary edge */
+.settings-item {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 0.5rem;
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.settings-item:hover {
+  background: var(--surface-hover);
+  color: var(--color-base-content);
+}
+.settings-item[aria-current="page"] {
+  background: var(--surface-active);
+  color: var(--color-base-content);
+  box-shadow: inset 2px 0 0 var(--color-primary);
+  font-weight: 600;
+}
 .rail-select {
   width: 100%;
   height: 28px;

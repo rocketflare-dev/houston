@@ -17,7 +17,7 @@ Needs the `nodejs_compat` compatibility flag: the active span rides `AsyncLocalS
 // wrangler.jsonc
 "compatibility_flags": ["nodejs_compat"],
 "vars": { "HOUSTON_OTLP_ENDPOINT": "https://houston.example.com", "HOUSTON_SERVICE_NAME": "shop-api" }
-// then: wrangler secret put HOUSTON_API_KEY   (an ingest key from houston's /projects)
+// then: wrangler secret put HOUSTON_API_KEY   (an ingest key from houston's Settings > Projects)
 ```
 
 ```ts

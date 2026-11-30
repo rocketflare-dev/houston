@@ -1,7 +1,8 @@
 # src/
 
 The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib/router.ts`), sends signed-out users to
-`/login?returnTo=` and non-admins away from `ADMIN_ONLY` pages. Patterns (look, router, state, a11y):
+`/login?returnTo=`, non-admins from `ADMIN_ONLY` pages to `/settings/account`, and a moved page's old URL to its new one
+(`redirect` route, `shared/settings.ts`). Patterns (look, router, state, a11y):
 `.claude/rules/ui.md`. Pure helpers it uses live in `shared/` with tests.
 
 ## Pages (`pages/`)
@@ -68,12 +69,15 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   replay is de-duplicated against rows on the page. "Open in Explorer" goes back.
 - `Monitors.tsx`, `Monitor.tsx`, `MonitorEdit.tsx`, `Channels.tsx`: list (state, condition, last value, checked, mute),
   detail (value chart with threshold and recovery as dashed lines, per-group table, events), editor (the Explorer's
-  FilterBar and AggControls with one "per" field, condition, live preview and Test now, channel picker), channels
-  (admins edit). `/monitors/new` takes the Explorer's query string. The form's state and its conversions (query string
+  FilterBar and AggControls with one "per" field, condition, live preview and Test now, channel picker; its Notify
+  section links admins to `/settings/channels`), channels (`/settings/channels`, admins: add, edit, test, delete). `/monitors/new` takes the Explorer's query string. The form's state and its conversions (query string
   → draft, monitor → draft, draft → spec, thresholds typed in % or ms; `specOf` for PUT) are `shared/monitor-draft.ts`;
   the charts show the groups the evaluator checks (`worker/lib/monitors/CLAUDE.md`).
-- `Projects.tsx`, `ProjectSettings.tsx`, `AdminUsers.tsx`: admin only. `Account.tsx`: your CLI sessions (the rail's
-  address links it). `CliConfirm.tsx` (`/cli`): the person types the code `houston login` shows (never from the URL: an old
+- Settings (the rail's Settings item; every page in `components/SettingsLayout.tsx`, the settings nav: You, then Admin
+  for admins): `Account.tsx` (`/settings/account`, also the rail's address): your CLI sessions. Admin only:
+  `AdminUsers.tsx` (`/settings/users`), `Projects.tsx` and `ProjectSettings.tsx` (`/settings/projects[/:slug]`),
+  `Channels.tsx` (`/settings/channels`).
+- `CliConfirm.tsx` (`/cli`): the person types the code `houston login` shows (never from the URL: an old
   `?code=` is ignored and dropped); a full code (`normalizeCode`, `shared/cli-code.ts`) is looked up and confirmed at once
   (the done screen names the machine and "started N s ago"); a wrong one is an error under the kept field. `Login.tsx` and
   `Verify.tsx` share `AuthFrame` (split form and rail-toned panel). `Placeholder.tsx` is the Not found page.

@@ -35,6 +35,9 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   // controls
   ['--border-control', '--color-base-100', UI],
   ['--focus-ring', '--color-base-100', UI],
+  // the settings nav's current item: its primary edge on the selected tint
+  ['--color-primary', '--surface-active', UI],
+  ['--focus-ring', '--surface-active', UI],
   // overlays (drawers, popovers, modals): their edge stands off the page; values and links in them read
   ['--border-raised', '--color-base-100', UI],
   ['--border-raised', '--surface-raised', UI],

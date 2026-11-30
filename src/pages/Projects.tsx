@@ -24,7 +24,7 @@ export function Projects() {
     try {
       const { project } = await api<{ project: Project }>('/admin/projects', { body: { name } })
       await loadRefs()
-      navigate(`/projects/${project.slug}`)
+      navigate(`/settings/projects/${project.slug}`)
     } catch (err) {
       setError(errorText(err))
     }
@@ -59,7 +59,7 @@ export function Projects() {
               {projects.map((p) => (
                 <tr key={p.id}>
                   <td>
-                    <a href={`/projects/${p.slug}`} onClick={onLinkClick} className="link link-hover link-primary">
+                    <a href={`/settings/projects/${p.slug}`} onClick={onLinkClick} className="link link-hover link-primary">
                       {p.name}
                     </a>
                   </td>

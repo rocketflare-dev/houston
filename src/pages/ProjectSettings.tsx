@@ -59,7 +59,7 @@ export function ProjectSettings({ slug }: { slug: string }) {
       <PageHeader
         title={
           <>
-            <a href="/projects" onClick={onLinkClick} className="text-muted link link-hover">
+            <a href="/settings/projects" onClick={onLinkClick} className="text-muted link link-hover">
               Projects
             </a>{' '}
             / {data.project.name}

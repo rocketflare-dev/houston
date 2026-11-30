@@ -3,7 +3,7 @@
 houston takes OpenTelemetry over OTLP/HTTP. Anything that can export OTLP/HTTP can send to it: an OpenTelemetry SDK, a
 Collector, or a Worker.
 
-First create a project and an API key at `/projects` (admins only). The key is shown once.
+First create a project and an API key under Settings > Projects (`/settings/projects`, admins only). The key is shown once.
 
 ## Endpoint and headers
 
@@ -73,7 +73,7 @@ Drizzle on Neon or postgres.js, cron, queues and Workflows. It needs `nodejs_com
 
 ```sh
 npm i @rocketflare/houston-otel
-wrangler secret put HOUSTON_API_KEY        # an ingest key from /projects
+wrangler secret put HOUSTON_API_KEY        # an ingest key from Settings > Projects
 ```
 
 ```ts
@@ -174,7 +174,7 @@ with (tune the thresholds to your traffic):
 | p95 latency | Spans | filter `kind = SERVER`, show p95 of `duration_ns`, per `http_route` | p95 > 1000 ms over 15m |
 
 "Per" makes each service or route alert on its own. Add a channel (an email list or a Slack webhook) under
-Monitors > Channels first, then pick it on the monitor.
+Settings > Notification channels (`/settings/channels`, admins) first, then pick it on the monitor.
 
 ## Releasing the Workers client
 

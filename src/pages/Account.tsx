@@ -6,7 +6,7 @@ import { useSession } from '../store/session'
 
 const when = (ms: number | null) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '—')
 
-/** `/account`: who you are, and your CLI sessions (`houston login`), which you can revoke. */
+/** `/settings/account`: who you are, and your CLI sessions (`houston login`), which you can revoke. */
 export function Account() {
   const user = useSession((s) => s.user)
   const [tokens, setTokens] = useState<CliToken[] | null>(null)

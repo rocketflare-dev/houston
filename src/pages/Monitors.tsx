@@ -23,20 +23,6 @@ export function useTick(ms: number) {
 
 export const monitorHref = (m: Pick<Monitor, 'id'>, project: string | null) => `/monitors/${m.id}?project=${encodeURIComponent(project ?? '')}`
 
-export function MonitorsTabs({ current, project }: { current: 'monitors' | 'channels'; project: string | null }) {
-  const q = project ? `?project=${encodeURIComponent(project)}` : ''
-  return (
-    <div className="join" role="group" aria-label="Section">
-      <a className="btn btn-sm join-item" aria-pressed={current === 'monitors'} href={`/monitors${q}`} onClick={onLinkClick}>
-        Monitors
-      </a>
-      <a className="btn btn-sm join-item" aria-pressed={current === 'channels'} href={`/monitors/channels${q}`} onClick={onLinkClick}>
-        Channels
-      </a>
-    </div>
-  )
-}
-
 export function Monitors() {
   const project = useProjectParam()
   const tick = useTick(30_000)
@@ -48,7 +34,6 @@ export function Monitors() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Monitors">
-        <MonitorsTabs current="monitors" project={project} />
         <a className="btn btn-sm btn-primary" href={`/monitors/new${project ? `?project=${encodeURIComponent(project)}` : ''}`} onClick={onLinkClick}>
           New monitor
         </a>

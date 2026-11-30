@@ -25,9 +25,11 @@ import { MonitorEdit } from './pages/MonitorEdit'
 import { Channels } from './pages/Channels'
 import { Account } from './pages/Account'
 import { CliConfirm } from './pages/CliConfirm'
+import { SETTINGS_ROUTES, SettingsLayout } from './components/SettingsLayout'
+import { SETTINGS_HOME } from '../shared/settings'
 
-/** Settings pages: admins only; anyone else is sent Home. */
-const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers']
+/** Admin settings pages; anyone else is sent to their own settings (Account). */
+const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers', 'channels']
 
 function Page({ route }: { route: Route }) {
   switch (route.name) {
@@ -83,15 +85,16 @@ export function App() {
   }, [load])
 
   const open = route.name === 'login' || route.name === 'verify'
-  // an Explorer link from before Home took / (/?project=…&f=…): the same query on /explorer
-  const legacy = route.name === 'home' ? legacyExplorerRedirect(location.search) : null
+  // a moved page (/account, /projects, …: shared/settings.ts), or an Explorer link from before Home took /
+  // (/?project=…&f=…): the same query on /explorer
+  const legacy = route.name === 'redirect' ? route.to : route.name === 'home' ? legacyExplorerRedirect(location.search) : null
   useEffect(() => {
     if (legacy) navigate(legacy, true)
   }, [legacy])
   useEffect(() => {
     if (loaded && !user && !open) navigate(`/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`, true)
     if (loaded && user && route.name === 'login') navigate('/', true)
-    if (loaded && user && !user.isAdmin && ADMIN_ONLY.includes(route.name)) navigate('/', true)
+    if (loaded && user && !user.isAdmin && ADMIN_ONLY.includes(route.name)) navigate(SETTINGS_HOME, true)
   }, [loaded, user, open, route.name])
 
   if (legacy) return null
@@ -102,7 +105,13 @@ export function App() {
   if (route.name === 'cliConfirm') return <CliConfirm />
   return (
     <Shell route={route}>
-      <Page route={route} />
+      {SETTINGS_ROUTES.includes(route.name) ? (
+        <SettingsLayout route={route}>
+          <Page route={route} />
+        </SettingsLayout>
+      ) : (
+        <Page route={route} />
+      )}
     </Shell>
   )
 }

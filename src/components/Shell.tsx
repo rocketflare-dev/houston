@@ -5,14 +5,15 @@ import { useChrome } from '../store/chrome'
 import { useTimeRange } from '../store/range'
 import { dashboardsHref } from '../lib/dashboards'
 import { Icon, type IconName } from './Icon'
+import { SETTINGS_ROUTES } from './SettingsLayout'
 import { LogoMark } from './LogoMark'
 import { ThemeSwitch } from './ThemeSwitch'
 import { TimeRangePicker } from './TimeRangePicker'
 
 type NavItem = { href: string | (() => string); label: string; icon: IconName; match: Route['name'][] }
 
-// Home alone, then Analysis first; Settings only for admins
-const NAV: { heading?: string; admin?: boolean; items: NavItem[] }[] = [
+// Home alone, then Analysis first; Settings last, for everyone (its own nav splits You and Admin)
+const NAV: { heading?: string; items: NavItem[] }[] = [
   { items: [{ href: '/', label: 'Home', icon: 'home', match: ['home'] }] },
   {
     heading: 'Analysis',
@@ -29,17 +30,10 @@ const NAV: { heading?: string; admin?: boolean; items: NavItem[] }[] = [
       { href: '/traces', label: 'Traces', icon: 'bars', match: ['traces', 'trace'] },
       { href: '/services', label: 'Services', icon: 'serverStack', match: ['services'] },
       { href: '/tail', label: 'Tail', icon: 'signal', match: ['tail'] },
-      { href: '/monitors', label: 'Monitors', icon: 'bellAlert', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit', 'channels'] },
+      { href: '/monitors', label: 'Monitors', icon: 'bellAlert', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit'] },
     ],
   },
-  {
-    heading: 'Settings',
-    admin: true,
-    items: [
-      { href: '/projects', label: 'Projects', icon: 'folder', match: ['projects', 'project'] },
-      { href: '/admin/users', label: 'Admin', icon: 'users', match: ['adminUsers'] },
-    ],
-  },
+  { items: [{ href: '/settings/account', label: 'Settings', icon: 'cog', match: SETTINGS_ROUTES }] },
 ]
 
 /** Why the time picker is off on a page that doesn't turn it on (useTimeControl). */
@@ -48,7 +42,7 @@ function timeOff(route: Route): string {
   if (route.name === 'trace') return 'A trace covers its own time'
   if (route.name === 'dashboard') return 'Loading the dashboard'
   if (route.name === 'notebook') return 'Loading the notebook'
-  if (['monitors', 'monitor', 'monitorNew', 'monitorEdit', 'channels'].includes(route.name)) return 'Each monitor checks its own window'
+  if (['monitors', 'monitor', 'monitorNew', 'monitorEdit'].includes(route.name)) return 'Each monitor checks its own window'
   return 'This page has no time range'
 }
 
@@ -121,8 +115,8 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           houston
         </a>
         <div className="flex flex-col gap-3">
-          {NAV.filter((g) => !g.admin || user?.isAdmin).map((g) => (
-            <div key={g.heading ?? 'home'} className="flex flex-col gap-0.5">
+          {NAV.map((g) => (
+            <div key={g.heading ?? g.items[0].label} className="flex flex-col gap-0.5">
               {g.heading && <span className="rail-heading px-1.5 pb-0.5 text-[11px] font-bold uppercase tracking-wider">{g.heading}</span>}
               <ul className="flex flex-col gap-0.5" aria-label={g.heading}>
                 {g.items.map((n) => (
@@ -143,11 +137,10 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
             <ThemeSwitch />
           </div>
           <a
-            href="/account"
+            href="/settings/account"
             onClick={onLinkClick}
             className="rail-item truncate font-mono text-[11px]"
             title={`${user?.email}: account and CLI sessions`}
-            aria-current={route.name === 'account' ? 'page' : undefined}
           >
             {user?.email}
           </a>

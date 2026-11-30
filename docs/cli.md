@@ -30,7 +30,7 @@ or by Google; either works.
 
 - The server URL is saved, so later logins and commands need no `--url`.
 - The token (`hsc_…`) acts as you, with your admin rights if you have them. It expires 90 days after it was last used.
-  Your CLI sessions are listed under your account in the app (click your address in the rail), where you can revoke
+  Your CLI sessions are listed under Settings > Account in the app (`/settings/account`; or click your address in the rail), where you can revoke
   them. `houston tokens list` and `houston tokens revoke <id>` do the same.
 - `houston logout` revokes the token on the server and removes it locally.
 - Starting sign-ins is rate limited per IP address (10 a minute): past it, `login` fails with the server's

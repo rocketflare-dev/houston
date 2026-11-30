@@ -2,11 +2,8 @@ import { useState } from 'react'
 import { PageHeader } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText } from '../lib/api'
-import { useProjectParam } from '../lib/explorer'
-import type { AdminChannel, ChannelOption } from '../lib/monitors'
+import type { AdminChannel } from '../lib/monitors'
 import { useAsync } from '../lib/useAsync'
-import { useSession } from '../store/session'
-import { MonitorsTabs } from './Monitors'
 
 type Form = { id?: string; name: string; kind: 'email' | 'slack'; to: string; url: string; hint?: string }
 const blank: Form = { name: '', kind: 'email', to: '', url: '' }
@@ -18,14 +15,10 @@ const channelError = (e: unknown) => {
   return errorText(e)
 }
 
-/** Channels are shared by every project. Admins add and edit them; everyone else sees the list. */
+/** `/settings/channels` (admins): where monitors send alerts. Channels are shared by every project; monitors pick
+ *  the ones they notify. */
 export function Channels() {
-  const project = useProjectParam()
-  const { user } = useSession()
-  const admin = !!user?.isAdmin
-  const list = useAsync(admin ? 'admin-channels' : 'channels', (signal) =>
-    admin ? api<{ channels: AdminChannel[] }>('/admin/channels', { signal }) : api<{ channels: ChannelOption[] }>('/channels', { signal }).then((r) => ({ channels: r.channels.map(asAdminLike) })),
-  )
+  const list = useAsync('admin-channels', (signal) => api<{ channels: AdminChannel[] }>('/admin/channels', { signal }))
   const [form, setForm] = useState<Form | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -68,16 +61,13 @@ export function Channels() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Monitors">
-        <MonitorsTabs current="channels" project={project} />
-        {admin && (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => (setForm(blank), setError(null))}>
-            New channel
-          </button>
-        )}
+      <PageHeader title="Notification channels">
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => (setForm(blank), setError(null))}>
+          New channel
+        </button>
       </PageHeader>
       <div className="flex flex-col gap-3 p-4">
-        <p className="text-muted">Channels are shared by every project. Monitors pick the channels they notify.{admin ? '' : ' Ask an admin to add or change one.'}</p>
+        <p className="text-muted">Channels are shared by every project. Monitors pick the channels they notify.</p>
         {status && (
           <p className="panel px-3 py-2" role="status">
             {status}
@@ -144,7 +134,7 @@ export function Channels() {
           ) : !list.data ? (
             <Loading />
           ) : !list.data.channels.length ? (
-            <Empty>No channels yet.{admin ? ' Add an email list or a Slack webhook.' : ''}</Empty>
+            <Empty>No channels yet. Add an email list or a Slack webhook.</Empty>
           ) : (
             <table className="table-dense" aria-label="Channels">
               <thead>
@@ -154,12 +144,12 @@ export function Channels() {
                     Kind
                   </th>
                   <th scope="col">Sends to</th>
-                  {admin && (
-                    <th scope="col" className="w-24 text-end">
-                      Monitors
-                    </th>
-                  )}
-                  {admin && <th scope="col" className="w-48" />}
+                  <th scope="col" className="w-24 text-end">
+                    Monitors
+                  </th>
+                  <th scope="col" className="w-48">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -168,24 +158,22 @@ export function Channels() {
                     <td>{c.name}</td>
                     <td>{c.config.kind === 'email' ? 'Email' : 'Slack'}</td>
                     <td className="max-w-[32rem] truncate font-mono text-[12px]">{c.config.kind === 'email' ? c.config.to.join(', ') : c.config.hint}</td>
-                    {admin && <td className="text-end font-mono">{c.monitors}</td>}
-                    {admin && (
-                      <td className="whitespace-nowrap text-end">
-                        <button type="button" className="btn btn-ghost btn-xs" onClick={() => test(c)}>
-                          Send test
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-xs"
-                          onClick={() => (setError(null), setForm({ id: c.id, name: c.name, kind: c.config.kind, to: c.config.kind === 'email' ? c.config.to.join(', ') : '', url: '', hint: c.config.kind === 'slack' ? c.config.hint : undefined }))}
-                        >
-                          Edit
-                        </button>
-                        <button type="button" className="btn btn-ghost btn-xs text-error" onClick={() => remove(c)}>
-                          Delete
-                        </button>
-                      </td>
-                    )}
+                    <td className="text-end font-mono">{c.monitors}</td>
+                    <td className="whitespace-nowrap text-end">
+                      <button type="button" className="btn btn-ghost btn-xs" onClick={() => test(c)}>
+                        Send test
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        onClick={() => (setError(null), setForm({ id: c.id, name: c.name, kind: c.config.kind, to: c.config.kind === 'email' ? c.config.to.join(', ') : '', url: '', hint: c.config.kind === 'slack' ? c.config.hint : undefined }))}
+                      >
+                        Edit
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-xs text-error" onClick={() => remove(c)}>
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -197,5 +185,3 @@ export function Channels() {
   )
 }
 
-/** The public list in the admin table's shape: the summary stands in for the addresses. */
-const asAdminLike = (c: ChannelOption): AdminChannel => ({ id: c.id, name: c.name, config: c.kind === 'email' ? { kind: 'email', to: [c.summary] } : { kind: 'slack', hint: c.summary }, monitors: 0, createdAt: 0, updatedAt: 0 })

@@ -112,7 +112,7 @@ Keep seeded ranges to 60 minutes or less: rows are ingested now, and queries onl
 for late rows, so older backfilled rows only show up in windows that reach to within an hour of the seeding.
 
 ## Sending data
-Create a project and a key at `/projects`, then point any OTLP/HTTP exporter at your origin with the header
+Create a project and a key under Settings > Projects (`/settings/projects`), then point any OTLP/HTTP exporter at your origin with the header
 `Authorization: Bearer <key>`. [sending-data.md](sending-data.md) has the exporter settings, a Workers setup and some
 first monitors.
 

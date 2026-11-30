@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { movedPath } from '../../shared/settings'
 
 export type Route =
   | { name: 'home' }
@@ -24,8 +25,12 @@ export type Route =
   | { name: 'login' }
   | { name: 'verify' }
   | { name: 'notFound' }
+  | { name: 'redirect'; to: string }
 
-export function parse(path: string): Route {
+/** `search` is kept on a redirect from a moved page (`shared/settings.ts`). */
+export function parse(path: string, search = ''): Route {
+  const moved = movedPath(path, search)
+  if (moved) return { name: 'redirect', to: moved }
   path = path.replace(/\/+$/, '') || '/'
   if (path === '/') return { name: 'home' }
   if (path === '/explorer') return { name: 'explorer' }
@@ -43,14 +48,14 @@ export function parse(path: string): Route {
   if (path === '/tail') return { name: 'tail' }
   if (path === '/monitors') return { name: 'monitors' }
   if (path === '/monitors/new') return { name: 'monitorNew' }
-  if (path === '/monitors/channels') return { name: 'channels' }
   const mon = path.match(/^\/monitors\/([0-9a-f-]{36})(\/edit)?$/)
   if (mon) return mon[2] ? { name: 'monitorEdit', id: mon[1] } : { name: 'monitor', id: mon[1] }
-  if (path === '/projects') return { name: 'projects' }
-  const m = path.match(/^\/projects\/([a-z0-9-]+)$/)
+  if (path === '/settings/account') return { name: 'account' }
+  if (path === '/settings/users') return { name: 'adminUsers' }
+  if (path === '/settings/projects') return { name: 'projects' }
+  const m = path.match(/^\/settings\/projects\/([a-z0-9-]+)$/)
   if (m) return { name: 'project', slug: m[1] }
-  if (path === '/admin' || path === '/admin/users') return { name: 'adminUsers' }
-  if (path === '/account') return { name: 'account' }
+  if (path === '/settings/channels') return { name: 'channels' }
   if (path === '/cli') return { name: 'cliConfirm' }
   if (path === '/login') return { name: 'login' }
   if (path === '/auth/verify') return { name: 'verify' }
@@ -73,9 +78,9 @@ export function onLinkClick(e: React.MouseEvent<HTMLAnchorElement>) {
 }
 
 export function useRoute(): Route {
-  const [route, setRoute] = useState(() => parse(location.pathname))
+  const [route, setRoute] = useState(() => parse(location.pathname, location.search))
   useEffect(() => {
-    const on = () => setRoute(parse(location.pathname))
+    const on = () => setRoute(parse(location.pathname, location.search))
     window.addEventListener('popstate', on)
     return () => window.removeEventListener('popstate', on)
   }, [])

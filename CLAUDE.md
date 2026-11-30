@@ -68,10 +68,13 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
 - SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`,
   `/traces/:traceId`, `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
   `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
-  `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/monitors/channels`, `/account` (your CLI sessions),
-  `/cli` (confirms `houston login`: the user types the code), `/login`, `/auth/verify`. Admin only (others are sent to `/`): `/projects`,
-  `/projects/:slug` (settings and keys), `/admin/users` (also `/admin`). Query pages keep their state in the query
-  string (`shared/query/CLAUDE.md`).
+  `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/cli` (confirms `houston login`: the user types the code),
+  `/login`, `/auth/verify`. Settings (`/settings` opens `/settings/account`), with their own nav
+  (`components/SettingsLayout.tsx`): `/settings/account` (your CLI sessions); admin only (others are sent to
+  `/settings/account`): `/settings/users`, `/settings/projects`, `/settings/projects/:slug` (settings and keys),
+  `/settings/channels` (notification channels). The old `/account`, `/admin`, `/admin/users`, `/projects`,
+  `/projects/:slug` and `/monitors/channels` redirect there (`shared/settings.ts`). Query pages keep their state in the
+  query string (`shared/query/CLAUDE.md`).
 - `/api/*`: public `/api/auth/*`; everything else needs a session cookie or a CLI token (Bearer); `/api/admin/*` 404s
   for non-admins; query, monitor and tail routes take `?project=<id|slug>`; `/api/cube/*` takes an optional
   `X-Houston-Project` header instead (none = every project); `POST /api/cube/agent/chat` is the notebook agent (SSE).

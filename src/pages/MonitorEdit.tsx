@@ -14,6 +14,7 @@ import { type ChannelOption, type Monitor } from '../lib/monitors'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../shared/query/responses'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
+import { useSession } from '../store/session'
 
 const HOURS = [1, 3, 6, 24]
 
@@ -53,6 +54,7 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
   const [testing, setTesting] = useState(false)
   const [tested, setTested] = useState<{ r: MonitorTestResponse } | { error: unknown } | null>(null)
   const channels = useAsync('channels', (signal) => api<{ channels: ChannelOption[] }>('/channels', { signal }))
+  const admin = !!useSession((s) => s.user?.isAdmin)
 
   const { spec, problem: problemCode } = draftToSpec(d)
   const problem = problemCode && PROBLEM[problemCode]
@@ -253,20 +255,25 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
         </section>
 
         <section className="panel p-3" aria-labelledby="mn">
-          <h2 id="mn" className="mb-2 font-semibold">
-            Notify
-          </h2>
+          <div className="mb-2 flex items-baseline gap-3">
+            <h2 id="mn" className="font-semibold">
+              Notify
+            </h2>
+            {admin ? (
+              <a className="link text-[12px]" href="/settings/channels" onClick={onLinkClick}>
+                Manage channels
+              </a>
+            ) : (
+              <span className="text-muted text-[12px]">Channels are set up by an admin.</span>
+            )}
+          </div>
           {channels.loading && !channels.data ? (
             <Loading />
           ) : channels.error ? (
             <ErrorState error={channels.error} onRetry={channels.reload} />
           ) : !channels.data?.channels.length ? (
             <p className="text-muted">
-              No channels yet. An admin can add email or Slack channels under{' '}
-              <a className="link" href="/monitors/channels" onClick={onLinkClick}>
-                Channels
-              </a>
-              . Without one, the monitor still records its state and events.
+              No channels yet{admin ? ': add an email list or a Slack webhook under Manage channels' : ''}. Without one, the monitor still records its state and events.
             </p>
           ) : (
             <fieldset className="flex flex-wrap gap-x-5 gap-y-1.5">
