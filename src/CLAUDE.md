@@ -38,9 +38,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   notebook's scope and opens it. `?ask=` is read once, passed as `initialPrompt` and removed from the URL (replace).
   `CubeRoot` passes `translations` so drizzle-cube's notebook copy uses houston's words (no "AI" wording).
   Markdown cards (`.dc-markdown-content`) are restyled dense in `index.css`: 13px body, headings in body ink.
-  `CubeRoot` runs `lib/external-images.ts` while mounted: an `<img>` from another origin (`shared/external-images.ts`)
-  is hidden, its src removed, and a "[image: host]" link put after it (drizzle-cube's markdown has no `img` override;
-  the CSP's `img-src 'self' data:` has already blocked the load).
+  Images from other origins in its markdown are blocked by the CSP (`img-src 'self' data:`, `public/_headers`).
 - `Explorer.tsx` (`/explorer`): logs or spans, the top bar's time range (presets + absolute local time), filter chips (fields from the columns
   plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a
   histogram (stacked by severity or status in state colours, drag to zoom, run in parallel with the rows), the dense
