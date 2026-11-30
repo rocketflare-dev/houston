@@ -45,9 +45,15 @@ describe('dateRange', () => {
 })
 
 describe('requestWindow', () => {
-  it('defaults to the last 24 h, rounded out to the minute', () => {
+  it('defaults to the last 24 h, rounded out to 5 minutes', () => {
     const now = NOW + 12_345
-    expect(requestWindow([{ measures: ['Logs.count'] }], none, now)).toEqual({ from: NOW - 86400_000, to: NOW + 60_000 })
+    expect(requestWindow([{ measures: ['Logs.count'] }], none, now)).toEqual({ from: NOW - 86400_000, to: NOW + 300_000 })
+  })
+
+  it('takes 30 days whatever the step adds; more is refused', () => {
+    const w = requestWindow([{}], new URLSearchParams({ last: '30d' }), NOW + 12_345)
+    expect(w.to - w.from).toBeGreaterThan(30 * 86400_000)
+    expect(() => requestWindow([{ timeDimensions: [{ dimension: 'Logs.ts', dateRange: 'last 31 days' }] }], none, NOW)).toThrow(WindowError)
   })
 
   it('uses ?from&to or ?last when the queries state no range', () => {

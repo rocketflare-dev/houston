@@ -23,19 +23,22 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
 - `url.ts`: page state ↔ query string, so a search is shareable and back/forward replays it. `project`, `signal`
   (default per page), `last` or `from`+`to` (epoch ms), repeated `f=field~op~<JSON value>`, `q` (free text),
   `agg=fn[:field]`, `by=a,b`, `all=1` (Traces: every span, not only roots). Trace pages use
-  `?project=&ts=<hint ms>&span=<id>`; Services `?window=`; the Tail only `project`, `signal`, `f`, `q`. Anything that
+  `?project=&ts=<hint ms>&span=<id>[&dur=<root ms>]` (`traceHref` / `parseTraceSearch`: `dur` only from a root span,
+  then the lookup searches the root's minutes; `rootsWindow`: the span a page of roots covers, for the errors lookup); Services `?window=`; the Tail only `project`, `signal`, `f`, `q`. Anything that
   doesn't parse is dropped, never thrown. Also the queries built from state (`rowsQuery`, `aggQuery`,
   `histogramQuery`), filter helpers, `parseValueInput` (the typed value box), `tailHref` / `explorerHref` (the Explorer lives at
   `EXPLORER_PATH`, `/explorer`; `legacyExplorerRedirect` maps an old `/?<state>` link there, keeping only `EXPLORER_KEYS`).
 - `range.ts`: the app-wide range: `rangeFromSearch` / `withRange` (URL ⇄ range, null when none), `pickRange` (the
   URL's range wins and is remembered; without one, the remembered range is filled in), `parseStoredRange` /
   `storeRange` (`{v:1, range}`; anything else gives `DEFAULT_RANGE`), `servicesWindow` (relative only, ≤ 7d),
-  `snapWindow` (rounded out to the minute: the cube window) and `rangeHint` (that window as ISO strings: a dashboard's
-  `dateRangeHint`).
+  `snapWindow` (rounded out to its step by length, `windowStepMs`: ≤ 1 h the minute, ≤ 24 h 5 min, else the hour; the
+  cube window, whose cache TTL is that step, `snappedStepMs`) and `rangeHint` (that window as ISO strings: a
+  dashboard's `dateRangeHint`).
 - `cli-filters.ts`: the CLI's `field<op>value` syntax ↔ filters (`.claude/rules/cli.md`).
 - `match.ts`: the AST's filters and search on one flattened row, for the live tail, with the compiler's semantics: SQL
   nulls; json values typed as Basin extracts them (numeric strings and inf/nan read as numbers, NaN sorts highest,
-  "true"/"false" as booleans); code-point string order; timestamps by instant.
+  "true"/"false" as booleans); a json column over `JSON_GET_MAX_BYTES` (2000, its JSON text in UTF-8) reads as absent,
+  as the compiler's guarded reads do; code-point string order; timestamps by instant.
 - `match.fixtures.ts`: the parity fixtures (below).
 
 ## Invariants

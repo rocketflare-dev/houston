@@ -2,7 +2,7 @@
 // Input is a validated AST (shared/query/ast.ts) and the session's project; every query gets the project, the ts window,
 // the __ingest_ts window and a capped LIMIT. Identifiers are double-quoted, literals typed and escaped, timestamps
 // RFC3339 with Z.
-import { COLUMNS, JSON_COLUMNS, MAX_LIMIT, parseField, resolveRange, SEARCH_COLUMN, STREAM, type AggFn, type FieldRef, type Filter, type Query, type Signal } from '../../../shared/query/ast.ts' // .ts: scripts/explain.ts loads this under node
+import { COLUMNS, JSON_COLUMNS, JSON_GET_MAX_BYTES, MAX_LIMIT, parseField, resolveRange, SEARCH_COLUMN, STREAM, type AggFn, type FieldRef, type Filter, type Query, type Signal } from '../../../shared/query/ast.ts' // .ts: scripts/explain.ts loads this under node
 
 /**
  * Rows land in __ingest_ts order, not ts order: exporters batch and clocks skew (rows ingested a little before their
@@ -14,8 +14,12 @@ export const INGEST_MARGIN = { beforeMs: 10 * 60_000, afterMs: 60 * 60_000 } as 
 export const HARD_LIMIT = 10_000
 export const FACET_LIMIT = 20
 export const TRACE_LIMIT = 5000
-/** A trace lookup searches ± this around the time hint. */
+/** A trace lookup searches ± this around a time hint (a span's or log's ts). */
 export const TRACE_WINDOW_MS = 60 * 60_000
+/** Given the root span's ts and duration, a lookup searches [ts − before, ts + duration + after): skew, late children. */
+export const TRACE_ROOT_PAD = { beforeMs: 2 * 60_000, afterMs: 5 * 60_000 } as const
+/** A root duration a trace lookup takes (longer: pass a hint only). */
+export const TRACE_ROOT_MAX_MS = 24 * 60 * 60_000
 
 export type Ctx = { projectId: string; now: number; namespace: string }
 export type Compiled = { sql: string; from: number; to: number }
@@ -44,12 +48,17 @@ export const table = (signal: Signal, ns: string) => {
 }
 
 // --- field expressions ---
+export { JSON_GET_MAX_BYTES }
+/** A json read on `col` (SQL), NULL when the document is over JSON_GET_MAX_BYTES: Basin would fail the whole query. */
+export const guardJson = (col: string, read: string) => `CASE WHEN octet_length(${col}) <= ${JSON_GET_MAX_BYTES} THEN ${read} END`
+
 type Want = 'string' | 'number' | 'bool' | 'text'
 /** A field as SQL. json fields are extracted by the type the caller wants ('text' = any value as text, for grouping). */
 function expr(ref: FieldRef, want: Want = 'string'): string {
   if (ref.kind === 'column') return ident(ref.name)
   const fn = { string: 'json_get_str', number: 'json_get_float', bool: 'json_get_bool', text: 'json_as_text' }[want]
-  return `${fn}(${ident(ref.column)}, ${str(ref.key)})`
+  const col = ident(ref.column)
+  return guardJson(col, `${fn}(${col}, ${str(ref.key)})`)
 }
 const field = (signal: Signal, f: string): FieldRef => {
   const ref = parseField(signal, f)
@@ -62,7 +71,11 @@ function filterSql(signal: Signal, f: Filter): string {
   const ref = field(signal, f.field)
   if (f.op === 'exists') {
     const present = f.value !== false
-    if (ref.kind === 'json') return `${present ? '' : 'NOT '}json_contains(${ident(ref.column)}, ${str(ref.key)})`
+    if (ref.kind === 'json') {
+      // an oversized document has no keys, as a missing one (json_contains(NULL, k) is false)
+      const col = ident(ref.column)
+      return `${present ? '' : 'NOT '}COALESCE(${guardJson(col, `json_contains(${col}, ${str(ref.key)})`)}, FALSE)`
+    }
     return `${ident(ref.name)} IS ${present ? 'NOT ' : ''}NULL`
   }
   const v = f.value!
@@ -213,11 +226,16 @@ export function compileFacet(q: Pick<Query, 'signal' | 'timeRange' | 'filters' |
 
 export const TRACE_ID_RE = /^[0-9a-f]{32}$/
 
-/** Every span of one trace, ± TRACE_WINDOW_MS around a time hint (a span's or log's ts). */
-export function compileTrace(traceId: string, aroundMs: number, ctx: Ctx): Compiled {
+/**
+ * Every span of one trace. With the root span's duration (`atMs` is then the root's ts) the window is the root's
+ * [ts − TRACE_ROOT_PAD.before, ts + duration + TRACE_ROOT_PAD.after); otherwise ± TRACE_WINDOW_MS around the hint.
+ */
+export function compileTrace(traceId: string, atMs: number, ctx: Ctx, rootDurationMs?: number): Compiled {
   if (!TRACE_ID_RE.test(traceId)) throw new CompileError('bad trace id')
-  const from = aroundMs - TRACE_WINDOW_MS
-  const to = Math.min(aroundMs + TRACE_WINDOW_MS, ctx.now + 60_000)
+  if (rootDurationMs !== undefined && !(rootDurationMs >= 0 && rootDurationMs <= TRACE_ROOT_MAX_MS)) throw new CompileError('bad root duration')
+  const root = rootDurationMs !== undefined
+  const from = root ? atMs - TRACE_ROOT_PAD.beforeMs : atMs - TRACE_WINDOW_MS
+  const to = Math.min(root ? Math.ceil(atMs + rootDurationMs + TRACE_ROOT_PAD.afterMs) : atMs + TRACE_WINDOW_MS, ctx.now + 60_000)
   const w = [...scope(ctx, from, to), `${ident('trace_id')} = ${str(traceId)}`]
   return { from, to, sql: `SELECT ${selectRows('spans')}\nFROM ${table('spans', ctx.namespace)}\nWHERE ${w.join('\n  AND ')}\nORDER BY ${ident('ts')} ASC\n${limit(TRACE_LIMIT, TRACE_LIMIT)}` }
 }
@@ -227,13 +245,17 @@ export const TRACE_ERRORS_MAX = 200
 /** Child spans can start after their root's window ends: the lookup reaches this far past it. */
 export const TRACE_ERRORS_PAD_MS = 5 * 60_000
 
-/** Of these traces, the ones with an ERROR span in [from, to + pad): one row per trace id. */
-export function compileTraceErrors(traceIds: string[], range: { from: number; to: number }, ctx: Ctx): Compiled {
+/**
+ * Of these traces, the ones with an ERROR span in [from, to + pad): one row per trace id. `roots` is the span of the
+ * listed root spans (`rootsWindow`, shared/query/url.ts: the earliest root's ts to the latest root's end), not the
+ * page's range, so a narrow page of traces scans only their minutes.
+ */
+export function compileTraceErrors(traceIds: string[], roots: { from: number; to: number }, ctx: Ctx): Compiled {
   const ids = [...new Set(traceIds)]
   if (!ids.length || ids.length > TRACE_ERRORS_MAX) throw new CompileError(`1 to ${TRACE_ERRORS_MAX} trace ids`)
   if (ids.some((id) => !TRACE_ID_RE.test(id))) throw new CompileError('bad trace id')
-  const { from } = range
-  const to = range.to + TRACE_ERRORS_PAD_MS
+  const { from } = roots
+  const to = roots.to + TRACE_ERRORS_PAD_MS
   const w = [...scope(ctx, from, to), `${ident('status')} = 'ERROR'`, `${ident('trace_id')} IN (${ids.map(str).join(', ')})`]
   return { from, to, sql: `SELECT ${ident('trace_id')}\nFROM ${table('spans', ctx.namespace)}\nWHERE ${w.join('\n  AND ')}\nGROUP BY 1\n${limit(ids.length, TRACE_ERRORS_MAX)}` }
 }

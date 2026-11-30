@@ -69,8 +69,9 @@ houston agg error_ratio --signal spans --by service
 houston histogram --since 1h                                # stacked by severity (logs) or status (spans)
 houston facets http_route --signal spans --window 24h
 houston services --window 1h
-houston trace <trace id> --ts <time of one of its rows>
-houston trace-errors <id> <id> … --since 1h
+houston trace <trace id> --ts <time of one of its rows>       # ± 1 h around it
+houston trace <trace id> --ts <root ts> --dur <root ms>      # a root span: 2 min before it to 5 min past its end
+houston trace-errors <id> <id> … --since 1h                  # --since/--from/--to: where their roots are
 ```
 
 Filters are arguments of the form `field<op>value`:
@@ -92,7 +93,7 @@ lists them), `attr.<key>` and `res.<key>`; promoted OpenTelemetry keys map to th
 typed by the text: `42` is a number, `true` a boolean, `"42"` a string. Other words are the free-text search (body for
 logs, name for spans), or use `--search`.
 
-`houston trace` prints a text waterfall. Each row starts with a one-character span type: `D` database, `A` AI,
+`houston trace` prints a text waterfall; `--dur` without `--ts` exits 4. Each row starts with a one-character span type: `D` database, `A` AI,
 `H` HTTP in, `→` HTTP out, `Q` queue, `C` cron, `R` RPC, `·` internal.
 
 Time: `--since 15m` (the default), or `--from` / `--to` as ISO times, epoch ms or durations ago (`--from 2h --to 1h`).
@@ -146,7 +147,8 @@ query covers every project (the profile's project is not used here); with it, on
 4). Metrics: filter on `name`, then `valueAvg` / `valueLast` for gauges, `valueSum` for delta sums, `valueLast` for
 cumulative sums, `histogramCount` / `histogramSum` / `histogramAvg` for histograms (`histogramAvgMs` for durations
 in seconds; `tokens` and `cost`, in USD, for the Workers client's gen_ai metrics). Span durations are milliseconds.
-Results are cached on the server for `CUBE_CACHE_TTL_S` (default 60 s; `results[0].cache.hit` in `--json` says when one was); `--no-cache` skips it.
+Results are cached on the server by the window's length (1 min up to 1 h, 5 min up to 24 h, else 1 h; or
+`CUBE_CACHE_TTL_S`); `results[0].cache.hit` in `--json` says when one was; `--no-cache` skips it.
 
 ## Dashboards and notebooks
 
@@ -183,7 +185,7 @@ houston saved save "5xx" spans 'http_status>=500' --since 1h
 houston saved run 5xx
 houston monitors test --signal spans 'kind=SERVER' --agg error_ratio --by service --threshold 0.02   # saves nothing
 houston monitors create --name "Server errors" --signal spans 'kind=SERVER' --agg error_ratio --by service \
-  --threshold 0.02 --window 5m --channel <id>
+  --threshold 0.02 --window 5m --channel <id>                 # --window and --every default to 5m
 houston monitors edit <id> --threshold 0.05                   # only the flags given change
 houston monitors mute <id> --for 2h
 houston monitors series <id> --hours 6

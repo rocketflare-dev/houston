@@ -12,14 +12,19 @@
   series field outside `LOW_CARDINALITY` (severity, status, kind, type, http_method, temporality) gets a top-
   `TOP_SERIES` (8, by rows) CTE joined back, rows outside it summed as `other: true`, so the LIMIT never drops buckets;
   it costs a second scan and the response says `topN`.
-- `compileFacet` (top `FACET_LIMIT` 20), `compileTrace` (± `TRACE_WINDOW_MS` 1 h around a hint, ≤ 5000 spans),
-  `compileTraceErrors` (≤ 200 trace ids, window + 5 min: the ones with an ERROR span), `compileServices` (spans RED +
+- `compileFacet` (top `FACET_LIMIT` 20), `compileTrace` (± `TRACE_WINDOW_MS` 1 h around a hint, or, given the root
+  span's duration, `[root ts − 2 min, root end + 5 min)` (`TRACE_ROOT_PAD`, duration ≤ 24 h); ≤ 5000 spans),
+  `compileTraceErrors` (≤ 200 trace ids; the window is the listed roots' span, earliest root ts to latest root end,
+  + `TRACE_ERRORS_PAD_MS` 5 min: the ones with an ERROR span), `compileServices` (spans RED +
   log counts, two queries run together, ≤ 200 services).
 - `filterClauses` is exported for the matcher parity test.
 
 ## Semantics
 - A json field (`attr.` / `res.`) is extracted by the filter value's type: `json_get_str|float|bool`; grouping and
-  facets use `json_as_text`; `exists` uses `json_contains`.
+  facets use `json_as_text`; `exists` uses `json_contains`. Every read goes through `guardJson`:
+  `CASE WHEN octet_length(col) <= 2000 THEN … END` (`JSON_GET_MAX_BYTES`, `shared/query/ast.ts`), because Basin fails
+  the whole query on a json argument over 2000 bytes; an oversized column reads as absent (`exists` is
+  `COALESCE(…, FALSE)`, like a missing document), and the matcher agrees (fixtures `big attr …`).
 - `neq` / `not_in` match absent fields (`IS NULL OR …`); `contains` is case-insensitive; timestamps compare as
   `TIMESTAMP '…Z'`.
 - Aggs: count, count_distinct (`approx_distinct`), avg/min/max/sum, p50/p90/p95/p99 (`approx_percentile_cont`),
@@ -29,8 +34,8 @@
 ## Callers
 `worker/query.ts` (`run()` records `query_stats`, maps `BasinError` / `CompileError`), `worker/monitors.ts` and
 `worker/lib/monitors/run.ts`, `worker/lib/ask/context.ts`. Routes (session, `?project=` on each):
-`POST /api/query`, `POST /api/query/histogram`, `GET /api/traces/:traceId?ts=`, `POST /api/traces/errors`
-`{ traceIds, from, to }`, `GET /api/facets/:field?signal=&window=` (D1 `facet_cache`, 5 min per project + signal + field
+`POST /api/query`, `POST /api/query/histogram`, `GET /api/traces/:traceId?ts=[&dur=]` (`dur`: the root's ms, needs `ts`; bad → 400 `invalid_duration`),
+`POST /api/traces/errors` `{ traceIds, from, to }` (from/to: the roots' span), `GET /api/facets/:field?signal=&window=` (D1 `facet_cache`, 5 min per project + signal + field
 + window), `GET /api/services?window=` (≤ 7d), `GET|POST /api/saved-queries`, `PATCH|DELETE /api/saved-queries/:id`
 (per project, shared by everyone).
 

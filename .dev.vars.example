@@ -19,8 +19,9 @@ AI_MODEL=@cf/mistralai/mistral-small-3.1-24b-instruct
 NOTEBOOK_MODEL=@cf/deepseek-ai/deepseek-v4.1-flash-1017
 # questions per user per minute, for POST /api/query/ask and for notebooks each (default 20)
 ASK_RATE_PER_MIN=20
-# seconds a cube result (/api/cube) stays cached in the CACHE KV (default 60, KV's minimum)
-CUBE_CACHE_TTL_S=60
+# seconds a cube result (/api/cube) stays cached in the CACHE KV, for every window (empty: by the window's length,
+# 1 min up to 1 h, 5 min up to 24 h, else 1 h; 60 is KV's minimum)
+CUBE_CACHE_TTL_S=
 # Google sign-in: OAuth client id and secret, and the Workspace domains allowed in (comma-separated). Any blank = off.
 # Register http://localhost:5299/api/auth/google/callback as a redirect URI on the client.
 GOOGLE_CLIENT_ID=

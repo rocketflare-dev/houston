@@ -72,7 +72,7 @@ export function registerCube(program: Command) {
   cube
     .command('query <query>')
     .description('run a query: houston cube query \'{"measures":["Spans.p95DurationMs"],"dimensions":["Spans.service"],"timeDimensions":[{"dimension":"Spans.ts","dateRange":"last 7 days"}]}\'')
-    .option('--no-cache', 'run it on Basin even if a cached result (≤ CUBE_CACHE_TTL_S old, default 60 s) exists')
+    .option('--no-cache', 'run it on Basin even if a cached result exists (kept 1 min to 1 h, by window length)')
     .action(
       act(async (ctx, arg: string, o: { cache: boolean }) => {
         const query = await readQuery(arg)

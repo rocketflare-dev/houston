@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { COMPARISON_LABEL, COMPARISONS, formatValue, formatWindow, INTERVALS, RENOTIFY, thresholdUnit, WINDOWS, type Comparison, type MonitorSignal } from '../../shared/monitors'
+import { COMPARISON_LABEL, COMPARISONS, DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, formatValue, formatWindow, INTERVALS, RENOTIFY, thresholdUnit, WINDOWS, type Comparison, type MonitorSignal } from '../../shared/monitors'
 import { formatBytes, formatMs, formatTime } from '../../shared/format'
 import { parseField, type AggFn, type Filter } from '../../shared/query/ast'
 import { parseState } from '../../shared/query/url'
@@ -51,8 +51,8 @@ function draftFromUrl(search: string): Draft {
     op: 'gt',
     threshold: agg.fn === 'error_ratio' ? '1' : '',
     recovery: '',
-    windowMs: 5 * 60_000,
-    intervalMs: 60_000,
+    windowMs: DEFAULT_WINDOW_MS,
+    intervalMs: DEFAULT_INTERVAL_MS,
     renotifyMs: null,
     enabled: true,
     channelIds: [],

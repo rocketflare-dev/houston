@@ -147,6 +147,18 @@ describe('histogram, traces, facets, services', () => {
     expect((await b(`/traces/${TRACE}?project=one&ts=soon`)).status).toBe(400)
   })
 
+  it('trace: with the root span\'s duration, searches just the root\'s minutes; 400 for a bad duration', async () => {
+    const root = Date.parse('2026-11-28T10:00:00Z')
+    expect((await b(`/traces/${TRACE}?project=one&ts=${root}&dur=1500`)).status).toBe(200)
+    expect(lastSql()).toContain(`"ts" >= TIMESTAMP '2026-11-28T09:58:00.000Z'`)
+    expect(lastSql()).toContain(`"ts" < TIMESTAMP '2026-11-28T10:05:01.500Z'`)
+    const n = basin.queries.length
+    for (const dur of ['-1', 'x', String(2 * 86400_000)]) expect((await b(`/traces/${TRACE}?project=one&ts=${root}&dur=${dur}`)).status).toBe(400)
+    // a duration without the root's ts means nothing
+    expect((await b(`/traces/${TRACE}?project=one&dur=10`)).status).toBe(400)
+    expect(basin.queries.length).toBe(n)
+  })
+
   it('facets: top values, cached 5 minutes per project, signal, field and window', async () => {
     const first = await (await b('/facets/service?project=one&signal=logs&window=1h')).json()
     expect(first).toMatchObject({ cached: false, values: [{ value: 'api', count: 10 }, { value: 'web', count: 4 }] })

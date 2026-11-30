@@ -8,7 +8,8 @@ Monitors: a threshold on an aggregate, per group, checked by the cron. The model
 ## Spec (`monitorSpecSchema`)
 Logs or spans, filters, search, agg (any AST fn), optional single `groupBy` (each value alerts on its own; the worst
 `MAX_GROUPS` 20 by value are checked), op gt|gte|lt|lte, threshold, optional `recovery` (hysteresis), `windowMs` from
-`WINDOWS` (1m–24h, histogram bucket sizes), `intervalMs` from `INTERVALS`, optional `renotifyMs`, enabled, ≤ 10
+`WINDOWS` (1m–24h, histogram bucket sizes), `intervalMs` from `INTERVALS` (a new monitor, in the form and the CLI:
+`DEFAULT_WINDOW_MS` and `DEFAULT_INTERVAL_MS`, both 5 min), optional `renotifyMs`, enabled, ≤ 10
 channelIds. Validated through `querySchema`, fields canonicalised.
 
 ## States (per group)
@@ -21,13 +22,14 @@ channelIds. Validated through `querySchema`, fields canonicalised.
   flaps or re-alerts, and recovery is silent unless a group changes. Editing what a monitor measures resets its groups.
 
 ## The cron (`run.ts`)
-Due = enabled and `next_eval_at <= now`, oldest first, ≤ 50 per run, 5 at a time, no new start after 40 s; each is
+Due = enabled and `next_eval_at <= now`, oldest first, ≤ 200 per run (`MAX_PER_RUN`), 15 at a time (`CONCURRENCY`), no
+new start after 40 s (`BUDGET_MS`); each is
 claimed (`next_eval_at` moved to the next interval boundary) before it runs. Window `[to − window, to)`, `to` = the
 minute − `EVAL_LAG_MS` (3 min, the one freshness constant). Basin cost goes to `query_stats` (`monitor`,
 `monitor_series`). Notices of one evaluation go out as one message per channel in `waitUntil`: email via Resend (no
 key: logged as `[dev] monitor email …`), Slack via the incoming webhook (10 s timeout). Messages (`formatNotices`)
 link to the Explorer over the window and to the monitor, never a secret. New and edited monitors are due at once.
-`alert_events` older than 90 days are pruned once an hour. Dev: trigger the cron with the `curl` in the root `CLAUDE.md`.
+`alert_events` older than 90 days and `query_stats` older than 30 days (`pruneQueryStats`) are pruned once an hour. Dev: trigger the cron with the `curl` in the root `CLAUDE.md`.
 
 ## API (session; `?project=` on each; any signed-in user edits monitors)
 `GET|POST /api/monitors`, `GET|PUT|DELETE /api/monitors/:id`, `POST /:id/mute` `{forMs?}` (absent = until unmuted),

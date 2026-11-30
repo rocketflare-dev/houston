@@ -25,7 +25,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `--series-1…8` and toggles `.dark` on `<html>` with the theme. Its `features` (read once per mount): no debug
   button, no date-range filters (`dateRangeFilter: false`), unscaled and editable from a 1024 px canvas
   (`desktopMinWidth`), and `autoGranularity`: the canvas passes `dateRangeHint` (`rangeHint`, the top bar's range
-  resolved and snapped to the minute as the server does, once per range) and drizzle-cube picks each time chart's
+  resolved and snapped as the server does (`snapWindow`: to the minute up to 1 h, 5 min up to 24 h, else the hour), once per range) and drizzle-cube picks each time chart's
   granularity from it (≤ 2 h minute, ≤ 2 d hour, ≤ 60 d day); the saved `granularity` is only the default. Time
   series come back gap-filled to the window from the server (`worker/lib/cube/CLAUDE.md`), so empty buckets are zeros. The rail's Dashboards link opens the last one
   (`lib/dashboards.ts`, localStorage `hs:dashboard`).
@@ -48,8 +48,9 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   range is resolved once per run (`useResolvedRange`) so rows and histogram agree. Buttons: Tail this query, Create
   monitor.
 - `Traces.tsx` (`/traces`): root spans by default (`parent_span_id` absent) with a status histogram; after the list one
-  `/api/traces/errors` lookup marks traces holding an ERROR span below an OK root; a row opens `/traces/:id?ts=` (the
-  time hint is always sent).
+  `/api/traces/errors` lookup (over the listed roots' minutes, `rootsWindow`; the page's range with every span listed)
+  marks traces holding an ERROR span below an OK root; a row opens `/traces/:id?ts=` (`traceHref`: the time hint is
+  always sent, and a root span adds `&dur=`, its duration in ms, so the trace lookup searches only its minutes).
 - `Trace.tsx`: the waterfall (`shared/waterfall.ts`: nested by parent, orphans as roots, collapse, error outline,
   self time hatched) with span types (`shared/span-types.ts`: `spanCategory` by semconv and kind, icon and
   `--span-*` tint per type, a muted suffix such as the model and tokens or the route and status). "Colour by" Type

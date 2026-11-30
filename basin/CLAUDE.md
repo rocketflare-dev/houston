@@ -6,7 +6,8 @@ in the Worker). Today `logs_v1`, `spans_v1`, `metrics_v1`, tables `<namespace>.<
 
 ## Who reads these
 - `scripts/basin-setup.ts` creates, idempotently, the R2 bucket, its Basin Catalog (with compaction), and per signal
-  the stream, the sink and the pipeline. With `--prefix houston_` it prefixes stream, sink and pipeline names (they're
+  the stream, the sink and the pipeline, then enables snapshot expiration on each table (`--snapshot-days` 7,
+  `--snapshot-retain` 50; a table that doesn't exist yet is reported and set on the next run). With `--prefix houston_` it prefixes stream, sink and pipeline names (they're
   account-wide) and rewrites them in the SQL; tables keep their names. It prints the stream ids for `deploy.jsonc` (or
   `DEV_STREAM_*` in `.dev.vars`).
 - `shared/otlp/schema.ts` imports the schema files: they drive ingest validation (`shared/otlp/validate.ts`) and the
@@ -18,6 +19,8 @@ in the Worker). Today `logs_v1`, `spans_v1`, `metrics_v1`, tables `<namespace>.<
   file.
 - The catalog sink can't partition by `project_id` (only Basin's day partition on `__ingest_ts`): one shared table per
   signal, so every query filters by project (`.claude/rules/query.md`). Compaction is catalog-level, 128 MB target.
+- Retention is snapshot expiry only (per table: older than 7 days, the last 50 kept), so time travel reaches back about
+  a week; rows themselves are never deleted.
 - Timestamps are stored to the millisecond (finer is truncated); `json` columns take objects and arrays; `null` is
   stored as null, so ingest omits absent fields instead.
 - Metric columns are named `type`, `value`, `count`, `sum`, `min`, `max`: the compiler double-quotes every identifier.

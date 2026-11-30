@@ -28,7 +28,9 @@ paths:
 - Child rows reference their project or user with `ON DELETE CASCADE`.
 - A schema change is a new numbered file `migrations/NNNN_<what>.sql` with a comment per table. Never edit an
   applied migration. Apply with `npm run db:migrate:local` / `db:migrate:remote`.
-- Retention is done by the code that writes: `alert_events` 90 days, `ask_calls` 30 days, pruned as they're written.
+- Retention is done by the code that writes: `alert_events` 90 days, `ask_calls` 30 days, pruned as they're written;
+  `query_stats` 30 days, pruned hourly by the cron (`pruneQueryStats`, `worker/lib/basin.ts`: oldest ids first, ≤ 10
+  statements of ≤ 5000 rows, each reading only the next 5000 ids, since there is no index on `at`).
 
 ## Tables
 | Migration | Table | What |

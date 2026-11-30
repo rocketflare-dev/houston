@@ -1,7 +1,7 @@
 // What every cube shares: the scoped base query, the project dimensions, ts, the resource columns and json reads.
 import { sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import type { Dimension, Measure, QueryContext } from 'drizzle-cube/server'
-import { str } from '../../query/compile'
+import { JSON_GET_MAX_BYTES, str } from '../../query/compile'
 import { projectCase, scopedWhere, type CubeContext } from '../scope'
 import type { SignalTable } from '../tables'
 
@@ -12,12 +12,10 @@ export const scopedSql = (t: SignalTable) => (ctx: QueryContext) => ({ from: t, 
 
 type Kind = 'string' | 'number' | 'boolean'
 
-/** Basin's `json_get_*` refuse an argument over this many bytes, failing the whole query (measured; not configurable). */
-export const JSON_GET_MAX_BYTES = 2000
-
 /**
  * One key of a json column, read as Basin types it (`json_get_str|float|bool`); keys are flat (`http.route`). A row
- * whose json is over `JSON_GET_MAX_BYTES` reads as NULL rather than failing the query.
+ * whose json is over `JSON_GET_MAX_BYTES` reads as NULL rather than failing the query: compile.ts `guardJson`, with
+ * drizzle rendering the column.
  */
 export function jsonGet(col: AnyColumn, key: string, kind: Kind = 'string'): SQL {
   const fn = { string: 'json_get_str', number: 'json_get_float', boolean: 'json_get_bool' }[kind]

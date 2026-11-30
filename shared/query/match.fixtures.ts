@@ -47,6 +47,19 @@ export const SPAN: Row = {
 
 export const METRIC: Row = { project_id: 'p1', ts: '2026-11-28T12:00:00.000Z', service: 'api', name: 'http.server.requests', type: 'sum', monotonic: true, value: 41, attributes: { 'http.route': '/cart' } }
 
+/** attributes whose JSON text is exactly `bytes` long in UTF-8 (`fill` is one character of `width` bytes). */
+const sizedAttributes = (bytes: number, fill = 'x', width = 1): Row => {
+  const base = { 'user.id': 'u-42', 'retry.count': 3, pad: '' }
+  const room = bytes - JSON.stringify(base).length
+  return { ...base, pad: fill.repeat(Math.floor(room / width)) + 'x'.repeat(room % width) }
+}
+/** attributes over Basin's json limit (JSON_GET_MAX_BYTES): every read of them is as if absent. resource still reads. */
+export const BIG_LOG: Row = { ...LOG, attributes: sizedAttributes(2001) }
+/** At the limit: read. */
+const EDGE_LOG: Row = { ...LOG, attributes: sizedAttributes(2000) }
+/** Under 2000 UTF-16 units but over 2000 UTF-8 bytes: bytes count. */
+const WIDE_LOG: Row = { ...LOG, attributes: sizedAttributes(2001, 'é', 2) }
+
 const log = (name: string, filters: QueryInput['filters'], match: boolean, row: Row = LOG): MatchFixture => ({ name, signal: 'logs', row, filters, match })
 const nan = (name: string, filters: QueryInput['filters'], match: boolean): MatchFixture => ({ ...log(name, filters, match), noSqlite: true })
 
@@ -135,6 +148,17 @@ export const FIXTURES: MatchFixture[] = [
   { name: 'search body, miss', signal: 'logs', row: LOG, search: 'refused', match: false },
   { name: 'search, no body', signal: 'logs', row: BARE_LOG, search: 'web', match: false },
   { name: 'search with filters', signal: 'logs', row: LOG, search: 'payment', filters: [{ field: 'http_status', op: 'gte', value: 500 }], match: true },
+  // json over the size limit reads as absent
+  log('big attr eq', [{ field: 'attr.user.id', op: 'eq', value: 'u-42' }], false, BIG_LOG),
+  log('big attr neq matches', [{ field: 'attr.user.id', op: 'neq', value: 'u-1' }], true, BIG_LOG),
+  log('big attr number gt', [{ field: 'attr.retry.count', op: 'gt', value: 1 }], false, BIG_LOG),
+  log('big attr exists', [{ field: 'attr.user.id', op: 'exists', value: true }], false, BIG_LOG),
+  log('big attr exists false matches', [{ field: 'attr.user.id', op: 'exists', value: false }], true, BIG_LOG),
+  log('big attr not_in matches', [{ field: 'attr.user.id', op: 'not_in', value: ['u-42'] }], true, BIG_LOG),
+  log('big attr, small resource still reads', [{ field: 'res.cloud.region', op: 'eq', value: 'eu-west-1' }], true, BIG_LOG),
+  log('attr at the limit reads', [{ field: 'attr.user.id', op: 'eq', value: 'u-42' }], true, EDGE_LOG),
+  log('attr at the limit exists', [{ field: 'attr.retry.count', op: 'exists', value: true }], true, EDGE_LOG),
+  log('attr over the limit in UTF-8 bytes', [{ field: 'attr.user.id', op: 'eq', value: 'u-42' }], false, WIDE_LOG),
   // spans and metrics
   { name: 'span duration', signal: 'spans', row: SPAN, filters: [{ field: 'duration_ns', op: 'gt', value: 100_000_000 }], match: true },
   { name: 'span root (no parent)', signal: 'spans', row: SPAN, filters: [{ field: 'parent_span_id', op: 'exists', value: false }], match: true },

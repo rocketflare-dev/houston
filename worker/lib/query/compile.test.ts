@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { querySchema, type QueryInput } from '../../../shared/query/ast'
 import { FIXTURES, type MatchFixture } from '../../../shared/query/match.fixtures'
 import { COLUMNS, JSON_COLUMNS } from '../../../shared/query/ast'
-import { filterClauses, compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS } from './compile'
+import { filterClauses, compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS, TRACE_ROOT_PAD, TRACE_ROOT_MAX_MS } from './compile'
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z')
 const ctx = { projectId: 'p1', now: NOW, namespace: 'houston' }
 const q = (input: Partial<QueryInput> & Pick<QueryInput, 'signal'>) => querySchema.parse({ timeRange: { last: '1h' }, ...input })
 const parse = (input: unknown) => querySchema.safeParse(input)
+
+/** A json read as compiled: NULL when the document is over Basin's json limit. */
+const jr = (col: string, read: string) => `CASE WHEN octet_length("${col}") <= 2000 THEN ${read} END`
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Splits WHERE clauses so tests can check them one by one. */
 const clauses = (sql: string) => sql.split('\n').filter((l) => l.startsWith('WHERE ') || l.startsWith('  AND ')).map((l) => l.replace(/^(WHERE|  AND) /, ''))
@@ -85,11 +89,11 @@ describe('compileQuery', () => {
     expect(clauses(sql).slice(4)).toEqual([
       `"service" IN ('api', 'web')`,
       `"severity_number" >= 17`,
-      `json_get_str("attributes", 'url.path') = '/orders/:id'`,
-      `json_get_float("attributes", 'duration_ms') > 250.5`,
-      `json_get_bool("attributes", 'retryable') = TRUE`,
-      `(json_get_str("resource", 'cloud.region') IS NULL OR json_get_str("resource", 'cloud.region') <> 'eu-west-1')`,
-      `json_contains("attributes", 'error.type')`,
+      `${jr('attributes', `json_get_str("attributes", 'url.path')`)} = '/orders/:id'`,
+      `${jr('attributes', `json_get_float("attributes", 'duration_ms')`)} > 250.5`,
+      `${jr('attributes', `json_get_bool("attributes", 'retryable')`)} = TRUE`,
+      `(${jr('resource', `json_get_str("resource", 'cloud.region')`)} IS NULL OR ${jr('resource', `json_get_str("resource", 'cloud.region')`)} <> 'eu-west-1')`,
+      `COALESCE(${jr('attributes', `json_contains("attributes", 'error.type')`)}, FALSE)`,
       `"trace_id" IS NULL`,
       `strpos(lower("body"), 'timed out') > 0`,
       `starts_with("host", 'gw-')`,
@@ -100,13 +104,40 @@ describe('compileQuery', () => {
 
   it('aggregates: count by, percentiles, error ratio, distinct', () => {
     expect(compileQuery(q({ signal: 'logs', agg: { fn: 'count' }, groupBy: ['service', 'attr.url.path'] }), ctx).sql).toMatch(
-      /^SELECT "service" AS "service", json_as_text\("attributes", 'url\.path'\) AS "attr\.url\.path", COUNT\(\*\) AS "value"\n[\s\S]*\nGROUP BY 1, 2\nORDER BY "value" DESC\nLIMIT 100$/,
+      new RegExp(`^SELECT "service" AS "service", ${esc(jr('attributes', `json_as_text("attributes", 'url.path')`))} AS "attr\\.url\\.path", COUNT\\(\\*\\) AS "value"\n[\\s\\S]*\nGROUP BY 1, 2\nORDER BY "value" DESC\nLIMIT 100$`),
     )
     expect(compileQuery(q({ signal: 'spans', agg: { fn: 'p99', field: 'duration_ns' } }), ctx).sql).toMatch(/^SELECT approx_percentile_cont\("duration_ns", 0\.99\) AS "value"\n/)
     expect(compileQuery(q({ signal: 'spans', agg: { fn: 'error_ratio' }, groupBy: ['service'] }), ctx).sql).toContain(`AVG(CASE WHEN "status" = 'ERROR' THEN 1.0 ELSE 0.0 END) AS "value"`)
     expect(compileQuery(q({ signal: 'logs', agg: { fn: 'error_ratio' } }), ctx).sql).toContain(`AVG(CASE WHEN "severity_number" >= 17 THEN 1.0 ELSE 0.0 END)`)
-    expect(compileQuery(q({ signal: 'logs', agg: { fn: 'count_distinct', field: 'attr.user.id' } }), ctx).sql).toContain(`approx_distinct(json_as_text("attributes", 'user.id'))`)
+    expect(compileQuery(q({ signal: 'logs', agg: { fn: 'count_distinct', field: 'attr.user.id' } }), ctx).sql).toContain(`approx_distinct(${jr('attributes', `json_as_text("attributes", 'user.id')`)})`)
     expect(compileQuery(q({ signal: 'metrics', agg: { fn: 'avg', field: 'value' }, groupBy: ['host'], orderBy: { field: 'host', dir: 'asc' } }), ctx).sql).toMatch(/AVG\("value"\) AS "value"[\s\S]*ORDER BY "host" ASC/)
+  })
+
+  it('every json read in every shape is guarded by the document size', () => {
+    const filters: QueryInput['filters'] = [
+      { field: 'attr.a', op: 'eq', value: 'x' },
+      { field: 'attr.b', op: 'neq', value: 1 },
+      { field: 'res.c', op: 'in', value: ['v'] },
+      { field: 'attr.d', op: 'not_in', value: ['y'] },
+      { field: 'attr.e', op: 'contains', value: 'z' },
+      { field: 'attr.f', op: 'starts_with', value: 'w' },
+      { field: 'attr.g', op: 'gte', value: 2 },
+      { field: 'attr.h', op: 'exists', value: true },
+      { field: 'res.i', op: 'exists', value: false },
+    ]
+    const base = { signal: 'logs' as const, filters }
+    const sqls = [
+      compileQuery(q({ ...base, orderBy: { field: 'attr.k', dir: 'asc' } }), ctx).sql,
+      compileQuery(q({ ...base, agg: { fn: 'p95', field: 'attr.l' }, groupBy: ['attr.m'] }), ctx).sql,
+      compileQuery(q({ ...base, agg: { fn: 'count_distinct', field: 'res.n' } }), ctx).sql,
+      compileHistogram(q({ ...base, agg: { fn: 'count' }, groupBy: ['attr.o'] }), ctx).sql,
+      compileFacet(q(base), 'attr.p', ctx).sql,
+    ]
+    for (const sql of sqls) {
+      const reads = sql.match(/json_(get_\w+|as_text|contains)\(/g) ?? []
+      expect(reads.length).toBeGreaterThan(0)
+      expect(sql.match(/CASE WHEN octet_length\("(attributes|resource)"\) <= 2000 THEN json_/g)).toHaveLength(reads.length)
+    }
   })
 
   it('metrics columns named like SQL keywords are quoted', () => {
@@ -252,8 +283,8 @@ describe('histogram', () => {
     const h = compileHistogram(q({ signal: 'spans', timeRange: { last: '1h' }, agg: { fn: 'p95', field: 'duration_ns' }, groupBy: ['attr.user.id'], filters: [{ field: 'service', op: 'eq', value: 'api' }] }), ctx)
     expect(h.topN).toBe(TOP_SERIES)
     const [cte, main] = h.sql.split('\n)\n')
-    const e = `json_as_text("attributes", 'user.id')`
-    expect(cte).toMatch(new RegExp(`^WITH "top" AS \\(\nSELECT ${e.replace(/[()]/g, '\\$&')} AS "s"\n`))
+    const e = jr('attributes', `json_as_text("attributes", 'user.id')`)
+    expect(cte).toMatch(new RegExp(`^WITH "top" AS \\(\nSELECT ${esc(e)} AS "s"\n`))
     expect(cte).toMatch(new RegExp(`ORDER BY COUNT\\(\\*\\) DESC\nLIMIT ${TOP_SERIES}$`))
     // both scans are scoped and filtered the same way
     for (const part of [cte, main]) {
@@ -292,6 +323,17 @@ describe('trace and services', () => {
     expect(() => compileTrace("x' OR 1=1 --", NOW, ctx)).toThrow(CompileError)
   })
 
+  it('trace: with the root span\'s duration, from 2 min before the root to 5 min past its end', () => {
+    const id = '5b8efff798038103d269b633813fc60c'
+    const root = NOW - 86400_000
+    const { from, to } = compileTrace(id, root, ctx, 1234.5)
+    expect([from, to]).toEqual([root - TRACE_ROOT_PAD.beforeMs, Math.ceil(root + 1234.5 + TRACE_ROOT_PAD.afterMs)])
+    // capped just past now, like the hint window
+    expect(compileTrace(id, NOW - 1000, ctx, 0).to).toBe(NOW + 60_000)
+    expect(() => compileTrace(id, root, ctx, -1)).toThrow(CompileError)
+    expect(() => compileTrace(id, root, ctx, TRACE_ROOT_MAX_MS + 1)).toThrow(CompileError)
+  })
+
   it('trace errors: which of the given traces have an ERROR span, scoped, past the window by the pad', () => {
     const a = '5b8efff798038103d269b633813fc60c'
     const b = '0af7651916cd43dd8448eb211c80319c'
@@ -325,8 +367,9 @@ describe('trace and services', () => {
 
   it('facet: top values, nulls left out', () => {
     const { sql } = compileFacet({ signal: 'spans', timeRange: { last: '1h' }, filters: [] }, 'attr.db.system.name', ctx)
-    expect(sql).toMatch(/^SELECT json_as_text\("attributes", 'db\.system\.name'\) AS "value", COUNT\(\*\) AS "count"\nFROM "houston"\."spans_v1"\n/)
-    expect(sql).toContain(`AND json_as_text("attributes", 'db.system.name') IS NOT NULL`)
+    const e = jr('attributes', `json_as_text("attributes", 'db.system.name')`)
+    expect(sql.startsWith(`SELECT ${e} AS "value", COUNT(*) AS "count"\nFROM "houston"."spans_v1"\n`)).toBe(true)
+    expect(sql).toContain(`AND ${e} IS NOT NULL`)
     expect(sql).toMatch(/GROUP BY 1\nORDER BY 2 DESC\nLIMIT 20$/)
   })
 })

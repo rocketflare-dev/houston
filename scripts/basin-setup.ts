@@ -1,5 +1,6 @@
 // Creates what ingest writes to, idempotently: the R2 bucket, its Basin Catalog (with compaction), and per signal a
-// stream (basin/<name>.schema.json), a catalog sink (table <namespace>.<name>) and a pipeline (basin/<name>.pipeline.sql).
+// stream (basin/<name>.schema.json), a catalog sink (table <namespace>.<name>) and a pipeline (basin/<name>.pipeline.sql),
+// then turns on snapshot expiration per table (snapshots older than 7 days go, the last 50 stay; rows are never deleted).
 // Anything that already exists is left alone; a stream whose schema differs from the file is an error (streams are
 // immutable: bump the version instead). Prints the stream ids for wrangler.jsonc (or deploy.jsonc).
 //
@@ -8,7 +9,7 @@
 // names don't take the prefix: tables belong to the bucket's catalog, and queries name them <namespace>.logs_v1.
 //
 //   node --experimental-strip-types scripts/basin-setup.ts --bucket <bucket> [--prefix houston_] [--namespace houston]
-//     [--roll-interval 60] [--compaction-mb 128] [--dry-run]
+//     [--roll-interval 60] [--compaction-mb 128] [--snapshot-days 7] [--snapshot-retain 50] [--dry-run]
 //
 // Wrangler must be logged in (or CLOUDFLARE_API_TOKEN set). BASIN_TOKEN (falls back to BASIN_SQL_TOKEN), from the shell
 // or .dev.vars, is an account API token with R2 Storage Edit and Data Catalog Edit, used by the sinks and compaction.
@@ -26,6 +27,8 @@ const { values: args } = parseArgs({
     namespace: { type: 'string', default: 'houston' },
     'roll-interval': { type: 'string', default: '60' },
     'compaction-mb': { type: 'string', default: '128' },
+    'snapshot-days': { type: 'string', default: '7' },
+    'snapshot-retain': { type: 'string', default: '50' },
     'dry-run': { type: 'boolean', default: false },
   },
 })
@@ -50,6 +53,7 @@ if (!token && !args['dry-run']) throw new Error('set BASIN_TOKEN in the shell or
 const dry = args['dry-run']
 const prefix = args.prefix!
 if (!/^[a-z0-9_]*$/.test(prefix)) throw new Error('--prefix may only hold a-z, 0-9 and _')
+for (const k of ['snapshot-days', 'snapshot-retain'] as const) if (!/^[1-9]\d*$/.test(args[k]!)) throw new Error(`--${k} takes a whole number ≥ 1`)
 
 /** Runs wrangler (the token is masked when printed); with --dry-run, writes are only printed. */
 function wrangler(argv: string[], opts: { write?: boolean; allowFail?: boolean } = {}): { ok: boolean; out: string } {
@@ -126,6 +130,16 @@ for (const name of STREAMS) {
   const pipeline = `${stream}_pipeline`
   if (!pipelines.some((p) => p.name === pipeline)) wrangler(['basin', 'pipelines', 'create', pipeline, '--sql', sql(name)], { write: true })
 }
+
+// per table (the table-level setting needs no token). Enabling again just sets the same values. A table appears once
+// its sink first commits, so on a fresh install this can fail: run the script again after the first rows land.
+console.log('snapshot expiration')
+const pending: string[] = []
+for (const name of STREAMS) {
+  const r = wrangler(['basin', 'catalog', 'snapshot-expiration', 'enable', bucket, args.namespace!, name, '--older-than-days', args['snapshot-days']!, '--retain-last', args['snapshot-retain']!], { write: true, allowFail: true })
+  if (!r.ok) pending.push(`${args.namespace}.${name}: ${r.out.trim().split('\n').at(-1) ?? 'failed'}`)
+}
+if (pending.length) console.log(`  not set yet (run again once the tables have rows):\n    ${pending.join('\n    ')}`)
 
 if (!dry) {
   const ids = new Map(list(['basin', 'pipelines', 'streams']).map((s) => [s.name, s.id]))

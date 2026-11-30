@@ -27,8 +27,8 @@
   // Live tail: one object per project (worker/tail-do.ts), hibernatable WebSockets, SQLite-backed storage
   "durable_objects": { "bindings": [{ "name": "TAIL", "class_name": "Tail" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tail"] }],
-  // Cube query results (/api/cube: dashboards, notebooks, houston cube), kept CUBE_CACHE_TTL_S seconds
-  // (worker/lib/cube/kv-cache.ts). Placeholder id: wrangler kv namespace create houston-cache, then deploy.jsonc.
+  // Cube query results (/api/cube: dashboards, notebooks, houston cube), kept 1 min to 1 h by window length, or
+  // CUBE_CACHE_TTL_S seconds (worker/lib/cube/kv-cache.ts). Placeholder id: wrangler kv namespace create houston-cache, then deploy.jsonc.
   // Local dev uses Miniflare's KV. Without the binding the cache is per-isolate memory.
   "kv_namespaces": [{ "binding": "CACHE", "id": "00000000000000000000000000000004" }],
   // Rate limits (worker/lib/rate-limit.ts), counted per Cloudflare location: AUTH_LIMIT per client IP on
@@ -68,9 +68,10 @@
     "NOTEBOOK_MODEL": "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
     // questions per user per minute, for Ask and for notebooks each (429 with Retry-After beyond it); empty or invalid = 20
     "ASK_RATE_PER_MIN": "20",
-    // seconds a cube result stays in the CACHE KV (default 60; KV's minimum expiry). Basin data lands ~70 s after
-    // ingest, so a minute of cache costs no freshness. Refresh / houston cube query --no-cache skip it.
-    "CUBE_CACHE_TTL_S": "60",
+    // seconds a cube result stays in the CACHE KV. Empty = by the window's length: ≤ 1 h → 60 s, ≤ 24 h → 5 min,
+    // longer → 1 h (the step the window is snapped to, shared/query/range.ts). A positive number overrides that for
+    // every window (60 is KV's minimum). Refresh / houston cube query --no-cache skip the cache.
+    "CUBE_CACHE_TTL_S": "",
     // Google sign-in (next to magic links): the OAuth client id (not a secret) and the Workspace domains allowed in,
     // comma-separated. It is off (button hidden, routes 404) unless both are set and the GOOGLE_CLIENT_SECRET secret is.
     "GOOGLE_CLIENT_ID": "",

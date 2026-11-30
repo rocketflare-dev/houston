@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises'
 import chalk from 'chalk'
 import type { Command } from 'commander'
-import { COMPARISON_LABEL, COMPARISONS, INTERVALS, RENOTIFY, WINDOWS, type MonitorSpecInput } from '../../../shared/monitors.ts'
+import { COMPARISON_LABEL, COMPARISONS, DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, INTERVALS, RENOTIFY, WINDOWS, type MonitorSpecInput } from '../../../shared/monitors.ts'
 import { durationMs } from '../../../shared/query/ast.ts'
 import { CliSyntaxError, formatFilter, parseAgg, parseFieldList, parseFilters } from '../../../shared/query/cli-filters.ts'
 import { act, type Ctx } from '../context.ts'
@@ -92,9 +92,9 @@ async function specFrom(args: string[], o: SpecOpts, base?: Partial<Spec>): Prom
   if (o.threshold !== undefined) s.threshold = num('--threshold', o.threshold)
   if (o.recovery !== undefined) s.recovery = o.recovery === '' || o.recovery === 'none' ? null : num('--recovery', o.recovery)
   if (o.window) s.windowMs = pickMs('--window', o.window, WINDOWS)
-  s.windowMs ??= 5 * 60_000
+  s.windowMs ??= DEFAULT_WINDOW_MS
   if (o.every) s.intervalMs = pickMs('--every', o.every, INTERVALS)
-  s.intervalMs ??= 60_000
+  s.intervalMs ??= DEFAULT_INTERVAL_MS
   if (o.renotify !== undefined) s.renotifyMs = o.renotify === 'none' ? null : pickMs('--renotify', o.renotify, RENOTIFY)
   if (o.channel?.length) s.channelIds = o.channel
   if (o.enabled !== undefined) s.enabled = o.enabled
@@ -124,7 +124,7 @@ const specOptions = (c: Command) =>
     .option('--threshold <n>', 'alert when the value passes this')
     .option('--recovery <n>', 'resolve only past this (hysteresis); none to clear')
     .option('--window <d>', 'evaluation window: 1m 2m 5m 10m 15m 30m 1h 2h 3h 6h 12h 24h (default 5m)')
-    .option('--every <d>', 'how often: 1m 2m 5m 10m 15m 30m 1h (default 1m)')
+    .option('--every <d>', 'how often: 1m 2m 5m 10m 15m 30m 1h (default 5m)')
     .option('--renotify <d>', 'remind while firing: 30m 1h 2h 4h 12h 24h, or none')
     .option('--channel <id...>', 'channel ids to notify (see `houston channels list`)')
     .option('--enabled', 'evaluate it')

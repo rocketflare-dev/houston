@@ -1,7 +1,7 @@
 // The semantic layer routes end to end on the real migrations, with Basin SQL faked at fetch.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { browser, fakeBasin, fakeKv, signedIn, testEnv, type TestEnv } from './test-app'
-import { cacheKeyContext, clearCubeCache, cubeContext } from './cube/app'
+import { cacheKeyContext, cacheTtlMs, clearCubeCache, cubeContext } from './cube/app'
 
 let t: TestEnv
 let b: Awaited<ReturnType<typeof signedIn>>
@@ -157,6 +157,25 @@ describe('cache', () => {
     expect(stats()).toHaveLength(2)
   })
 
+  it('keeps a result for its window\'s step: 1 min up to 1 h, 5 min up to 24 h, 1 h beyond', async () => {
+    const ttls: number[] = []
+    for (const last of ['1h', '24h', '7d']) {
+      const kv = fakeKv()
+      t.env = { ...t.env, CACHE: kv } as unknown as Env
+      await b('/cube/load', { body: { query: { measures: ['Logs.count'] } }, headers: { ...project('one'), 'X-Houston-Range': `last=${last}` } })
+      const [entry] = [...kv.data.values()].map((e) => JSON.parse(e.value) as { ttlMs: number })
+      ttls.push(entry.ttlMs)
+    }
+    expect(ttls).toEqual([60_000, 300_000, 3600_000])
+  })
+
+  it('CUBE_CACHE_TTL_S, when set, is the TTL for every window', () => {
+    const day = { from: 0, to: 86400_000 }
+    expect(cacheTtlMs({ CUBE_CACHE_TTL_S: '90' }, day)).toBe(90_000)
+    expect(cacheTtlMs({ CUBE_CACHE_TTL_S: '' }, day)).toBe(300_000)
+    expect(cacheTtlMs({ CUBE_CACHE_TTL_S: 'x' }, { from: 0, to: 3600_000 })).toBe(60_000)
+  })
+
   it('two requests 10 s apart without a stated range share a cache key', async () => {
     const at = Date.UTC(2026, 10, 29, 9, 30, 5)
     const r = { project: 'one', search: new URLSearchParams(), queries: [{ measures: ['Logs.count'] }], userId: 'u1' }
@@ -164,7 +183,7 @@ describe('cache', () => {
     const c = await cubeContext(t.env.DB, { ...r, userId: 'u2' }, at + 10_000)
     if ('error' in a || 'error' in c) throw new Error('no context')
     expect(cacheKeyContext(a)).toBe(cacheKeyContext(c))
-    expect(a.window).toEqual({ from: Date.UTC(2026, 10, 28, 9, 30), to: Date.UTC(2026, 10, 29, 9, 31) })
+    expect(a.window).toEqual({ from: Date.UTC(2026, 10, 28, 9, 30), to: Date.UTC(2026, 10, 29, 9, 35) })
   })
 })
 

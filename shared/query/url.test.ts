@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { querySchema } from './ast.ts'
-import { addFilter, aggQuery, EXPLORER_KEYS, explorerHref, legacyExplorerRedirect, tailHref, tailSearch, decodeFilter, defaultState, encodeFilter, histogramQuery, parseState, parseValueInput, ROOT_FILTER, rowsQuery, stateFromQuery, stateToSearch, valueFilter, type ExplorerState } from './url.ts'
+import { addFilter, aggQuery, EXPLORER_KEYS, explorerHref, legacyExplorerRedirect, parseTraceSearch, rootsWindow, tailHref, traceHref, tailSearch, decodeFilter, defaultState, encodeFilter, histogramQuery, parseState, parseValueInput, ROOT_FILTER, rowsQuery, stateFromQuery, stateToSearch, valueFilter, type ExplorerState } from './url.ts'
 import { rangeFromSearch } from './range.ts'
 
 describe('URL ↔ state', () => {
@@ -139,5 +139,39 @@ describe('legacyExplorerRedirect', () => {
   it('leaves plain Home alone', () => {
     expect(legacyExplorerRedirect('')).toBeNull()
     expect(legacyExplorerRedirect('?utm=1')).toBeNull()
+  })
+})
+
+describe('trace links', () => {
+  const T = '2026-11-28T12:00:00.250Z'
+  const ms = Date.parse(T)
+
+  it('a root span link carries its ts and duration; a child span or log only its ts', () => {
+    const root = new URLSearchParams(traceHref('t1', { ts: T, duration_ns: 1_500_200, span_id: 's1' }, 'demo').split('?')[1])
+    expect(Object.fromEntries(root)).toEqual({ project: 'demo', ts: String(ms), dur: '2' })
+    const child = new URLSearchParams(traceHref('t1', { ts: T, duration_ns: 5, parent_span_id: 'p', span_id: 's2' }, null, { span: true }).split('?')[1])
+    expect(Object.fromEntries(child)).toEqual({ ts: String(ms), span: 's2' })
+    const log = new URLSearchParams(traceHref('t1', { ts: ms, span_id: 's3' }, null).split('?')[1])
+    expect(Object.fromEntries(log)).toEqual({ ts: String(ms) })
+  })
+
+  it('reads the hint, the duration (only with a hint) and the span; anything else is dropped', () => {
+    expect(parseTraceSearch(`ts=${ms}&dur=2&span=s1`)).toEqual({ ts: ms, durMs: 2, span: 's1' })
+    expect(parseTraceSearch(`ts=${ms}`)).toEqual({ ts: ms, span: null })
+    expect(parseTraceSearch('dur=2')).toEqual({ ts: null, span: null })
+    expect(parseTraceSearch(`ts=soon&dur=-1`)).toEqual({ ts: null, span: null })
+    expect(parseTraceSearch(`ts=${ms}&dur=x`)).toEqual({ ts: ms, span: null })
+  })
+
+  it('the roots window: the earliest root ts to the latest root end, whole ms', () => {
+    const rows = [
+      { ts: '2026-11-28T12:00:10.000Z', duration_ns: 2_000_000_000 },
+      { ts: T, duration_ns: 100_000 },
+      { ts: '2026-11-28T12:00:05.000Z', duration_ns: 30_000_000_400 },
+    ]
+    expect(rootsWindow(rows)).toEqual({ from: ms, to: Date.parse('2026-11-28T12:00:35.001Z') })
+    expect(rootsWindow([{ ts: T }])).toEqual({ from: ms, to: ms + 1 })
+    expect(rootsWindow([{ ts: 'nope' }])).toBeNull()
+    expect(rootsWindow([])).toBeNull()
   })
 })

@@ -4,11 +4,11 @@ import { niceTicks } from '../../shared/chart'
 import { DEFAULT_COLUMNS } from '../../shared/columns'
 import { formatDuration, formatMs, formatPercent, formatTime, toMs } from '../../shared/format'
 import { CATEGORY_INFO, categoryBreakdown, SPAN_CATEGORIES, categoryVar, spanCategory, spanChips, spanSuffix, splitAttributes, type CategoryShare, type SpanCategory } from '../../shared/span-types'
-import { EXPLORER_PATH, stateToSearch, defaultState, valueFilter, type ExplorerState } from '../../shared/query/url'
+import { EXPLORER_PATH, parseTraceSearch, stateToSearch, defaultState, traceHref, valueFilter, type ExplorerState } from '../../shared/query/url'
 import { barBox, layoutWaterfall, visibleRows, type WaterfallRow } from '../../shared/waterfall'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from '../components/Detail'
 import { ResultsTable, Service, shownColumns, spanTarget, type Column, type Row } from '../components/Results'
-import { RowDetail, traceHref } from '../components/RowDetail'
+import { RowDetail } from '../components/RowDetail'
 import { PageHeader, useRefreshControl } from '../components/PageChrome'
 import { Chips, SpanTypeIcon, SqlBlock } from '../components/SpanType'
 import { Empty, ErrorState, Loading } from '../components/States'
@@ -28,12 +28,12 @@ const LOG_PAD_MS = 60_000
 export function Trace({ traceId }: { traceId: string }) {
   const project = useProjectParam()
   const search = useSearch()
-  const params = new URLSearchParams(search)
-  const hint = params.get('ts')
-  const spanParam = params.get('span')
-  // always send the time hint: without one the API looks ± 1 h around now
-  const ts = hint && /^\d+$/.test(hint) ? hint : String(Date.now())
-  const trace = useAsync(project ? `${project}|${traceId}|${ts}` : null, (signal) => api<TraceResult>(withProject(`/traces/${traceId}?ts=${ts}`, project!), { signal }))
+  const { ts: hint, durMs, span: spanParam } = parseTraceSearch(search)
+  // always send the time hint: without one the API looks ± 1 h around now. With the root's duration (a link from the
+  // Traces list) it searches just the root's minutes.
+  const ts = String(hint ?? Date.now())
+  const q = `ts=${ts}${durMs !== undefined ? `&dur=${durMs}` : ''}`
+  const trace = useAsync(project ? `${project}|${traceId}|${q}` : null, (signal) => api<TraceResult>(withProject(`/traces/${traceId}?${q}`, project!), { signal }))
   useRefreshControl(trace.reload)
   const wf = useMemo(() => layoutWaterfall(trace.data?.spans ?? []), [trace.data])
   const colors = useMemo(() => assignSeries(wf.services), [wf])
@@ -133,7 +133,7 @@ export function Trace({ traceId }: { traceId: string }) {
       {trace.error ? (
         trace.error instanceof ApiError && trace.error.code === 'not_found' ? (
           <Empty>
-            No spans for trace <span className="font-mono">{traceId}</span> within an hour of {formatTime(Number(ts), { date: true, millis: false })}. Spans take a minute or two to become searchable; try again shortly.
+            No spans for trace <span className="font-mono">{traceId}</span> {durMs !== undefined ? 'around its root span at' : 'within an hour of'} {formatTime(Number(ts), { date: true, millis: false })}. Spans take a minute or two to become searchable; try again shortly.
           </Empty>
         ) : (
           <ErrorState error={trace.error} onRetry={trace.reload} />
@@ -529,7 +529,7 @@ function SpanDetail({ row, traceStart, project, onFilter, onClose, color, logs }
             {links.map((l, i) => (
               <li key={i}>
                 {typeof l.trace_id === 'string' && /^[0-9a-f]{32}$/.test(l.trace_id) ? (
-                  <a className="link" href={traceHref(l.trace_id, s.ts, project, l.span_id)} onClick={onLinkClick}>
+                  <a className="link" href={traceHref(l.trace_id, { ts: s.ts, span_id: l.span_id }, project, { span: true })} onClick={onLinkClick}>
                     {l.trace_id}
                   </a>
                 ) : (

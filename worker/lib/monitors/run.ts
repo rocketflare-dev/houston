@@ -2,13 +2,13 @@
 // sends notices after. Each run is bounded: at most MAX_PER_RUN monitors, CONCURRENCY queries at a time, and no new
 // evaluation starts after BUDGET_MS (the rest stay due for the next run, longest-waiting first).
 import { evalWindow, evaluate, nextEvalAt, readRows, specQuery, type EvalResult, type MonitorSpec, type Transition } from '../../../shared/monitors'
-import { basinConfig, basinQuery, BasinError, recordQuery } from '../basin'
+import { basinConfig, basinQuery, BasinError, pruneQueryStats, recordQuery } from '../basin'
 import { compileQuery } from '../query/compile'
 import { formatNotices, deliver } from './notify'
 import { claim, dueMonitors, listGroups, monitorChannels, pruneEvents, saveError, saveEvaluation, type DueMonitor } from './store'
 
-export const MAX_PER_RUN = 50
-export const CONCURRENCY = 5
+export const MAX_PER_RUN = 200
+export const CONCURRENCY = 15
 export const BUDGET_MS = 40_000
 
 export type Measured = EvalResult & { window: { from: number; to: number }; ms: number; bytesScanned: number }
@@ -60,7 +60,10 @@ export async function runMonitors(env: Env, waitUntil: (p: Promise<unknown>) => 
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, due.length) }, worker))
   // hourly housekeeping
-  if (now % 3_600_000 < 60_000) waitUntil(pruneEvents(env.DB, now).catch((e) => console.error('alert_events prune', e)))
+  if (now % 3_600_000 < 60_000) {
+    waitUntil(pruneEvents(env.DB, now).catch((e) => console.error('alert_events prune', e)))
+    waitUntil(pruneQueryStats(env.DB, now).catch((e) => console.error('query_stats prune', e)))
+  }
   if (due.length) console.log(`monitors: ${JSON.stringify(s)} in ${Date.now() - t0} ms`)
   return s
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_RANGE, parseServicesWindow, parseStoredRange, pickRange, rangeFromSearch, rangeHint, sameRange, snapWindow, servicesWindow, storeRange, validRange, withRange } from './range.ts'
+import { DEFAULT_RANGE, parseServicesWindow, parseStoredRange, pickRange, rangeFromSearch, rangeHint, sameRange, snappedStepMs, snapWindow, servicesWindow, storeRange, validRange, windowStepMs, withRange } from './range.ts'
 
 const ABS = { from: 1_700_000_000_000, to: 1_700_003_600_000 }
 
@@ -81,8 +81,9 @@ describe('Services window', () => {
 
 describe('rangeHint', () => {
   const NOW = Date.parse('2026-11-29T10:20:30.500Z')
-  it('resolves a relative range at now, rounded out to the minute', () => {
-    expect(rangeHint({ last: '24h' }, NOW)).toEqual({ from: '2026-11-28T10:20:00.000Z', to: '2026-11-29T10:21:00.000Z' })
+  it('resolves a relative range at now, rounded out to its step', () => {
+    expect(rangeHint({ last: '1h' }, NOW)).toEqual({ from: '2026-11-29T09:20:00.000Z', to: '2026-11-29T10:21:00.000Z' })
+    expect(rangeHint({ last: '24h' }, NOW)).toEqual({ from: '2026-11-28T10:20:00.000Z', to: '2026-11-29T10:25:00.000Z' })
   })
   it('is the same all minute long', () => {
     expect(rangeHint({ last: '15m' }, NOW + 20_000)).toEqual(rangeHint({ last: '15m' }, NOW))
@@ -91,5 +92,37 @@ describe('rangeHint', () => {
     const from = Date.parse('2026-11-20T00:00:00Z')
     expect(rangeHint({ from, to: from + 3600_000 }, NOW)).toEqual({ from: '2026-11-20T00:00:00.000Z', to: '2026-11-20T01:00:00.000Z' })
     expect(snapWindow({ from: from + 1, to: from + 1 })).toEqual({ from, to: from + 60_000 })
+  })
+})
+
+describe('snapWindow', () => {
+  const H = 3600_000
+  const at = Date.parse('2026-11-29T10:20:30.500Z')
+  it('steps by the window length: ≤ 1 h by the minute, ≤ 24 h by 5 min, longer by the hour', () => {
+    expect([H, H + 1, 24 * H, 24 * H + 1, 30 * 24 * H].map(windowStepMs)).toEqual([60_000, 300_000, 300_000, 3600_000, 3600_000])
+  })
+  it('still covers the range asked for, and lands on its step', () => {
+    for (const len of [15 * 60_000, H, 6 * H, 24 * H, 7 * 24 * H]) {
+      const w = { from: at - len, to: at }
+      const s = snapWindow(w)
+      const step = windowStepMs(len)
+      expect(s.from).toBeLessThanOrEqual(w.from)
+      expect(s.to).toBeGreaterThanOrEqual(w.to)
+      expect([s.from % step, s.to % step]).toEqual([0, 0])
+      expect(s.to - s.from).toBeLessThanOrEqual(len + 2 * step)
+    }
+  })
+  it('a snapped window still names its step', () => {
+    for (let len = 1000; len <= 30 * 24 * H; len = Math.ceil(len * 1.07) + 7_919) {
+      const w = { from: at - len, to: at }
+      expect(snappedStepMs(snapWindow(w)), String(len)).toBe(windowStepMs(len))
+    }
+  })
+  it('a relative range gives one window all step long', () => {
+    const step = 5 * 60_000
+    const start = Math.floor(at / step) * step + 1
+    const w = (now: number) => snapWindow({ from: now - 6 * H, to: now })
+    expect(w(start + step - 2)).toEqual(w(start))
+    expect(w(start + step)).not.toEqual(w(start))
   })
 })

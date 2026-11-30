@@ -2,11 +2,10 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { assignSeries } from '../../shared/colors'
 import type { QueryInput } from '../../shared/query/ast'
 import { facetWindow } from '../../shared/query/fields'
-import { addFilter, histogramQuery, rowsQuery, stateToSearch, valueFilter } from '../../shared/query/url'
+import { addFilter, histogramQuery, rootsWindow, rowsQuery, stateToSearch, traceHref, valueFilter } from '../../shared/query/url'
 import { FilterBar } from '../components/FilterBar'
 import { HistogramPanel, type HistogramResult } from '../components/HistogramPanel'
 import { ResultsTable, spanColumns, type Row } from '../components/Results'
-import { traceHref } from '../components/RowDetail'
 import { PageBar, PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, withProject } from '../lib/api'
@@ -36,9 +35,11 @@ export function Traces() {
   const color = useCallback((s: unknown) => services.get(String(s ?? '')), [services])
   const maxNs = Math.max(0, ...list.map((r) => Number(r.duration_ns) || 0))
   // which of the listed traces hold an ERROR span anywhere (a root can be OK while a child failed): just after the list
+  // over the minutes the listed roots cover, not the page's range (every span listed: a child's trace began earlier)
   const ids = [...new Set(list.map((r) => String(r.trace_id ?? '')).filter((id) => /^[0-9a-f]{32}$/.test(id)))].slice(0, 200)
-  const errBody = { traceIds: ids, from: range.from, to: range.to }
-  const errs = useAsync(project && ids.length ? JSON.stringify([project, errBody, nonce]) : null, (signal) => api<{ traceIds: string[] }>(withProject('/traces/errors', project!), { body: errBody, signal }))
+  const errWindow = st.allSpans ? range : rootsWindow(list.filter((r) => ids.includes(String(r.trace_id))))
+  const errBody = { traceIds: ids, ...errWindow }
+  const errs = useAsync(project && ids.length && errWindow ? JSON.stringify([project, errBody, nonce]) : null, (signal) => api<{ traceIds: string[] }>(withProject('/traces/errors', project!), { body: errBody, signal }))
   const errorTraces = useMemo(() => new Set(errs.data?.traceIds ?? []), [errs.data])
 
   useTimeControl(st.range, (r) => set({ range: r }))
@@ -78,7 +79,7 @@ export function Traces() {
         ) : !list.length ? (
           <Empty>No {st.allSpans ? 'spans' : 'root spans'} match in this time range.</Empty>
         ) : (
-          <ResultsTable rows={list} columns={spanColumns(color, maxNs, errorTraces)} selected={null} onSelect={(r) => navigate(traceHref(String(r.trace_id), r.ts, project, st.allSpans ? r.span_id : undefined))} label="Traces" follow={false} />
+          <ResultsTable rows={list} columns={spanColumns(color, maxNs, errorTraces)} selected={null} onSelect={(r) => navigate(traceHref(String(r.trace_id), r, project, { span: st.allSpans }))} label="Traces" follow={false} />
         )}
       </div>
     </div>

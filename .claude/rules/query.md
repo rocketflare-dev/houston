@@ -34,12 +34,20 @@ Measurements behind these rules: `docs/basin-spike.md`. Subsystem guides: `share
   share one table per signal (the sink can't partition by project), so a missing filter leaks other projects' rows.
   Cube queries use `project_id IN (<projects>)`: the `X-Houston-Project` project, or every project in D1.
 - A `ts` window: AST ranges are ≤ 30 days; facets and services look back ≤ 7 days; a trace lookup is ± 1 h
-  (`TRACE_WINDOW_MS`) around a time hint; a cube request's window is what its queries state, else 24 h, ≤ 30 days
-  (`worker/lib/cube/window.ts`). No unwindowed searches.
+  (`TRACE_WINDOW_MS`) around a time hint, or the root span's minutes (2 min before it to 5 min past its end) when the
+  link knows them; the trace-errors lookup covers the listed roots plus 5 min; a cube request's window is what its
+  queries state, else 24 h, ≤ 30 days (`worker/lib/cube/window.ts`), snapped out to a step by length (1 min / 5 min /
+  1 h), which is also its cache TTL. No unwindowed searches.
 - The `__ingest_ts` window `[from − 10 min, to + 60 min)` (`INGEST_MARGIN`, the one constant; the upper bound is left
   out when it would be in the future). Rows land in ingest order, so this is what lets Basin prune files. Too tight
   returns nothing, silently: don't tighten it without measuring.
 - A `LIMIT` capped at `HARD_LIMIT` (Basin's own cap is 10,000 rows; `rewriteForBasin` caps a cube query's).
+
+## JSON reads
+Basin's `json_get_*`, `json_as_text` and `json_contains` fail the whole query when a document is over 2000 bytes
+(`JSON_GET_MAX_BYTES`). Every read in both writers is `CASE WHEN octet_length(col) <= 2000 THEN … END`
+(`guardJson` in compile.ts, `jsonGet` in `cube/cubes/common.ts`), so an oversized `attributes` / `resource` reads as
+absent; the tail's matcher does the same. Never write an unguarded json function.
 
 ## Quoting
 Identifiers are always double-quoted (`ident`: metric columns are named `type`, `value`, `count`, `sum`, `min`,

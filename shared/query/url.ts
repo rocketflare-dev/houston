@@ -227,3 +227,50 @@ export function explorerHref(st: Pick<ExplorerState, 'project' | 'signal' | 'fil
   p.delete('last')
   return `${EXPLORER_PATH}?${p}`
 }
+
+type SpanTimes = { ts?: unknown; duration_ns?: unknown }
+const startMs = (r: SpanTimes) => (typeof r.ts === 'string' ? Date.parse(r.ts) : typeof r.ts === 'number' ? r.ts : NaN)
+const durationMs = (r: SpanTimes) => (typeof r.duration_ns === 'number' && r.duration_ns >= 0 ? r.duration_ns / 1e6 : 0)
+
+/**
+ * The time a page of root spans covers: the earliest root's ts to the latest root's end (ts + duration), whole ms, at
+ * least 1 ms. What the Traces page sends to `/api/traces/errors` (the lookup adds its pad); null with no times.
+ */
+export function rootsWindow(roots: SpanTimes[]): { from: number; to: number } | null {
+  let from = Infinity
+  let to = -Infinity
+  for (const r of roots) {
+    const t = startMs(r)
+    if (!Number.isFinite(t)) continue
+    from = Math.min(from, t)
+    to = Math.max(to, t + durationMs(r))
+  }
+  if (!Number.isFinite(from)) return null
+  return { from: Math.floor(from), to: Math.max(Math.ceil(to), Math.floor(from) + 1) }
+}
+
+/**
+ * A trace page: `/traces/:id?project=&ts=<ms>&span=<id>&dur=<ms>`. `ts` is a span's or log's time; `dur` is set only
+ * from a root span (no parent) with a duration, and then the page searches just the root's minutes, not ± 1 h.
+ */
+export function traceHref(traceId: string, row: SpanTimes & { span_id?: unknown; parent_span_id?: unknown }, project: string | null, opts: { span?: boolean } = {}): string {
+  const p = new URLSearchParams()
+  if (project) p.set('project', project)
+  const ms = startMs(row)
+  if (Number.isFinite(ms)) {
+    p.set('ts', String(Math.floor(ms)))
+    if (!row.parent_span_id && typeof row.duration_ns === 'number' && row.duration_ns >= 0) p.set('dur', String(Math.ceil(durationMs(row))))
+  }
+  if (opts.span && typeof row.span_id === 'string' && row.span_id) p.set('span', row.span_id)
+  return `/traces/${traceId}?${p}`
+}
+
+/** A trace page's query string: the time hint (null when absent or bad), the root's duration (only with a hint), the span. */
+export function parseTraceSearch(search: string): { ts: number | null; durMs?: number; span: string | null } {
+  const p = new URLSearchParams(search)
+  const t = p.get('ts')
+  const d = p.get('dur')
+  const ts = t && /^\d+$/.test(t) ? Number(t) : null
+  const durMs = ts !== null && d && /^\d+$/.test(d) ? Number(d) : undefined
+  return { ts, ...(durMs !== undefined && { durMs }), span: p.get('span') }
+}

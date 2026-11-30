@@ -104,3 +104,25 @@ export async function recordQuery(db: D1Database, s: { projectId: string | null;
     .bind(s.projectId, s.kind, now, s.ms, s.bytesScanned, s.filesScanned, s.rows, s.error)
     .run()
 }
+
+/** query_stats rows are kept this long. */
+export const QUERY_STATS_TTL_MS = 30 * 86400_000
+/** Rows one prune statement looks at, and statements per prune (D1 bounds a statement's time). */
+export const PRUNE_BATCH = 5000
+export const PRUNE_MAX_BATCHES = 10
+
+/**
+ * Deletes query_stats rows older than QUERY_STATS_TTL_MS, oldest first, in bounded batches. Rows are written as their
+ * queries end, so ids follow `at`: each statement reads only the next PRUNE_BATCH ids rather than scanning for `at`
+ * (no index on it). Returns the rows deleted. Run hourly by the cron (worker/lib/monitors/run.ts).
+ */
+export async function pruneQueryStats(db: D1Database, now = Date.now()): Promise<number> {
+  const stmt = db.prepare('DELETE FROM query_stats WHERE id IN (SELECT id FROM (SELECT id, at FROM query_stats ORDER BY id LIMIT ?) WHERE at < ?)')
+  let deleted = 0
+  for (let i = 0; i < PRUNE_MAX_BATCHES; i++) {
+    const n = (await stmt.bind(PRUNE_BATCH, now - QUERY_STATS_TTL_MS).run()).meta.changes ?? 0
+    deleted += n
+    if (n < PRUNE_BATCH) break
+  }
+  return deleted
+}

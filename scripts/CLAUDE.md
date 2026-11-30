@@ -7,7 +7,7 @@ Dev, setup and check scripts, run with `node --experimental-strip-types scripts/
 | Script | What |
 |---|---|
 | `seed.ts` | `--setup` makes local project "demo" + a key (saved in `.seed-key.local`); then 50k logs, 5k traces and metrics over the last 60 min (`--logs`, `--traces`, `--minutes`); `--follow [--rate 20]` a trickle. Needs `npm run dev` up |
-| `basin-setup.ts` | bucket, catalog, streams, sinks, pipelines from `basin/` (`--bucket`, `--prefix`, `--namespace`); prints stream ids |
+| `basin-setup.ts` | bucket, catalog, streams, sinks, pipelines from `basin/` (`--bucket`, `--prefix`, `--namespace`), snapshot expiration per table (`--snapshot-days 7`, `--snapshot-retain 50`); `--dry-run` prints the writes; prints stream ids |
 | `explain.ts` | EXPLAINs compiled sample queries against the dev tables: files planned vs the project filter alone (`--project`, `--show-sql`) |
 | `match-parity.ts` | runs `shared/query/match.fixtures.ts` through Basin SQL and compares with the fixture and the matcher |
 | `ask-bench.ts` | `--models @cf/a,@cf/b [--only 3,7] [--runs 1] [--verbose]`: 28 questions over the demo data scored against expected query shapes (one off-topic, which should be refused), through the dev server as a user it creates in local D1 and deletes; results in `docs/ask-bench.md` |

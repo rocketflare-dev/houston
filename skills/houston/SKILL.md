@@ -80,7 +80,7 @@ houston agg error_ratio --signal spans --by service --since 1h --json
 houston histogram [filters] --since 1h --json               # over time, by severity or status
 houston facets service --window 1h --json                   # top values of a field
 houston services --window 1h --json                         # per service: spans, errors, p50/p95, logs
-houston trace <trace_id> --ts <time of a row in it> --json
+houston trace <trace_id> --ts <time of a row in it> --json   # a root span's ts + --dur <its ms>: a narrower search
 houston trace-errors <id> <id> … --since 1h --json
 houston tail [filters] --signal logs|spans --for 30s --count 50 --json   # live NDJSON, then exits
 houston ask "slow checkout requests in the last hour" --json            # proposes a query; add --run
@@ -88,7 +88,7 @@ houston saved list|save|run|update|delete
 houston monitors list|get|create|edit|delete|mute|unmute|test|events|series
 houston send logs|spans|metrics …                           # one test record, with an ingest key
 houston cube meta --json                                    # the Logs, Spans, Metrics cubes: measures, dimensions
-houston cube query '<drizzle-cube JSON>' [--project <p>] [--no-cache] --json   # every project unless --project; cached ~60 s
+houston cube query '<drizzle-cube JSON>' [--project <p>] [--no-cache] --json   # every project unless --project; cached 1 min–1 h by window
 houston cube sql|explain '<JSON>' --json                    # the SQL (with its bounds) / Basin's plan; runs nothing
 houston dashboards list|get|create|update|delete|reset --json   # shared dashboards (drizzle-cube configs); get overview
 houston notebooks list|get|create|update|delete --json     # shared notebooks
@@ -132,7 +132,7 @@ houston tail service=<svc> 'severity=ERROR,FATAL' --for 2m --json
 houston monitors test --signal spans 'kind=SERVER' --agg error_ratio --by service --op gt --threshold 0.02 --window 5m --json
 houston channels list --json
 houston monitors create --name "Server error rate" --signal spans 'kind=SERVER' --agg error_ratio --by service \
-  --op gt --threshold 0.02 --window 5m --channel <channel id> --json
+  --op gt --threshold 0.02 --window 5m --channel <channel id> --json   # checked every 5m unless --every
 ```
 
 **Metrics, or a number across projects**: the cubes (`houston cube meta --json` lists the members). Filter metrics on

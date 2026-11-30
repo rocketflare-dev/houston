@@ -96,12 +96,34 @@ export function parseServicesWindow(w: string | null): string | null {
 }
 
 const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 
-/** A window rounded out to the minute (from down, to up): the cube server's window, so its result cache can hit. */
-export const snapWindow = (w: { from: number; to: number }) => ({ from: Math.floor(w.from / MINUTE) * MINUTE, to: Math.ceil(w.to / MINUTE) * MINUTE })
+/**
+ * The cube window's step for a window this long: ≤ 1 h → 1 min, ≤ 24 h → 5 min, longer → 1 h. The window is snapped
+ * to it, and a result is cached for it (worker/lib/cube/app.ts), so a relative range keeps one cache key per step.
+ */
+export const windowStepMs = (lengthMs: number) => (lengthMs <= HOUR ? MINUTE : lengthMs <= 24 * HOUR ? 5 * MINUTE : HOUR)
+
+/**
+ * The step a snapped window was snapped to, from its snapped length: snapping adds under two steps, and the tiers'
+ * steps divide each other, so the snapped length still names its tier.
+ */
+export const snappedStepMs = (w: { from: number; to: number }) => {
+  const n = w.to - w.from
+  return n <= HOUR + 2 * MINUTE ? MINUTE : n <= 24 * HOUR + 10 * MINUTE ? 5 * MINUTE : HOUR
+}
+
+/**
+ * A window rounded out to its step (from down, to up, so it still covers the range asked for): the cube server's
+ * window, so its result cache can hit within the step. The step is picked from the window's own length.
+ */
+export const snapWindow = (w: { from: number; to: number }) => {
+  const step = windowStepMs(w.to - w.from)
+  return { from: Math.floor(w.from / step) * step, to: Math.ceil(w.to / step) * step }
+}
 
 /** The window the cube server applies for a range at `now`, as ISO strings: a dashboard's `dateRangeHint` (it picks
- *  the charts' granularity). Snapped to the minute, so a relative range gives the same hint all minute long. */
+ *  the charts' granularity). Snapped like the server's (snapWindow), so a relative range gives one hint per step. */
 export function rangeHint(r: TimeRange, now: number): { from: string; to: string } {
   const w = snapWindow(resolveRange(r, now))
   return { from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString() }

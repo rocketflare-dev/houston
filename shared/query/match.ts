@@ -6,10 +6,11 @@
 // - json fields (attr./res.) are extracted by the value's type, as json_get_str|float|bool do: a string only as
 //   a string; a number, or a string that reads as one (decimal, inf, infinity, nan in any case), as a number;
 //   true/false, or the strings "true"/"false", as a boolean. Anything else is absent. NaN equals NaN and orders
-//   above every number (ingest stores non-finite doubles as "NaN", "Infinity" strings).
+//   above every number (ingest stores non-finite doubles as "NaN", "Infinity" strings). A json column over
+//   JSON_GET_MAX_BYTES (its JSON text, in UTF-8) reads as absent, as the compiler's guarded reads do.
 // - contains and search: case-insensitive substring; starts_with: case-sensitive; strings order by code point
 //   (UTF-8 byte order), timestamps by instant.
-import { parseField, SEARCH_COLUMN, type FieldRef, type Filter, type Query } from './ast.ts'
+import { JSON_GET_MAX_BYTES, parseField, SEARCH_COLUMN, type FieldRef, type Filter, type Query } from './ast.ts'
 
 export type Row = Record<string, unknown>
 export type Matcher = (row: Row) => boolean
@@ -22,6 +23,17 @@ const DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
 const SPECIAL_RE = /^([+-]?)(inf|infinity|nan)$/i
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const utf8 = new TextEncoder()
+const sizes = new WeakMap<object, number>()
+/** The json column as an object, or null when absent or over JSON_GET_MAX_BYTES (the SQL reads it as NULL then). */
+function doc(row: Row, column: string): Record<string, unknown> | null {
+  const o = row[column]
+  if (!isObject(o)) return null
+  let n = sizes.get(o)
+  if (n === undefined) sizes.set(o, (n = utf8.encode(JSON.stringify(o)).length))
+  return n <= JSON_GET_MAX_BYTES ? o : null
+}
 
 /** A json value as json_get_<want> returns it, or null. */
 function extract(v: unknown, want: Want): Scalar | null {
@@ -64,8 +76,8 @@ function reader(ref: FieldRef, want: Want): (row: Row) => Scalar | null {
   if (ref.kind === 'json') {
     const { column, key } = ref
     return (row) => {
-      const o = row[column]
-      return isObject(o) && Object.hasOwn(o, key) ? extract(o[key], want) : null
+      const o = doc(row, column)
+      return o && Object.hasOwn(o, key) ? extract(o[key], want) : null
     }
   }
   const { name, type } = ref
@@ -84,8 +96,8 @@ function filterMatcher(signal: Query['signal'], f: Filter): Matcher {
     if (ref.kind === 'json') {
       const { column, key } = ref
       return (row) => {
-        const o = row[column]
-        return (isObject(o) && Object.hasOwn(o, key)) === present
+        const o = doc(row, column)
+        return (o !== null && Object.hasOwn(o, key)) === present
       }
     }
     return (row) => (row[ref.name] !== null && row[ref.name] !== undefined) === present

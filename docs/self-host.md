@@ -32,7 +32,9 @@ stats, dashboards, notebooks and notebook question logging); deploy after migrat
 
 ## KV
 `npx wrangler kv namespace create houston-cache` and put the id in `deploy.jsonc` (`kv_namespaces[0].id`, binding
-`CACHE`). It caches cube query results (dashboards, notebooks, `houston cube`) for `CUBE_CACHE_TTL_S` seconds. An
+`CACHE`). It caches cube query results (dashboards, notebooks, `houston cube`) by the window's length: a minute for windows up to
+an hour, 5 minutes up to a day, an hour beyond (the window is snapped to that step, so a relative range recomputes once
+per step), or `CUBE_CACHE_TTL_S` seconds for every window when that is set. An
 install upgraded from before dashboards needs this namespace before its next deploy.
 
 ## Rate limits
@@ -64,14 +66,17 @@ once created, so a schema change is a new version (`logs_v2`), not an edit.
 1. Create an account API token with R2 Storage Edit and Data Catalog Edit (add SQL Read for queries; one token can do
    both). Put it in `.dev.vars` as `BASIN_TOKEN`, or export it. Log wrangler in (`npx wrangler login`).
 2. Run the setup. It creates the bucket, enables the catalog with 128 MB compaction, then the streams (Worker binding
-   only, no HTTP endpoint), sinks (table `houston.<stream>`, zstd Parquet, 60 s roll) and pipelines. Anything that
-   already exists is skipped, so it's safe to re-run; a stream that exists with a different schema stops it.
+   only, no HTTP endpoint), sinks (table `houston.<stream>`, zstd Parquet, 60 s roll) and pipelines, and turns on
+   snapshot expiration per table (snapshots older than 7 days are removed, the last 50 kept; rows are never deleted).
+   Anything that already exists is skipped, so it's safe to re-run; a stream that exists with a different schema stops
+   it. A table appears only once its sink first writes, so on a new install the script reports the snapshot setting as
+   not set yet: run it again after data arrives.
    ```bash
    node --experimental-strip-types scripts/basin-setup.ts --bucket <your-bucket> --dry-run   # show what it would do
    node --experimental-strip-types scripts/basin-setup.ts --bucket <your-bucket>
    ```
    Options: `--prefix` (see below), `--namespace` (default `houston`), `--roll-interval` seconds (default 60),
-   `--compaction-mb` (64/128/256/512).
+   `--compaction-mb` (64/128/256/512), `--snapshot-days` (default 7), `--snapshot-retain` (default 50).
 3. It prints the stream ids. Put them in `deploy.jsonc` under `pipelines` (bindings `LOGS`, `SPANS`, `METRICS`), then
    deploy.
 
@@ -119,7 +124,7 @@ first monitors.
   query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding, no other keys), `NOTEBOOK_MODEL` (the
   Workers AI model that answers notebook questions with charts; it needs multi-turn tool calling, see
   `docs/notebook-bench.md`), `ASK_RATE_PER_MIN` (questions per user per minute, default 20, for Ask and notebooks
-  each), `CUBE_CACHE_TTL_S` (seconds a cube result stays in the `CACHE` KV, default 60), `GOOGLE_CLIENT_ID` and
+  each), `CUBE_CACHE_TTL_S` (seconds a cube result stays in the `CACHE` KV; empty, the default, = by window length, 1 min to 1 h), `GOOGLE_CLIENT_ID` and
   `GOOGLE_ALLOWED_DOMAINS` (Google sign-in, below), `MAGIC_LINKS_ENABLED` (`"false"` turns emailed sign-in links off;
   below). The defaults in `wrangler.jsonc` reach production without an entry in `deploy.jsonc`.
 - Secrets (`npx wrangler secret put <NAME> --config wrangler.production.jsonc`, value on stdin): `RESEND_API_KEY`,

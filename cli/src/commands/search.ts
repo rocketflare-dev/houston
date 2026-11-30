@@ -296,18 +296,20 @@ export function registerSearch(program: Command) {
 
   program
     .command('trace <traceId>')
-    .description('one trace as a text waterfall (searches ±1 h around --ts, default now)')
+    .description('one trace as a text waterfall (searches ±1 h around --ts, default now; with --dur, just the root span’s minutes)')
     .option('--ts <time>', 'a time hint: a span’s or log’s ts (ISO or epoch ms)')
+    .option('--dur <ms>', 'the root span’s duration in ms, --ts being the root’s ts: searches 2 min before it to 5 min past its end')
     .option('--url', 'print the trace page link instead')
     .action(
-      act(async (ctx, id: string, o: { ts?: string; url?: boolean }) => {
-        if (o.url) return void process.stdout.write(`${ctx.cfg.url}/traces/${id.toLowerCase()}?project=${enc(ctx.project())}${o.ts ? `&ts=${Number.isFinite(Number(o.ts)) ? o.ts : Date.parse(o.ts)}` : ''}\n`)
+      act(async (ctx, id: string, o: { ts?: string; dur?: string; url?: boolean }) => {
+        if (o.dur !== undefined && (!o.ts || !/^\d+(\.\d+)?$/.test(o.dur))) throw new CliError('--dur takes a duration in ms, with --ts (the root span’s ts).', { exitCode: EXIT.invalid })
+        if (o.url) return void process.stdout.write(`${ctx.cfg.url}/traces/${id.toLowerCase()}?project=${enc(ctx.project())}${o.ts ? `&ts=${Number.isFinite(Number(o.ts)) ? o.ts : Date.parse(o.ts)}` : ''}${o.dur ? `&dur=${Math.ceil(Number(o.dur))}` : ''}\n`)
         const t = await ctx
           .api()
-          .request<Trace>('GET', `/api/traces/${enc(id)}`, { query: { project: ctx.project(), ts: o.ts } })
+          .request<Trace>('GET', `/api/traces/${enc(id)}`, { query: { project: ctx.project(), ts: o.ts, dur: o.dur } })
           .catch((e) => {
             if (e instanceof ApiError && e.code === 'not_found')
-              throw new CliError(`No spans of trace ${id} within an hour of ${o.ts ? 'that time' : 'now'}.`, { exitCode: EXIT.notFound, hint: 'Pass --ts with the time of a log or span from the trace; spans take a minute or two to be searchable.', body: e.body })
+              throw new CliError(`No spans of trace ${id} ${o.dur ? 'around that root span' : `within an hour of ${o.ts ? 'that time' : 'now'}`}.`, { exitCode: EXIT.notFound, hint: 'Pass --ts with the time of a log or span from the trace; spans take a minute or two to be searchable.', body: e.body })
             throw e
           })
         ctx.print(t, () => waterfallText(t))
@@ -321,8 +323,8 @@ export function registerSearch(program: Command) {
 
   program
     .command('trace-errors <traceIds...>')
-    .description('which of these traces have an ERROR span (≤ 200 ids)')
-    .option('--since <duration>', 'the window they are in (default 1h)')
+    .description('which of these traces have an ERROR span (≤ 200 ids; searched to 5 min past --to)')
+    .option('--since <duration>', 'the window their root spans are in (default 1h)')
     .option('--from <time>', 'start')
     .option('--to <time>', 'end')
     .action(

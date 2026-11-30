@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
 import { canonicalField, DURATION_RE, durationMs, JSON_COLUMNS, MAX_WINDOW_MS, parseField, querySchema, SIGNALS, type Query, type Signal } from '../shared/query/ast'
 import { basinConfig, basinQuery, BasinError, ERROR_STATUS, recordQuery, type BasinResult, type QueryKind } from './lib/basin'
-import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, type Ctx } from './lib/query/compile'
+import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, TRACE_ROOT_MAX_MS, type Ctx } from './lib/query/compile'
 import { getProject } from './lib/projects'
 import { cachedFacet, storeFacet } from './lib/facets'
 import { createSaved, deleteSaved, getSaved, listSaved, updateSaved } from './lib/saved-queries'
@@ -87,7 +87,8 @@ query.post('/query/histogram', async (c) => {
   return c.json({ buckets: r.rows, bucketSeconds, topN, meta: meta(r, from, to) })
 })
 
-// { traceIds, from, to }: which of these traces (a page of the Traces list) have an ERROR span in the window
+// { traceIds, from, to }: which of these traces (a page of the Traces list) have an ERROR span; from/to is the span
+// their roots cover (earliest root ts to latest root end), the lookup adds 5 min
 query.post('/traces/errors', async (c) => {
   const body = await c.req.json<{ traceIds?: unknown; from?: unknown; to?: unknown }>().catch(() => ({}) as { traceIds?: unknown; from?: unknown; to?: unknown })
   const { traceIds, from, to } = body
@@ -100,13 +101,17 @@ query.post('/traces/errors', async (c) => {
 })
 
 // ?ts= a time hint (epoch ms or RFC3339): a span's or log's ts. Searches ± 1 h around it; now when absent.
+// &dur= (ms, with ts) the root span's duration, ts being the root's: searches [ts − 2 min, ts + dur + 5 min) instead.
 query.get('/traces/:traceId', async (c) => {
   const id = c.req.param('traceId').toLowerCase()
   if (!TRACE_ID_RE.test(id)) return c.json({ error: 'invalid_trace_id' }, 400)
   const hint = c.req.query('ts')
   const around = hint === undefined ? Date.now() : /^\d+$/.test(hint) ? Number(hint) : Date.parse(hint)
   if (!Number.isFinite(around)) return c.json({ error: 'invalid_ts' }, 400)
-  const { sql, from, to } = compileTrace(id, around, ctxOf(c))
+  const d = c.req.query('dur')
+  const dur = d === undefined ? undefined : /^\d+(\.\d+)?$/.test(d) ? Number(d) : NaN
+  if (dur !== undefined && (hint === undefined || !(dur <= TRACE_ROOT_MAX_MS))) return c.json({ error: 'invalid_duration' }, 400)
+  const { sql, from, to } = compileTrace(id, around, ctxOf(c), dur)
   const r = await run(c, 'trace', sql, JSON_COLUMNS.spans)
   if (!r.rows.length) return c.json({ error: 'not_found', meta: meta(r, from, to) }, 404)
   return c.json({ traceId: id, spans: r.rows, meta: meta(r, from, to) })

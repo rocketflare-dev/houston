@@ -27,6 +27,13 @@ export const JSON_COLUMNS: Record<Signal, string[]> = Object.fromEntries(
   SIGNALS.map((s) => [s, STREAM[s].schema.fields.filter((f) => f.type === 'json').map((f) => f.name)]),
 ) as Record<Signal, string[]>
 
+/**
+ * Basin's json functions (json_get_*, json_as_text, json_contains) fail the whole query on a document over this many
+ * bytes (measured; not configurable). Both SQL writers guard every read with octet_length, so an oversized
+ * `attributes` / `resource` reads as absent; the tail's matcher (match.ts) does the same.
+ */
+export const JSON_GET_MAX_BYTES = 2000
+
 /** Attribute keys: OTel-style names (dots, dashes, slashes, colons, @). No quotes, spaces or control characters. */
 export const KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_.\-/:@]{0,127}$/
 

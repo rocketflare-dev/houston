@@ -16,8 +16,9 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
 - `window.ts` (pure): `requestWindow(queries, search, now)`: the union of the ranges the request's queries state
   (`timeDimensions[].dateRange` and `compareDateRange`, `inDateRange` filters on a `*.ts` member, through and/or), else
   `?from&to` / `?last` (`rangeFromSearch`; `worker/cube.ts` fills these from the `X-Houston-Range` header, `last=` or
-  `from=&to=`, when the URL has none: a dashboard's time range), else the last 24 h; rounded out to the minute (so the cache can hit);
-  > 30 days → `WindowError('window_too_large')`. `relativeRange` resolves drizzle-cube's relative strings (`today`,
+  `from=&to=`, when the URL has none: a dashboard's time range), else the last 24 h; rounded out to a step by its length (`snapWindow`: ≤ 1 h the minute, ≤ 24 h 5 min,
+  else the hour, so the cache can hit within the step); a range asked for over 30 days → `WindowError('window_too_large')`
+  (snapping may add up to a step at each end). `relativeRange` resolves drizzle-cube's relative strings (`today`,
   `last 7 days`, `this month`, …) the way it does (UTC, today included, to the end of the last day); drizzle-cube
   doesn't export its parser. One-sided filters (`afterDate`) don't widen the window. `withWindowRange(q, w)`: a query stating no range gets
   the window as the `dateRange` of each time dimension with a granularity, and `fillMissingDates: true` (unless it
@@ -29,7 +30,8 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
   behind the `project` (slug) and `projectName` dimensions, from the context's projects only.
 - `cubes/`: `common.ts` (`scopedSql`: every cube's FROM + WHERE; `baseDims`: project, projectName, projectId (hidden),
   ts, the resource columns, raw json (hidden); `jsonDims`: a fixed list of semconv keys read with `json_get_*`, flat
-  keys like `http.route`, through `jsonGet`: `CASE WHEN octet_length(col) <= 2000 THEN json_get_…(col, key) END`,
+  keys like `http.route`, through `jsonGet`: `CASE WHEN octet_length(col) <= 2000 THEN json_get_…(col, key) END`
+  (`JSON_GET_MAX_BYTES` from `shared/query/ast.ts`, the same guard as compile.ts `guardJson`),
   because Basin's `json_get_*` fail the whole query on an argument over 2000 bytes, so a row with bigger
   `attributes` or `resource` json reads as NULL), `logs.ts`, `spans.ts`, `metrics.ts`, `index.ts` (`cubes(ns)`, once per namespace).
 - `kv-cache.ts`: `KvCacheProvider`, drizzle-cube's `CacheProvider` on the `CACHE` KV binding. An entry is
@@ -101,9 +103,11 @@ ending, and a chart spans the whole range. Without the header (the CLI) rows are
 answers empty without calling Basin. drizzle-cube answers a failed query as a 500 with the message; the route rethrows
 the `BasinError` it captured so `onError` maps it (`bad_query` 400, `timeout` 504, …). `batch` reports per-query errors
 inside its 200, as drizzle-cube does. Results are cached in the `CACHE` KV (`cacheProvider`; per-isolate memory when the
-binding is missing, `clearCubeCache` in tests) for `CUBE_CACHE_TTL_S` (default 60 s: Basin lands rows ~70 s after
-ingest, so a minute costs no freshness), prefix `cube:v1:`, keyed by the query plus `cacheKeyContext` (projects +
-window, not the user or `now`). The window is snapped to the minute, so requests within a minute share a key. Only a
+binding is missing, `clearCubeCache` in tests) for the window's step (`cacheTtlMs`: ≤ 1 h → 1 min, ≤ 24 h → 5 min,
+longer → 1 h; Basin lands rows ~70 s after ingest, and a long window's last few minutes matter little), or
+`CUBE_CACHE_TTL_S` seconds for every window when it is set (empty by default), prefix `cube:v1:`, keyed by the query
+plus `cacheKeyContext` (projects + window, not the user or `now`). The window is snapped to the same step, so requests
+within a step share a key, and auto-refresh is served from the cache. Only a
 miss reaches Basin, so `query_stats` counts real Basin calls. `x-cache-control: no-cache` (the dashboard's Refresh,
 `houston cube query --no-cache`) skips the read and stores the fresh result; `x-cache-max-age: <s>` caps the age.
 
@@ -111,7 +115,7 @@ miss reaches Basin, so `query_stats` counts real Basin calls. `x-cache-control: 
 drizzle-cube's agent (`handleAgentChat`, its tools: `discover_cubes`, `execute_query`, `add_markdown`, `add_portlet`,
 `save_as_dashboard`, …) on the same cubes, so every query it runs is bounded like the others and recorded as `'cube'`.
 The route parses `{ message }` (400 `invalid_message`, ≤ 4000 chars), builds the context from `X-Houston-Project` and
-`X-Houston-Range` (no queries: the window is the header's, snapped to the minute), then `startCall` (`ask_calls`, kind
+`X-Houston-Range` (no queries: the window is the header's, snapped like any cube window), then `startCall` (`ask_calls`, kind
 `notebook`, cross-project = NULL project; 429 `rate_limited` past `ASK_RATE_PER_MIN`, counted apart from Ask) and
 streams drizzle-cube's SSE events; the call row is finished when the chat ends (model ms summed over its calls,
 turns, error). The model: `X-Houston-Model` in dev only (the bench), else `NOTEBOOK_MODEL`, else the default. The
@@ -134,4 +138,4 @@ delete, paged deletePattern), `agent.test.ts` (context, window note, config), `w
 notes, a full turn through `handleAgentChat` with the project bound in its SQL), `../notebook-routes.test.ts` (auth,
 scope header, window, bounded SQL, `ask_calls` row, model errors, the model choice, rate limit), `../cube-routes.test.ts` (routes with `fakeBasin`: auth, header scope, window, gap filling on the header's window, empty
 projects, Basin errors, `query_stats` incl. NULL for cross-project, KV and memory cache hits with one Basin call and one
-stats row, no-cache, a stable key 10 s apart, batch, sql, dry-run, explain).
+stats row, no-cache, a stable key 10 s apart, the TTL per window length and the override, batch, sql, dry-run, explain).

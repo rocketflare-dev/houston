@@ -1,6 +1,7 @@
 // The ts window a cube request is bounded by (pure). Taken from what its queries state (timeDimensions[].dateRange
 // and compareDateRange, inDateRange filters on a `ts` member), else `?from&to` / `?last` (shared/query/range.ts), else
-// the last 24 h. Rounded out to the minute so the result cache can hit within a minute. Longer than 30 days is refused.
+// the last 24 h. Rounded out to a step by its length (1 min to 1 h, snapWindow) so the result cache can hit within the
+// step. Longer than 30 days is refused.
 import { MAX_WINDOW_MS, resolveRange } from '../../../shared/query/ast'
 import { rangeFromSearch, snapWindow } from '../../../shared/query/range'
 
@@ -113,7 +114,7 @@ export function stated(q: Q, now: number): Window[] {
 
 /**
  * The window for a request's queries (one, or a batch): the union of what they state, else the URL's range, else the
- * last 24 h; rounded out to the minute. Throws WindowError when it is longer than 30 days.
+ * last 24 h; rounded out to its step (snapWindow). Throws WindowError when it is longer than 30 days.
  */
 export function requestWindow(queries: unknown[], search: URLSearchParams, now: number): Window {
   const ranges = queries.flatMap((q) => (q && typeof q === 'object' ? stated(q as Q, now) : []))
@@ -123,9 +124,10 @@ export function requestWindow(queries: unknown[], search: URLSearchParams, now: 
     const r = rangeFromSearch(search)
     w = r ? resolveRange(r, now) : { from: now - DEFAULT_WINDOW_MS, to: now }
   }
+  // the range asked for is held to 30 days; snapping may add up to a step at each end
+  if (w.to - w.from > MAX_WINDOW_MS) throw new WindowError('window_too_large', `This request spans ${Math.ceil((w.to - w.from) / DAY)} days.`)
   w = snapWindow(w)
   if (!(w.to > w.from)) throw new WindowError('invalid_window', 'the query states an empty time range')
-  if (w.to - w.from > MAX_WINDOW_MS) throw new WindowError('window_too_large', `This request spans ${Math.ceil((w.to - w.from) / DAY)} days.`)
   return w
 }
 

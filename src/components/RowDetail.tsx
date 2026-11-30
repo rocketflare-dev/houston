@@ -1,17 +1,9 @@
 import { COLUMNS, JSON_COLUMNS, type Signal } from '../../shared/query/ast'
 import { formatDuration, formatTime, toMs } from '../../shared/format'
+import { traceHref } from '../../shared/query/url'
 import { onLinkClick } from '../lib/router'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from './Detail'
 import { Severity, Status, type Row } from './Results'
-
-export const traceHref = (traceId: string, ts: unknown, project: string | null, spanId?: unknown) => {
-  const p = new URLSearchParams()
-  if (project) p.set('project', project)
-  const ms = toMs(ts)
-  if (Number.isFinite(ms)) p.set('ts', String(ms))
-  if (typeof spanId === 'string' && spanId) p.set('span', spanId)
-  return `/traces/${traceId}?${p}`
-}
 
 /** A log or span row: its columns, attributes and resource, with filter / exclude actions and a link to the trace. */
 export function RowDetail({ row, signal, project, onFilter, onClose }: { row: Row; signal: Signal; project: string | null; onFilter: FilterAction; onClose(): void }) {
@@ -40,7 +32,7 @@ export function RowDetail({ row, signal, project, onFilter, onClose }: { row: Ro
       {signal === 'spans' && <div className="border-b border-base-300 px-3 py-2 font-mono text-[12px] break-all">{String(row.name ?? '')}</div>}
       {traceId && (
         <div className="flex items-center gap-2 border-b border-base-300 px-3 py-2">
-          <a className="btn btn-primary btn-xs" href={traceHref(traceId, row.ts, project, row.span_id)} onClick={onLinkClick}>
+          <a className="btn btn-primary btn-xs" href={traceHref(traceId, row, project, { span: true })} onClick={onLinkClick}>
             Open trace
           </a>
           <span className="text-muted truncate font-mono text-[11px]">{traceId}</span>

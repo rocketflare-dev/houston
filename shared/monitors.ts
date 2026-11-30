@@ -23,6 +23,9 @@ const HOUR = 60 * MIN
 export const WINDOWS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * MIN)
 export const INTERVALS = [1, 2, 5, 10, 15, 30, 60].map((m) => m * MIN)
 export const RENOTIFY = [30, 60, 120, 240, 720, 1440].map((m) => m * MIN)
+/** A new monitor's window and interval (the SPA form and the CLI): every 5 min over the last 5 min. */
+export const DEFAULT_WINDOW_MS = 5 * MIN
+export const DEFAULT_INTERVAL_MS = 5 * MIN
 
 /**
  * Data lands about a roll interval (60 s) after ingest, ~95 s at p95 (docs/basin-spike.md). Every evaluation window

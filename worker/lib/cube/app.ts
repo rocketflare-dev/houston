@@ -9,6 +9,7 @@ import { basinDrizzle, type BasinRun } from './basin-drizzle'
 import { cubes } from './cubes'
 import { KvCacheProvider } from './kv-cache'
 import { tables } from './tables'
+import { snappedStepMs } from '../../../shared/query/range'
 import { requestWindow, withWindowRange, type Window } from './window'
 import type { CubeContext } from './scope'
 
@@ -28,12 +29,15 @@ export function windowSearch(search: URLSearchParams, header: string | undefined
   return out
 }
 export const CACHE_KEY_PREFIX = 'cube:v1:'
-const DEFAULT_TTL_S = 60
 
-/** CUBE_CACHE_TTL_S (default 60; KV's minimum expiry is 60 s, so shorter entries are dropped on read). */
-export function cacheTtlMs(env: Pick<Env, 'CUBE_CACHE_TTL_S'>): number {
-  const n = Number(env.CUBE_CACHE_TTL_S)
-  return (Number.isFinite(n) && n > 0 ? n : DEFAULT_TTL_S) * 1000
+/**
+ * How long a result for this (snapped) window is cached: its snapping step (snappedStepMs: ≤ 1 h → 1 min, ≤ 24 h → 5 min, longer
+ * → 1 h), so a relative range is recomputed once per step. CUBE_CACHE_TTL_S, when set to a positive number, overrides
+ * it for every window. KV's minimum expiry is 60 s; a shorter entry is dropped on read.
+ */
+export function cacheTtlMs(env: Pick<Env, 'CUBE_CACHE_TTL_S'>, w: Window): number {
+  const n = Number(env.CUBE_CACHE_TTL_S || NaN)
+  return Number.isFinite(n) && n > 0 ? n * 1000 : snappedStepMs(w)
 }
 
 // the fallback when there is no CACHE binding. Created on first use: a provider made at module scope would start
@@ -44,9 +48,8 @@ const memoryProvider = (ttlMs: number) => (memory ??= new MemoryCacheProvider({ 
 export const clearCubeCache = () => void (memory = null)
 
 /** Workers KV when the CACHE binding is there, else per-isolate memory. */
-export function cacheProvider(env: Pick<Env, 'CACHE' | 'CUBE_CACHE_TTL_S'>): CacheProvider {
-  const ttl = cacheTtlMs(env)
-  return env.CACHE ? new KvCacheProvider(env.CACHE, ttl) : memoryProvider(ttl)
+export function cacheProvider(env: Pick<Env, 'CACHE'>, ttlMs: number): CacheProvider {
+  return env.CACHE ? new KvCacheProvider(env.CACHE, ttlMs) : memoryProvider(ttlMs)
 }
 
 /** The part of the security context a cached result depends on: the projects and the window (not the user). */
@@ -140,7 +143,8 @@ export function cubeApp(env: Env, ctx: CubeContext, waitUntil: (p: Promise<unkno
       throw e
     }
   }
-  const semanticLayer = semanticLayerFor(env.BASIN_NAMESPACE || 'houston', run, { provider: cacheProvider(env), ttlMs: cacheTtlMs(env) })
+  const ttlMs = cacheTtlMs(env, ctx.window)
+  const semanticLayer = semanticLayerFor(env.BASIN_NAMESPACE || 'houston', run, { provider: cacheProvider(env, ttlMs), ttlMs })
   const app = createCubeApp({ semanticLayer, extractSecurityContext: () => ctx, basePath: CUBE_BASE, mcp: { enabled: false }, ...(agent && { agent }) })
   return { app, failure: () => failure }
 }

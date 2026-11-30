@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { querySchema, type QueryInput } from '../shared/query/ast.ts'
-import { compileFacet, compileHistogram, compileQuery, compileTrace } from '../worker/lib/query/compile.ts'
+import { compileFacet, compileHistogram, compileQuery, compileTrace, compileTraceErrors } from '../worker/lib/query/compile.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const { values: args } = parseArgs({ options: { project: { type: 'string' }, 'show-sql': { type: 'boolean', default: false } } })
@@ -78,7 +78,13 @@ add('logs, attr filter', { signal: 'logs', timeRange: { last: '1h' }, filters: [
 add('logs histogram by severity, 1h', { signal: 'logs', timeRange: { last: '1h' }, agg: { fn: 'count' }, groupBy: ['severity'] }, 'histogram')
 add('spans p95 by service, 1h', { signal: 'spans', timeRange: { last: '1h' }, agg: { fn: 'p95', field: 'duration_ns' }, groupBy: ['service'] })
 add('spans facet service, 15m', { signal: 'spans', timeRange: { last: '15m' } }, 'facet')
-samples.push(['trace by id, ±1 h', compileTrace('0'.repeat(31) + '1', now - 30 * 60_000, { projectId, now, namespace }).sql])
+const tctx = { projectId, now, namespace }
+const traceIds = Array.from({ length: 50 }, (_, i) => (i + 1).toString(16).padStart(32, '0'))
+samples.push(['trace by id, ±1 h', compileTrace(traceIds[0], now - 30 * 60_000, tctx).sql])
+samples.push(['trace by id, root 2 s', compileTrace(traceIds[0], now - 30 * 60_000, tctx, 2000).sql])
+// the Traces page's errors lookup: the page's range (before) vs the listed roots' span (a page of recent roots)
+samples.push(['trace errors, 24 h page range', compileTraceErrors(traceIds, { from: now - 86400_000, to: now }, tctx).sql])
+samples.push(['trace errors, roots over 3 min', compileTraceErrors(traceIds, { from: now - 5 * 60_000, to: now - 2 * 60_000 }, tctx).sql])
 
 console.log(`project ${projectId.slice(0, 8)}…, ${bucket}/${namespace}\n`)
 console.log('query'.padEnd(36), 'compiled'.padEnd(22), 'project only')
