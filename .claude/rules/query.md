@@ -5,7 +5,8 @@ paths:
   - worker/cube.ts
   - worker/lib/basin.ts
   - worker/query.ts
-  - worker/lib/monitors/run.ts
+  - worker/lib/monitors/measure.ts
+  - worker/lib/facets.ts
   - worker/lib/ask/**
   - shared/query/**
   - scripts/explain.ts
@@ -69,7 +70,8 @@ these helpers. drizzle quotes the cubes' identifiers, and `inlineParams` (`worke
 - Latency is mostly a fixed round trip: ~2 s p50 and up to ~5 s p95 from Basin (spike), ~1.7–2 s p50 / 2.5–3 s p95
   through the Worker (spike addendum). Run independent queries in parallel (rows and histogram), never in series.
 - Prefer `approx_distinct` / `approx_percentile_cont`; high-cardinality histogram series get a top-N CTE (a second
-  scan). Facets are cached in D1 (`facet_cache`, 5 min).
+  scan). Facets are cached in D1 (`facet_cache`, 5 min) by `worker/lib/facets.ts`,
+  which also merges concurrent misses for one key within an isolate.
 - `metrics.files_scanned` doesn't count data files. Check pruning with `EXPLAIN` (free; shows files and MB):
   `scripts/explain.ts` compares each compiled query's plan with the project filter alone. Run it after changing
   `where`/`scope` or the margin.

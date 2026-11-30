@@ -4,9 +4,9 @@ import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
 import { canonicalField, DURATION_RE, durationMs, JSON_COLUMNS, MAX_WINDOW_MS, parseField, querySchema, SIGNALS, type Query, type Signal } from '../shared/query/ast'
 import { basinNamespace, basinRunner, BasinError, ERROR_STATUS, type BasinResult, type QueryKind } from './lib/basin'
-import { compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, TRACE_ROOT_MAX_MS, type Ctx } from './lib/query/compile'
+import { compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, TRACE_ROOT_MAX_MS, type Ctx } from './lib/query/compile'
 import { getProject } from './lib/projects'
-import { cachedFacet, storeFacet } from './lib/facets'
+import { topValues } from './lib/facets'
 import { createSaved, deleteSaved, getSaved, listSaved, updateSaved } from './lib/saved-queries'
 import { cleanColumns } from '../shared/columns'
 import type { FacetsResponse, HistogramResponse, QueryMeta, RowsResponse, ServicesResponse, ServiceSummary, TraceErrorsResponse, TraceResponse } from '../shared/query/responses'
@@ -116,14 +116,8 @@ query.get('/facets/:field', async (c) => {
   const field = canonicalField(signal, c.req.param('field')) // attr.http.route and http_route share a cache entry
   const win = windowParam(c.req.query('window'), '1h')
   if (!win) return c.json({ error: 'invalid_window' }, 400)
-  const ctx = ctxOf(c)
-  const hit = await cachedFacet(c.env.DB, ctx.projectId, signal, field, win.w, ctx.now)
-  if (hit) return c.json({ field, signal, window: win.w, values: hit.values, computedAt: hit.computedAt, cached: true } satisfies FacetsResponse)
-  const { sql } = compileFacet({ signal, timeRange: { last: win.w }, filters: [] }, field, ctx)
-  const r = await run(c, 'facet', sql)
-  const values = r.rows.map((x) => ({ value: x.value, count: Number(x.count) }))
-  c.executionCtx.waitUntil(storeFacet(c.env.DB, ctx.projectId, signal, field, win.w, values, ctx.now).catch((e) => console.error('facet_cache', e)))
-  return c.json({ field, signal, window: win.w, values, computedAt: ctx.now, cached: false } satisfies FacetsResponse)
+  const f = await topValues({ db: c.env.DB, basin: basinRunner(c.env, (p) => c.executionCtx.waitUntil(p)), ctx: ctxOf(c), waitUntil: (p) => c.executionCtx.waitUntil(p) }, signal, field, win.w)
+  return c.json({ field, signal, window: win.w, ...f } satisfies FacetsResponse)
 })
 
 // ?window=1h (≤ 7d): every service seen in spans or logs, with span RED numbers and log counts

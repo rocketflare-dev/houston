@@ -3,15 +3,14 @@
 // webhook secrets and decide who gets mailed. `?project=<id|slug>` on every monitor route.
 import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
-import { evalWindow, evaluate, monitorSpecSchema, type MonitorSpec } from '../shared/monitors'
-import { querySchema } from '../shared/query/ast'
-import { basinNamespace, basinRunner, BasinError, ERROR_STATUS } from './lib/basin'
+import { monitorSpecSchema, type MonitorSpec } from '../shared/monitors'
+import { BasinError, ERROR_STATUS } from './lib/basin'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../shared/query/responses'
-import { compileHistogram, CompileError } from './lib/query/compile'
+import { CompileError } from './lib/query/compile'
 import { getProject } from './lib/projects'
 import { adminView, channelConfig, channelInputSchema, publicView } from './lib/monitors/channels'
 import { deliver, testMessage } from './lib/monitors/notify'
-import { measure } from './lib/monitors/run'
+import { dryRun, series as monitorSeries, SERIES_HOURS } from './lib/monitors/measure'
 import {
   createChannel,
   createMonitor,
@@ -36,10 +35,6 @@ type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
 /** Muted with no end. */
 export const MUTE_FOREVER = 8_640_000_000_000_000
 const MAX_MUTE_MS = 30 * 86400_000
-/** Preview chart lengths, hours. */
-const SERIES_HOURS = [1, 3, 6, 12, 24]
-/** A preview chart has at most this many windows (a 1-minute monitor charts 6 hours at most). */
-const MAX_SERIES_BUCKETS = 360
 
 const issues = (e: { issues: { path: PropertyKey[]; message: string }[] }) => e.issues.map((i) => ({ path: i.path.map(String).join('.'), message: i.message }))
 const body = <T,>(c: Context) => c.req.json<T>().catch(() => ({}) as T)
@@ -89,7 +84,7 @@ monitors.post('/', async (c) => {
 monitors.post('/test', async (c) => {
   const p = await parseSpec(c, (await body<{ spec?: unknown }>(c)).spec, true)
   if (!p.ok) return p.res
-  return c.json(await test(c, p.spec, new Map()))
+  return c.json((await dryRun(c.env, c.get('projectId'), p.spec, new Map(), false, Date.now(), waitUntil(c))) satisfies MonitorTestResponse)
 })
 
 // body { spec, hours }: the value per window over the last hours, for the editor's chart
@@ -135,7 +130,8 @@ monitors.post('/:id/test', async (c) => {
   const m = await found(c)
   if (!m) return notFound(c)
   const prev = new Map((await listGroups(c.env.DB, m.id)).map((g) => [g.key, g] as const))
-  return c.json(await test(c, m, prev, m.mutedUntil !== null && m.mutedUntil > Date.now()))
+  const now = Date.now()
+  return c.json((await dryRun(c.env, c.get('projectId'), m, prev, m.mutedUntil !== null && m.mutedUntil > now, now, waitUntil(c))) satisfies MonitorTestResponse)
 })
 
 // ?limit= (≤ 200) &before=<ms>: newest first
@@ -154,26 +150,11 @@ monitors.get('/:id/series', async (c) => {
   return series(c, m, c.req.query('hours'))
 })
 
-async function test(c: Context<Vars>, m: MonitorSpec, prev: Parameters<typeof evaluate>[1], muted = false): Promise<MonitorTestResponse> {
-  const now = Date.now()
-  const r = await measure(c.env, c.get('projectId'), m, now, waitUntil(c))
-  const e = evaluate(m, prev, r, now, muted)
-  const groups = [...e.groups].filter(([, g]) => g).map(([key, g]) => ({ key, value: g!.value, state: g!.state }))
-  return { window: r.window, state: e.state, value: e.value, groups, transitions: e.transitions, notices: e.notices.length, truncated: r.truncated, meta: { ms: r.ms, bytesScanned: r.bytesScanned } }
-}
-
-/** Buckets the size of the window, so each bar is what one evaluation would see. */
+/** The chart: ?hours= or the body's hours, one of SERIES_HOURS (default 3). */
 async function series(c: Context<Vars>, m: MonitorSpec, hoursRaw: unknown) {
   const hours = Number(hoursRaw ?? 3)
   if (!SERIES_HOURS.includes(hours)) return c.json({ error: 'invalid_hours' }, 400)
-  const now = Date.now()
-  const { to } = evalWindow(now, m.windowMs)
-  const span = Math.min(hours * 3_600_000, m.windowMs * MAX_SERIES_BUCKETS)
-  const from = to - Math.ceil(span / m.windowMs) * m.windowMs
-  const q = querySchema.parse({ signal: m.signal, timeRange: { from, to }, filters: m.filters, ...(m.search && { search: m.search }), agg: m.agg, ...(m.groupBy && { groupBy: [m.groupBy] }) })
-  const h = compileHistogram(q, { projectId: c.get('projectId'), now, namespace: basinNamespace(c.env) }, (to - from) / m.windowMs)
-  const r = await basinRunner(c.env, waitUntil(c))(h.sql, { kind: 'monitor_series', projectId: c.get('projectId') })
-  return c.json({ buckets: r.rows, bucketSeconds: h.bucketSeconds, topN: h.topN, meta: { ms: r.ms, bytesScanned: r.bytesScanned, from, to } } satisfies MonitorSeriesResponse)
+  return c.json((await monitorSeries(c.env, c.get('projectId'), m, hours, Date.now(), waitUntil(c))) satisfies MonitorSeriesResponse)
 }
 
 // --- channels ---

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import { COMPARISON_LABEL, COMPARISONS, DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, INTERVALS, RENOTIFY, WINDOWS, type MonitorSpecInput } from '../../../shared/monitors.ts'
+import { specOf } from '../../../shared/monitor-draft.ts'
 import { durationMs } from '../../../shared/query/ast.ts'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../../shared/query/responses.ts'
 import { CliSyntaxError, formatFilter, parseAgg, parseFieldList, parseFilters } from '../../../shared/query/cli-filters.ts'
@@ -101,12 +102,6 @@ async function specFrom(args: string[], o: SpecOpts, base?: Partial<Spec>): Prom
   if (o.enabled !== undefined) s.enabled = o.enabled
   return s
 }
-
-/** What the API takes from a monitor (the rest is state). */
-const specOf = (m: Monitor): Partial<Spec> => ({
-  name: m.name, signal: m.signal, filters: m.filters, search: m.search, agg: m.agg, groupBy: m.groupBy, op: m.op, threshold: m.threshold,
-  recovery: m.recovery, windowMs: m.windowMs, intervalMs: m.intervalMs, renotifyMs: m.renotifyMs, enabled: m.enabled, channelIds: m.channelIds,
-})
 
 export const condition = (m: Partial<Spec>) =>
   `${m.agg?.fn}${m.agg?.field ? `(${m.agg.field})` : ''} ${COMPARISON_LABEL[m.op ?? 'gt']} ${m.threshold}${m.groupBy ? ` per ${m.groupBy}` : ''} over ${span(m.windowMs ?? 0)}`

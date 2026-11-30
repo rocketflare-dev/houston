@@ -14,8 +14,9 @@ and the query isn't run here. Route `worker/ask.ts`, model access `worker/lib/mo
   or a reason). Contents: fields per signal with types and notes, promoted aliases, top values of `FACET_FIELDS` and
   attr/res keys, now in UTC and the user's zone, the current query, two examples. Nothing about the project, user or
   server.
-- `context.ts`: those hints. `facet_cache` window `24h`; keys from the newest 100 rows under field `@keys`, window
-  `1h`; fresh from Basin when cold, within a 5 s budget: whatever isn't ready is left out.
+- `context.ts`: those hints, through `worker/lib/facets.ts` (`topValues` for the fields, window `24h`; `cachedValues`
+  for the keys from the newest 100 rows under field `@keys`, window `1h`): cached or fresh from Basin, within a 5 s
+  budget: whatever isn't ready is left out, and a failed lookup is no hint (logged unless `not_configured`).
 - `calls.ts`: the rate limit and call log (`ask_calls`): the row is written before the model runs so concurrent
   requests count; outcome pending|ok|repaired|failed|refused|error; kept 30 days. `kind` is `ask` or `notebook` (the
   notebook agent, `worker/lib/cube/CLAUDE.md`; cross-project with a NULL project, and its `turns`): each kind has its

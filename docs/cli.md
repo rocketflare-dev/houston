@@ -192,7 +192,7 @@ houston monitors create --name "Server errors" --signal spans 'kind=SERVER' --ag
   --threshold 0.02 --window 5m --channel <id>                 # --window and --every default to 5m
 houston monitors edit <id> --threshold 0.05                   # only the flags given change
 houston monitors mute <id> --for 2h
-houston monitors series <id> --hours 6
+houston monitors series <id> --hours 6                       # per window, for the groups the monitor checks
 houston channels create --name ops --email ops@example.com    # admin
 ```
 

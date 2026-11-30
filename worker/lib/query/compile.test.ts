@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { querySchema, type QueryInput } from '../../../shared/query/ast'
 import { FIXTURES, type MatchFixture } from '../../../shared/query/match.fixtures'
 import { COLUMNS, JSON_COLUMNS } from '../../../shared/query/ast'
-import { filterClauses, compileFacet, compileHistogram, compileQuery, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS, TRACE_ROOT_PAD, TRACE_ROOT_MAX_MS } from './compile'
+import { filterClauses, compileFacet, compileHistogram, compileQuery, compileSeries, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS, TRACE_ROOT_PAD, TRACE_ROOT_MAX_MS } from './compile'
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z')
 const ctx = { projectId: 'p1', now: NOW, namespace: 'houston' }
@@ -309,6 +309,43 @@ describe('histogram', () => {
       expect(h.sql).not.toContain('WITH')
     }
     expect(compileHistogram(q({ signal: 'logs', agg: { fn: 'count' }, groupBy: ['service'] }), ctx).topN).toBe(TOP_SERIES)
+  })
+})
+
+describe('monitor series', () => {
+  const MIN = 60_000
+  const window = { from: NOW - 5 * MIN, to: NOW }
+  const range = { from: NOW - 60 * MIN, to: NOW }
+  const top = (input: Partial<QueryInput>) => querySchema.parse({ signal: 'spans', timeRange: window, filters: [{ field: 'service', op: 'eq', value: 'api' }], agg: { fn: 'p95', field: 'duration_ns' }, ...input })
+
+  it('ungrouped: one series, buckets of the window starting at the range start', () => {
+    const h = compileSeries(top({ limit: 1 }), range, ctx, 5 * MIN)
+    expect(h).toMatchObject({ bucketSeconds: 300, topN: null, ...range })
+    expect(h.sql).toMatch(/^SELECT date_bin\(INTERVAL '300 seconds', "ts", TIMESTAMP '2026-11-28T11:00:00\.000Z'\) AS "bucket", approx_percentile_cont\(/)
+    expect(h.sql).not.toContain('WITH')
+    expect(clauses(h.sql)).toContain(`"ts" >= TIMESTAMP '2026-11-28T11:00:00.000Z'`)
+    expect(clauses(h.sql)).toContain(`"service" = 'api'`)
+    expect(h.sql).toMatch(/\nGROUP BY 1\nORDER BY 1\nLIMIT 12$/)
+  })
+
+  it('grouped: the series are the groups the evaluator query returns, null included', () => {
+    const t = top({ groupBy: ['http_route'], orderBy: { field: 'value', dir: 'desc' }, limit: 20 })
+    const h = compileSeries(t, range, ctx, 5 * MIN)
+    expect(h.topN).toBe(20)
+    // the evaluator's query, verbatim, is the CTE the groups come from
+    expect(h.sql.startsWith(`WITH "measured" AS (\n${compileQuery(t, ctx).sql}\n), "top" AS (\nSELECT "http_route" AS "s" FROM "measured"\n)\n`)).toBe(true)
+    const main = h.sql.slice(h.sql.lastIndexOf('\n)\n') + 3)
+    expect(main).toContain(`JOIN "top" ON "http_route" IS NOT DISTINCT FROM "top"."s"`)
+    expect(main).toContain(`"top"."s" AS "http_route"`)
+    expect(clauses(main)).toContain(`"ts" >= TIMESTAMP '2026-11-28T11:00:00.000Z'`)
+    expect(clauses(main)).toContain(`"service" = 'api'`)
+    expect(main).toMatch(/\nGROUP BY 1, 2\nORDER BY 1\nLIMIT 240$/)
+  })
+
+  it('needs an agg, one group and whole seconds', () => {
+    expect(() => compileSeries(querySchema.parse({ signal: 'logs', timeRange: window }), range, ctx, MIN)).toThrow(CompileError)
+    expect(() => compileSeries(top({ groupBy: ['service', 'http_route'] }), range, ctx, MIN)).toThrow(CompileError)
+    expect(() => compileSeries(top({}), range, ctx, 1500)).toThrow(CompileError)
   })
 })
 

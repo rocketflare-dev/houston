@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { browser, fakeBasin, signedIn, testEnv, type TestEnv } from './test-app'
 import { ASK_PER_MINUTE } from './ask/calls'
-import { storeFacet } from './facets'
 import { HINT_WINDOW } from './ask/context'
 import { DEFAULT_MODEL } from '../ask'
 
@@ -77,7 +76,7 @@ describe('answers', () => {
   })
 
   it('puts cached facet values in the prompt, and fresh ones when the cache is cold', async () => {
-    await storeFacet(t.env.DB, 'p1', 'logs', 'service', HINT_WINDOW, [{ value: 'cached-svc', count: 9 }])
+    t.sqlite.prepare('INSERT INTO facet_cache (project_id, signal, field, window, values_json, computed_at) VALUES (?, ?, ?, ?, ?, ?)').run('p1', 'logs', 'service', HINT_WINDOW, JSON.stringify([{ value: 'cached-svc', count: 9 }]), Date.now())
     await askReq({ question: 'x', signal: 'logs' })
     const prompt = ai.calls[0].input.messages[0].content
     expect(prompt).toContain('"cached-svc" ×9')

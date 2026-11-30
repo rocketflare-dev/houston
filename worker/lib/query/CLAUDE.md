@@ -12,6 +12,9 @@
   series field outside `LOW_CARDINALITY` (severity, status, kind, type, http_method, temporality) gets a top-
   `TOP_SERIES` (8, by rows) CTE joined back, rows outside it summed as `other: true`, so the LIMIT never drops buckets;
   it costs a second scan and the response says `topN`.
+- `compileSeries` (a monitor's chart, `worker/lib/monitors/measure.ts`): the evaluator's query (agg, one groupBy, order,
+  limit) as a CTE, its groups joined back (`IS NOT DISTINCT FROM`, so the absent group too) and charted per bucket of
+  the monitor's window over the range, buckets aligned to the range start; ungrouped, one series and no CTE.
 - `compileFacet` (top `FACET_LIMIT` 20), `compileTrace` (± `TRACE_WINDOW_MS` 1 h around a hint, or, given the root
   span's duration, `[root ts − 2 min, root end + 5 min)` (`TRACE_ROOT_PAD`, duration ≤ 24 h); ≤ 5000 spans),
   `compileTraceErrors` (≤ 200 trace ids; the window is the listed roots' span, earliest root ts to latest root end,
@@ -34,11 +37,13 @@
   `[from, to)`, the `__ingest_ts` margin (`INGEST_MARGIN`, re-exported here).
 
 ## Callers
-`worker/query.ts` (`run()` through `basinRunner`; `onError` maps `BasinError` / `CompileError`), `worker/monitors.ts` and
-`worker/lib/monitors/run.ts`, `worker/lib/ask/context.ts`. Routes (session, `?project=` on each):
+`worker/query.ts` (`run()` through `basinRunner`; `onError` maps `BasinError` / `CompileError`),
+`worker/lib/monitors/measure.ts` (the cron, Test now and the monitor charts), `worker/lib/facets.ts` (the `/facets`
+route and Ask's hints), `worker/lib/ask/context.ts`. Routes (session, `?project=` on each):
 `POST /api/query`, `POST /api/query/histogram`, `GET /api/traces/:traceId?ts=[&dur=]` (`dur`: the root's ms, needs `ts`; bad → 400 `invalid_duration`),
-`POST /api/traces/errors` `{ traceIds, from, to }` (from/to: the roots' span), `GET /api/facets/:field?signal=&window=` (D1 `facet_cache`, 5 min per project + signal + field
-+ window), `GET /api/services?window=` (≤ 7d), `GET|POST /api/saved-queries`, `PATCH|DELETE /api/saved-queries/:id`
+`POST /api/traces/errors` `{ traceIds, from, to }` (from/to: the roots' span), `GET /api/facets/:field?signal=&window=` (`worker/lib/facets.ts` `topValues`: D1 `facet_cache`, 5 min per project +
+signal + field + window; concurrent misses for one key in an isolate share one Basin run; a Basin error is the
+route's error and nothing is cached), `GET /api/services?window=` (≤ 7d), `GET|POST /api/saved-queries`, `PATCH|DELETE /api/saved-queries/:id`
 (per project, shared by everyone).
 
 ## Basin client (`worker/lib/basin.ts`)

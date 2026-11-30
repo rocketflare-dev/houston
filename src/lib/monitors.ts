@@ -17,28 +17,9 @@ export type AlertEvent = { id: number; group: string | null; at: number; from: s
 export type ChannelOption = { id: string; name: string; kind: 'email' | 'slack'; summary: string }
 export type AdminChannel = { id: string; name: string; config: { kind: 'email'; to: string[] } | { kind: 'slack'; hint: string }; monitors: number; createdAt: number; updatedAt: number }
 export type { MonitorSpecInput }
+export { specOf } from '../../shared/monitor-draft'
 
 /** Muted now (muted_until in the future). */
 export const isMuted = (m: Pick<Monitor, 'mutedUntil'>, now = Date.now()) => m.mutedUntil !== null && m.mutedUntil > now
 /** Muted with no end (the API's MUTE_FOREVER is far beyond this). */
 export const mutedForever = (m: Pick<Monitor, 'mutedUntil'>) => m.mutedUntil !== null && m.mutedUntil > Date.now() + 365 * 86400_000
-
-/** The spec part of a monitor (what PUT takes). */
-export function specOf(m: Monitor): MonitorSpecInput {
-  return {
-    name: m.name,
-    signal: m.signal,
-    filters: m.filters,
-    ...(m.search && { search: m.search }),
-    agg: m.agg,
-    ...(m.groupBy && { groupBy: m.groupBy }),
-    op: m.op,
-    threshold: m.threshold,
-    recovery: m.recovery,
-    windowMs: m.windowMs,
-    intervalMs: m.intervalMs,
-    renotifyMs: m.renotifyMs,
-    enabled: m.enabled,
-    channelIds: m.channelIds,
-  }
-}

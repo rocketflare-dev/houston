@@ -69,7 +69,9 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 - `Monitors.tsx`, `Monitor.tsx`, `MonitorEdit.tsx`, `Channels.tsx`: list (state, condition, last value, checked, mute),
   detail (value chart with threshold and recovery as dashed lines, per-group table, events), editor (the Explorer's
   FilterBar and AggControls with one "per" field, condition, live preview and Test now, channel picker), channels
-  (admins edit). `/monitors/new` takes the Explorer's query string.
+  (admins edit). `/monitors/new` takes the Explorer's query string. The form's state and its conversions (query string
+  → draft, monitor → draft, draft → spec, thresholds typed in % or ms; `specOf` for PUT) are `shared/monitor-draft.ts`;
+  the charts show the groups the evaluator checks (`worker/lib/monitors/CLAUDE.md`).
 - `Projects.tsx`, `ProjectSettings.tsx`, `AdminUsers.tsx`: admin only. `Account.tsx`: your CLI sessions (the rail's
   address links it). `CliConfirm.tsx` (`/cli`): the person types the code `houston login` shows (never from the URL: an old
   `?code=` is ignored and dropped); a full code (`normalizeCode`, `shared/cli-code.ts`) is looked up and confirmed at once

@@ -1,9 +1,9 @@
 // The prompt's hints: top values of a few key fields and the attribute keys seen recently, from the D1 facet cache
 // (5 min) or fresh from Basin, in parallel, within a time budget. Whatever isn't ready in time is left out.
 import { JSON_COLUMNS, KEY_RE, parseField } from '../../../shared/query/ast'
-import { BasinError, type BasinRunner, type QueryKind } from '../basin'
-import { compileFacet, compileQuery, type Ctx } from '../query/compile'
-import { cachedFacet, storeFacet, type FacetValue } from '../facets'
+import { BasinError } from '../basin'
+import { compileQuery } from '../query/compile'
+import { cachedValues, topValues, type FacetDeps, type FacetValue } from '../facets'
 import { FACET_FIELDS, type AskSignal, type FacetHint, type KeysHint } from './prompt'
 
 /** Facet window for hints: wide enough for "yesterday", cached like the Explorer's facets. */
@@ -15,14 +15,7 @@ const KEYS_SAMPLE = 100
 export const KEYS_FIELD = '@keys'
 export const CONTEXT_BUDGET_MS = 5000
 
-export type ContextDeps = {
-  db: D1Database
-  /** `basinRunner`: books every query in query_stats. */
-  basin: BasinRunner
-  ctx: Ctx
-  waitUntil(p: Promise<unknown>): void
-  budgetMs?: number
-}
+export type ContextDeps = FacetDeps & { budgetMs?: number }
 
 export async function askContext(d: ContextDeps, signals: readonly AskSignal[]): Promise<{ facets: FacetHint[]; keys: KeysHint[] }> {
   const facets: FacetHint[] = []
@@ -42,28 +35,17 @@ export async function askContext(d: ContextDeps, signals: readonly AskSignal[]):
   return { facets: [...facets].sort((a, b) => order(a.signal, a.field) - order(b.signal, b.field)), keys: [...keys].sort((a, b) => signals.indexOf(a.signal) - signals.indexOf(b.signal)) }
 }
 
-async function cached(d: ContextDeps, signal: string, field: string, window: string, fresh: () => Promise<FacetValue[]>): Promise<FacetValue[]> {
-  const hit = await cachedFacet(d.db, d.ctx.projectId, signal, field, window, d.ctx.now).catch(() => null)
-  if (hit) return hit.values
+/** A lookup's values, or [] when it fails (hints are optional; not_configured is expected in dev and not logged). */
+async function orNone(what: string, lookup: Promise<{ values: FacetValue[] }>): Promise<FacetValue[]> {
   try {
-    const values = await fresh()
-    d.waitUntil(storeFacet(d.db, d.ctx.projectId, signal, field, window, values, d.ctx.now).catch((e) => console.error('facet_cache', e)))
-    return values
+    return (await lookup).values
   } catch (e) {
-    if (!(e instanceof BasinError && e.kind === 'not_configured')) console.error('ask context', signal, field, (e as Error)?.message)
+    if (!(e instanceof BasinError && e.kind === 'not_configured')) console.error('ask context', what, (e as Error)?.message)
     return []
   }
 }
 
-async function query(d: ContextDeps, kind: QueryKind, sql: string, json: string[] = []) {
-  return (await d.basin(sql, { kind, projectId: d.ctx.projectId, json })).rows
-}
-
-const facet = (d: ContextDeps, signal: AskSignal, field: string) =>
-  cached(d, signal, field, HINT_WINDOW, async () => {
-    const { sql } = compileFacet({ signal, timeRange: { last: HINT_WINDOW }, filters: [] }, field, d.ctx)
-    return (await query(d, 'facet', sql)).map((x) => ({ value: x.value, count: Number(x.count) }))
-  })
+const facet = (d: ContextDeps, signal: AskSignal, field: string) => orNone(`${signal} ${field}`, topValues(d, signal, field, HINT_WINDOW))
 
 /** attr./res. keys in the newest rows, by how many rows have them. Promoted keys are columns already. */
 export function keysOf(signal: AskSignal, rows: readonly Record<string, unknown>[]): FacetValue[] {
@@ -78,8 +60,11 @@ export function keysOf(signal: AskSignal, rows: readonly Record<string, unknown>
 
 const keySample = async (d: ContextDeps, signal: AskSignal) =>
   (
-    await cached(d, signal, KEYS_FIELD, KEYS_WINDOW, async () => {
-      const { sql } = compileQuery({ signal, timeRange: { last: KEYS_WINDOW }, filters: [], limit: KEYS_SAMPLE }, d.ctx)
-      return keysOf(signal, await query(d, 'ask_keys', sql, JSON_COLUMNS[signal]))
-    })
+    await orNone(
+      `${signal} keys`,
+      cachedValues(d, signal, KEYS_FIELD, KEYS_WINDOW, async () => {
+        const { sql } = compileQuery({ signal, timeRange: { last: KEYS_WINDOW }, filters: [], limit: KEYS_SAMPLE }, d.ctx)
+        return keysOf(signal, (await d.basin(sql, { kind: 'ask_keys', projectId: d.ctx.projectId, json: JSON_COLUMNS[signal] })).rows)
+      }),
+    )
   ).map((v) => String(v.value))

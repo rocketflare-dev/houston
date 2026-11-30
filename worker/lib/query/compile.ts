@@ -218,6 +218,36 @@ export function compileHistogram(q: Query, ctx: Ctx, target = 60): Histogram {
   return { from, to, sql, bucketSeconds, topN: TOP_SERIES }
 }
 
+/**
+ * A monitor's chart. `top` is the evaluator's query (agg, at most one groupBy, its order and limit) over one window; the
+ * series is the same aggregate per `bucketMs` bucket over `range`, for `top`'s groups only, so the chart shows the groups
+ * an evaluation of that window looks at. Buckets start at `range.from`: each one is a window the monitor could evaluate.
+ * The group is matched as text, null included (`IS NOT DISTINCT FROM`), as the evaluator reads it.
+ */
+export function compileSeries(top: Query, range: { from: number; to: number }, ctx: Ctx, bucketMs: number): Histogram {
+  if (!top.agg) throw new CompileError('a series needs an agg')
+  const bucketSeconds = bucketMs / 1000
+  if (!Number.isInteger(bucketSeconds) || bucketSeconds < 1) throw new CompileError('bad bucket')
+  const { from, to } = range
+  const buckets = Math.ceil((to - from) / bucketMs)
+  const bucket = `date_bin(INTERVAL '${bucketSeconds} seconds', ${ident('ts')}, ${ts(from)})`
+  const value = `${aggSql(top.signal, top.agg.fn, top.agg.field)} AS ${ident('value')}`
+  const t = table(top.signal, ctx.namespace)
+  const g = top.groupBy?.[0]
+  if (!g) {
+    const sql = `SELECT ${bucket} AS ${ident('bucket')}, ${value}\nFROM ${t}\n${where(top, ctx, from, to)}\nGROUP BY 1\nORDER BY 1\n${limit(buckets, HARD_LIMIT)}`
+    return { from, to, sql, bucketSeconds, topN: null }
+  }
+  if ((top.groupBy?.length ?? 0) > 1) throw new CompileError('a series takes one groupBy')
+  const n = top.limit ?? MAX_LIMIT
+  const e = expr(field(top.signal, g), 'text')
+  // the evaluator's query as it runs, then its groups under a name no stream column has
+  const s = `${ident('top')}.${ident('s')}`
+  const cte = `WITH ${ident('measured')} AS (\n${compileQuery(top, ctx).sql}\n), ${ident('top')} AS (\nSELECT ${ident(g)} AS ${ident('s')} FROM ${ident('measured')}\n)\n`
+  const sql = `${cte}SELECT ${bucket} AS ${ident('bucket')}, ${s} AS ${ident(g)}, ${value}\nFROM ${t}\nJOIN ${ident('top')} ON ${e} IS NOT DISTINCT FROM ${s}\n${where(top, ctx, from, to)}\nGROUP BY 1, 2\nORDER BY 1\n${limit(buckets * n, HARD_LIMIT)}`
+  return { from, to, sql, bucketSeconds, topN: n }
+}
+
 /** Top values of one field in the window (with the query's filters, if any). */
 export function compileFacet(q: Pick<Query, 'signal' | 'timeRange' | 'filters' | 'search'>, f: string, ctx: Ctx, n = FACET_LIMIT): Compiled {
   const { from, to } = resolveRange(q.timeRange, ctx.now)

@@ -1,7 +1,9 @@
 # worker/lib/monitors/
 
 Monitors: a threshold on an aggregate, per group, checked by the cron. The model (spec, steps, evaluation) is pure in
-`shared/monitors.ts`; here are `run.ts` (the cron), `store.ts` (D1), `channels.ts` (channel validation, masking) and
+`shared/monitors.ts`; the editor's draft (thresholds as typed, in their unit) and its conversions to and from a spec in
+`shared/monitor-draft.ts`; here are `measure.ts` (what a monitor measures: `measure`, `dryRun`, `series`), `run.ts`
+(the cron), `store.ts` (D1), `channels.ts` (channel validation, masking) and
 `notify.ts` (messages, sending). Routes: `worker/monitors.ts`. UI: `src/pages/Monitor*.tsx`, `Channels.tsx`,
 `src/components/MonitorParts.tsx`.
 
@@ -31,10 +33,19 @@ key: logged as `[dev] monitor email …`), Slack via the incoming webhook (10 s 
 link to the Explorer over the window and to the monitor, never a secret. New and edited monitors are due at once.
 `alert_events` older than 90 days and `query_stats` older than 30 days (`pruneQueryStats`) are pruned once an hour. Dev: trigger the cron with the `curl` in the root `CLAUDE.md`.
 
+## Measuring (`measure.ts`)
+Everything Basin is asked about a monitor comes from one spec → query, `specQuery` (`shared/monitors.ts`: the worst
+`MAX_GROUPS` by value when grouped). `measure` runs it over the evaluation window (the cron); `dryRun` is Test now
+(measure + evaluate, nothing saved); `series` is the charts (`compileSeries`): the same aggregate per window over the
+last `hours` (`SERIES_HOURS`, ≤ `MAX_SERIES_BUCKETS` 360 windows, `seriesRange`), buckets starting at the range start so
+each is a window the monitor evaluates, and one series per group that `measure`'s query returns for the latest window
+(its SQL is the series query's CTE; one query). So the chart shows exactly the groups the next evaluation checks. Routes
+parse, authorise and call these.
+
 ## API (session; `?project=` on each; any signed-in user edits monitors)
 `GET|POST /api/monitors`, `GET|PUT|DELETE /api/monitors/:id`, `POST /:id/mute` `{forMs?}` (absent = until unmuted),
 `/:id/unmute`, `POST /:id/test` (evaluates now, saves nothing), `GET /:id/events?limit=&before=`,
-`GET /:id/series?hours=1|3|6|12|24` (buckets = the window, ≤ 360); for unsaved specs `POST /api/monitors/test` and
+`GET /:id/series?hours=1|3|6|12|24` (buckets = the window, ≤ 360, the evaluated groups only); for unsaved specs `POST /api/monitors/test` and
 `/series` `{spec, hours}`. Channels (`email` | `slack`, shared by all projects): `GET /api/channels` for everyone (name,
 kind, a summary); admins `/api/admin/channels[/:id[/test]]`. Slack URLs must be `https://hooks.slack.com/services/…`
 and are write-only (reads show `hooks.slack.com/…/••••abcd`; a PUT without a url keeps it).
@@ -48,5 +59,6 @@ open, notified_at, seen_at), `alert_events` (state changes per group; group null
 threshold, window, notice sent).
 
 ## Testing
-`shared/monitors.test.ts` (spec, scheduling, step, evaluate: pure, injected `now`), `notify.test.ts`,
+`shared/monitors.test.ts` (spec, scheduling, step, evaluate: pure, injected `now`), `shared/monitor-draft.test.ts`
+(draft ↔ spec round trips, threshold units), `measure.test.ts` (series groups = measure's, window maths), `notify.test.ts`,
 `worker/lib/monitor-routes.test.ts` (routes and a cron run against `fakeBasin`).

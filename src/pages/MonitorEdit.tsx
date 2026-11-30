@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
-import { COMPARISON_LABEL, COMPARISONS, DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, formatValue, formatWindow, INTERVALS, RENOTIFY, thresholdUnit, WINDOWS, type Comparison, type MonitorSignal } from '../../shared/monitors'
+import { useEffect, useState } from 'react'
+import { COMPARISON_LABEL, COMPARISONS, formatValue, formatWindow, INTERVALS, RENOTIFY, thresholdUnit, WINDOWS, type Comparison, type MonitorSignal } from '../../shared/monitors'
 import { formatBytes, formatMs, formatTime } from '../../shared/format'
-import { parseField, type AggFn, type Filter } from '../../shared/query/ast'
-import { parseState } from '../../shared/query/url'
+import { parseField, type AggFn } from '../../shared/query/ast'
+import { chartSpec as chartSpecOf, draftFromSearch, draftFromSpec, draftToSpec, type DraftProblem, type MonitorDraft as Draft } from '../../shared/monitor-draft'
 import { AggControls } from '../components/AggControls'
 import { FilterBar } from '../components/FilterBar'
 import { MonitorChart, StateBadge } from '../components/MonitorParts'
@@ -10,87 +10,14 @@ import { PageHeader } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/explorer'
-import { type ChannelOption, type Monitor, type MonitorSpecInput } from '../lib/monitors'
+import { type ChannelOption, type Monitor } from '../lib/monitors'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../shared/query/responses'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 
-type Draft = {
-  name: string
-  signal: MonitorSignal
-  filters: Filter[]
-  search: string
-  agg: { fn: AggFn; field?: string }
-  groupBy: string[]
-  op: Comparison
-  threshold: string
-  recovery: string
-  windowMs: number
-  intervalMs: number
-  renotifyMs: number | null
-  enabled: boolean
-  channelIds: string[]
-}
-
 const HOURS = [1, 3, 6, 24]
 
-/** A number in the threshold's unit → the stored value; blank → null; anything else NaN. */
-const fromText = (text: string, scale: number) => (text.trim() === '' ? null : Number.isFinite(Number(text)) ? Number(text) * scale : NaN)
-const toText = (v: number | null, scale: number) => (v === null ? '' : String(Number((v / scale).toPrecision(6))))
-
-/** A new monitor starts from the URL (the Explorer's "Create monitor" passes its query string). */
-function draftFromUrl(search: string): Draft {
-  const st = parseState(search, 'logs')
-  const agg = st.agg ?? { fn: 'error_ratio' as AggFn }
-  return {
-    name: '',
-    signal: st.signal,
-    filters: st.filters,
-    search: st.search,
-    agg,
-    groupBy: st.groupBy.slice(0, 1),
-    op: 'gt',
-    threshold: agg.fn === 'error_ratio' ? '1' : '',
-    recovery: '',
-    windowMs: DEFAULT_WINDOW_MS,
-    intervalMs: DEFAULT_INTERVAL_MS,
-    renotifyMs: null,
-    enabled: true,
-    channelIds: [],
-  }
-}
-
-function draftFromMonitor(m: Monitor): Draft {
-  const u = thresholdUnit(m.agg)
-  return { ...m, search: m.search ?? '', groupBy: m.groupBy ? [m.groupBy] : [], threshold: toText(m.threshold, u.scale), recovery: toText(m.recovery, u.scale), renotifyMs: m.renotifyMs ?? null }
-}
-
-/** The spec to send, and what's wrong with the threshold fields (if anything). */
-function toSpec(d: Draft): { spec: MonitorSpecInput; problem: string | null } {
-  const u = thresholdUnit(d.agg)
-  const threshold = fromText(d.threshold, u.scale)
-  const recovery = fromText(d.recovery, u.scale)
-  const problem = threshold === null || Number.isNaN(threshold) ? 'Enter a threshold.' : Number.isNaN(recovery) ? 'The recovery threshold isn’t a number.' : null
-  return {
-    spec: {
-      name: d.name.trim(),
-      signal: d.signal,
-      filters: d.filters,
-      ...(d.search && { search: d.search }),
-      agg: d.agg,
-      ...(d.groupBy[0] && { groupBy: d.groupBy[0] }),
-      op: d.op,
-      threshold: threshold ?? 0,
-      recovery: Number.isNaN(recovery) ? null : recovery,
-      windowMs: d.windowMs,
-      intervalMs: d.intervalMs,
-      renotifyMs: d.renotifyMs,
-      enabled: d.enabled,
-      channelIds: d.channelIds,
-    },
-    problem,
-  }
-}
+const PROBLEM: Record<DraftProblem, string> = { no_threshold: 'Enter a threshold.', bad_recovery: 'The recovery threshold isn’t a number.' }
 
 /** `value` after it has stopped changing for `ms`. */
 function useDebounced<T>(value: T, ms: number): T {
@@ -105,7 +32,7 @@ function useDebounced<T>(value: T, ms: number): T {
 export function MonitorEdit({ id }: { id?: string }) {
   const project = useProjectParam()
   const existing = useAsync(id && project ? JSON.stringify([project, id]) : null, (signal) => api<{ monitor: Monitor }>(withProject(`/monitors/${id}`, project!), { signal }))
-  if (!id) return <Editor key="new" project={project} initial={draftFromUrl(location.search)} />
+  if (!id) return <Editor key="new" project={project} initial={draftFromSearch(location.search)} />
   if (existing.error)
     return (
       <>
@@ -114,7 +41,7 @@ export function MonitorEdit({ id }: { id?: string }) {
       </>
     )
   if (!existing.data) return <PageHeader title="Edit monitor" />
-  return <Editor key={id} project={project} monitor={existing.data.monitor} initial={draftFromMonitor(existing.data.monitor)} />
+  return <Editor key={id} project={project} monitor={existing.data.monitor} initial={draftFromSpec(existing.data.monitor)} />
 }
 
 function Editor({ project, monitor, initial }: { project: string | null; monitor?: Monitor; initial: Draft }) {
@@ -127,11 +54,11 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
   const [tested, setTested] = useState<{ r: MonitorTestResponse } | { error: unknown } | null>(null)
   const channels = useAsync('channels', (signal) => api<{ channels: ChannelOption[] }>('/channels', { signal }))
 
-  const { spec, problem } = toSpec(d)
+  const { spec, problem: problemCode } = draftToSpec(d)
+  const problem = problemCode && PROBLEM[problemCode]
   const u = thresholdUnit(d.agg)
   // the chart doesn't depend on the threshold, so typing one doesn't re-query
-  const chartSpec = useMemo(() => ({ signal: d.signal, filters: d.filters, ...(d.search && { search: d.search }), agg: d.agg, ...(d.groupBy[0] && { groupBy: d.groupBy[0] }), op: d.op, threshold: 0, windowMs: d.windowMs, intervalMs: d.intervalMs }), [d.signal, d.filters, d.search, d.agg, d.groupBy, d.op, d.windowMs, d.intervalMs])
-  const chartKey = useDebounced(project ? JSON.stringify([project, chartSpec, hours]) : null, 400)
+  const chartKey = useDebounced(project ? JSON.stringify([project, chartSpecOf(d), hours]) : null, 400)
   const series = useAsync(chartKey, (signal) => api<MonitorSeriesResponse>(withProject('/monitors/series', project!), { body: { spec: JSON.parse(chartKey!)[1], hours: JSON.parse(chartKey!)[2] }, signal }))
 
   const switchSignal = (signal: MonitorSignal) => {

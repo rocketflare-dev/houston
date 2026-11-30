@@ -1,25 +1,15 @@
 // The cron (every minute): evaluates the monitors that are due over compiled Basin SQL, writes state and events, and
 // sends notices after. Each run is bounded: at most MAX_PER_RUN monitors, CONCURRENCY queries at a time, and no new
 // evaluation starts after BUDGET_MS (the rest stay due for the next run, longest-waiting first).
-import { evalWindow, evaluate, nextEvalAt, readRows, specQuery, type EvalResult, type MonitorSpec, type Transition } from '../../../shared/monitors'
-import { basinNamespace, basinRunner, BasinError, pruneQueryStats } from '../basin'
-import { compileQuery } from '../query/compile'
+import { evalWindow, evaluate, nextEvalAt, type Transition } from '../../../shared/monitors'
+import { BasinError, pruneQueryStats } from '../basin'
+import { measure, type Measured } from './measure'
 import { formatNotices, deliver } from './notify'
 import { claim, dueMonitors, listGroups, monitorChannels, pruneEvents, saveError, saveEvaluation, type DueMonitor } from './store'
 
 export const MAX_PER_RUN = 200
 export const CONCURRENCY = 15
 export const BUDGET_MS = 40_000
-
-export type Measured = EvalResult & { window: { from: number; to: number }; ms: number; bytesScanned: number }
-
-/** Runs a monitor's query over its window ending at `now − EVAL_LAG_MS`, records the cost. Throws BasinError. */
-export async function measure(env: Env, projectId: string, m: MonitorSpec, now: number, waitUntil: (p: Promise<unknown>) => void): Promise<Measured> {
-  const window = evalWindow(now, m.windowMs)
-  const { sql } = compileQuery(specQuery(m, window), { projectId, now, namespace: basinNamespace(env) })
-  const r = await basinRunner(env, waitUntil)(sql, { kind: 'monitor', projectId })
-  return { ...readRows(m, r.rows), window, ms: r.ms, bytesScanned: r.bytesScanned }
-}
 
 export type RunSummary = { due: number; evaluated: number; failed: number; skipped: number; notices: number }
 
