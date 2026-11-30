@@ -69,7 +69,7 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `/traces/:traceId`, `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
   `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/monitors/channels`, `/account` (your CLI sessions),
-  `/cli?code=` (confirms `houston login`), `/login`, `/auth/verify`. Admin only (others are sent to `/`): `/projects`,
+  `/cli` (confirms `houston login`: the user types the code), `/login`, `/auth/verify`. Admin only (others are sent to `/`): `/projects`,
   `/projects/:slug` (settings and keys), `/admin/users` (also `/admin`). Query pages keep their state in the query
   string (`shared/query/CLAUDE.md`).
 - `/api/*`: public `/api/auth/*`; everything else needs a session cookie or a CLI token (Bearer); `/api/admin/*` 404s
@@ -94,6 +94,8 @@ Telemetry itself lives in Basin, one shared table per signal (`logs_v1`, `spans_
   `worker/lib/cube/` (cube queries, every WHERE from `scope.ts`, checked by its bounds test). Every query is bounded by
   `project_id`, the `ts` window and the `__ingest_ts` margin. The model in Ask never writes SQL. `.claude/rules/query.md`.
 - **Basin streams are immutable**: a schema change is a new `_v2` file set, stream, sink and binding (`basin/CLAUDE.md`).
+- **Strict CSP** on every response (`public/_headers` for the SPA, `worker/lib/security-headers.ts` for `/api` and
+  `/v1`, kept equal by a test): no inline scripts, nothing loaded from another origin.
 - **Colour literals live only in `src/theme.css`** (the `public/` logo files and the email HTML in `worker/email.ts`
   aside), held to WCAG AA by `shared/theme-contrast.test.ts`. Colour carries meaning only. `.claude/rules/ui.md`.
 - **The Shell owns the header**: two rows on every page (title, project, time, Refresh; then the page's toolbar),

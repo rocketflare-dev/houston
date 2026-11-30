@@ -68,14 +68,14 @@ export function decodeRequest<S extends Signal>(signal: S, encoding: Encoding, b
   }
 }
 
-/** The success body, with partial_success only when something was rejected. */
+/** The success body, with partial_success only when something was rejected or there is a warning. */
 export function encodeResponse(signal: Signal, encoding: Encoding, rejected: number, errorMessage: string): Uint8Array | string {
   const enc = <D extends DescMessage>(schema: D, init: MessageInitShape<D>) => {
     const msg = create(schema, init)
     return encoding === 'protobuf' ? toBinary(schema, msg) : JSON.stringify(toJson(schema, msg))
   }
   const n = BigInt(rejected)
-  const some = rejected > 0
+  const some = rejected > 0 || errorMessage !== ''
   if (signal === 'logs') return enc(ExportLogsServiceResponseSchema, { partialSuccess: some ? { rejectedLogRecords: n, errorMessage } : undefined })
   if (signal === 'traces') return enc(ExportTraceServiceResponseSchema, { partialSuccess: some ? { rejectedSpans: n, errorMessage } : undefined })
   return enc(ExportMetricsServiceResponseSchema, { partialSuccess: some ? { rejectedDataPoints: n, errorMessage } : undefined })

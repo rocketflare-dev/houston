@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { inviteEmail, magicLinkEmail, sendEmail } from '../email'
 import { appOrigin, isDevMode, isValidEmail, magicLinksOn } from '../lib/auth-utils'
 import { issueLink, pruneLinks, redeemLink } from '../lib/magic-links'
+import { authLimit } from '../lib/rate-limit'
 import { createSession } from './session'
 
 export const emailEnabled = (env: Env) => !!env.RESEND_API_KEY || isDevMode(env.APP_URL)
@@ -49,7 +50,10 @@ magicLink.use('*', async (c, next) => {
 
 // Invite only: every valid address gets the same reply, sent or not, so nobody can tell who has an account.
 // Sending happens after the response so its timing doesn't tell either.
+// AUTH_LIMIT per IP (429): the same for every address, so it tells nothing about accounts.
 magicLink.post('/', async (c) => {
+  const limited = await authLimit(c.env, c.req.raw)
+  if (limited) return limited
   const body = await c.req.json<{ email?: unknown; returnTo?: unknown }>().catch(() => ({}) as { email?: unknown; returnTo?: unknown })
   if (!isValidEmail(body.email)) return c.json({ error: 'invalid_email' }, 400)
   if (!emailEnabled(c.env)) return c.json({ error: 'email_disabled' }, 503)

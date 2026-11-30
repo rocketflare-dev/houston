@@ -43,10 +43,10 @@ describe('user codes', () => {
 })
 
 describe('the login flow', () => {
-  it('starts with a device code, a user code and the confirm URL; the device code is stored hashed', async () => {
+  it('starts with a device code, a user code and the confirm URL (without the code); the device code is stored hashed', async () => {
     const s = await start('my-host')
     expect(s.deviceCode).toMatch(/^[\w-]{43}$/)
-    expect(s.verifyUrl).toBe(`http://localhost:5299/cli?code=${s.userCode}`)
+    expect(s.verifyUrl).toBe('http://localhost:5299/cli')
     expect(s.expiresAt - Date.now()).toBeGreaterThan(9 * 60_000)
     expect(s.expiresAt - Date.now()).toBeLessThanOrEqual(10 * 60_000)
     const row = t.sqlite.prepare('SELECT device_hash, name FROM cli_logins').get() as { device_hash: string; name: string }
@@ -72,6 +72,15 @@ describe('the login flow', () => {
     expect(again.status).toBe(400)
     expect(await again.json()).toEqual({ error: 'used' })
     expect(await (await confirm(b, s.userCode)).json()).toEqual({ error: 'used' })
+  })
+
+  it('says how long ago the login was started, by the server clock', async () => {
+    const b = await signedIn(t, 'u1', 'a@example.com')
+    const s = await start()
+    t.sqlite.prepare('UPDATE cli_logins SET created_at = ?').run(Date.now() - 42_000)
+    const r = (await (await b(`/auth/cli/pending?code=${s.userCode}`)).json()) as { login: { ageS: number } }
+    expect(r.login.ageS).toBeGreaterThanOrEqual(42)
+    expect(r.login.ageS).toBeLessThan(45)
   })
 
   it('refuses a wrong or unknown code, and an unknown device code', async () => {

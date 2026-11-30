@@ -10,6 +10,7 @@ import { dashboards, notebooks } from './dashboards'
 import { tail } from './tail'
 import { channelList, monitors } from './monitors'
 import { runMonitors } from './lib/monitors/run'
+import { withSecurityHeaders } from './lib/security-headers'
 
 export { Tail } from './tail-do'
 
@@ -47,8 +48,9 @@ app.route('/', query) // ?project= on every route: /query, /query/histogram, /tr
 app.notFound((c) => c.json({ error: 'not_found' }, 404))
 
 export default {
-  // OTLP ingest (/v1/*) is its own app: key auth, no session, no CSRF check
-  fetch: (req, env, ctx) => (new URL(req.url).pathname.startsWith('/v1/') ? ingest.fetch(req, env, ctx) : app.fetch(req, env, ctx)),
+  // OTLP ingest (/v1/*) is its own app: key auth, no session, no CSRF check. Both get the CSP and security headers
+  // (static assets get theirs from public/_headers).
+  fetch: async (req, env, ctx) => withSecurityHeaders(await (new URL(req.url).pathname.startsWith('/v1/') ? ingest.fetch(req, env, ctx) : app.fetch(req, env, ctx))),
   // every minute (wrangler.jsonc): evaluates the monitors that are due
   async scheduled(_controller, env, ctx) {
     ctx.waitUntil(runMonitors(env, (p) => ctx.waitUntil(p)).catch((e) => console.error('monitors run', e)))

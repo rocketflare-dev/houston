@@ -20,8 +20,11 @@ Or without installing: `npx @rocketflare/houston <command>`.
 houston login --url https://<your houston>
 ```
 
-The CLI prints a URL and a code (`BCDF-GHJK`). Open the URL in a browser where you're signed in to houston, check that
-it shows the same code, and press Sign in. The CLI is waiting and picks up the token. This works over SSH and in
+The CLI prints a URL (`https://<your houston>/cli`) and a code (`BCDF-GHJK`). Open the URL in a browser where you're
+signed in to houston and type or paste the code (any case, with or without the dash): as soon as it is complete the
+page signs the CLI in and says which machine started the sign-in and how long ago. A wrong code shows an error and
+keeps what you typed. The URL never carries the code, so nobody can send you a link that signs in their
+terminal. The CLI is waiting and picks up the token. This works over SSH and in
 containers: nothing has to reach back to the machine you ran `login` on. The browser can be signed in by magic link
 or by Google; either works.
 
@@ -30,6 +33,8 @@ or by Google; either works.
   Your CLI sessions are listed under your account in the app (click your address in the rail), where you can revoke
   them. `houston tokens list` and `houston tokens revoke <id>` do the same.
 - `houston logout` revokes the token on the server and removes it locally.
+- Starting sign-ins is rate limited per IP address (10 a minute): past it, `login` fails with the server's
+  `rate_limited` message (exit 5, like any 429); wait a minute.
 - Disabling or deleting a user revokes their tokens.
 
 ### Config

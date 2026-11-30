@@ -15,7 +15,14 @@ First create a project and an API key at `/projects` (admins only). The key is s
 | Body | `application/x-protobuf` or `application/json`, plain or `Content-Encoding: gzip`, up to 8 MB |
 
 Rows that don't fit the schema are dropped and counted in the response's `partialSuccess`. The rest are stored. A bad
-or revoked key gets a 401. Logs and spans show up in Tail at once and in search a minute or two later.
+or revoked key gets a 401, and a body that can't be read a 400.
+
+Limits:
+- Each attribute list (a record's, a span's, a resource's, an event's, a map value) keeps its first 256 entries, and a
+  value nested more than 8 arrays or maps deep is cut to `null` at that depth. The row is still stored; the response's
+  `partialSuccess.errorMessage` says how many were dropped or cut (with nothing rejected, that is a warning).
+- 1,000 requests a minute per API key (per Cloudflare location, when the install has the `INGEST_LIMIT` binding).
+  Past it the answer is 429 with `Retry-After: 60`, which OTLP exporters retry. Batch, or use one key per service. Logs and spans show up in Tail at once and in search a minute or two later.
 
 Set `service.name` on every service. Services, colours and most filters key off it.
 

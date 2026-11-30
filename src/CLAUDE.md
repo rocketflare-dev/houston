@@ -38,6 +38,9 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   notebook's scope and opens it. `?ask=` is read once, passed as `initialPrompt` and removed from the URL (replace).
   `CubeRoot` passes `translations` so drizzle-cube's notebook copy uses houston's words (no "AI" wording).
   Markdown cards (`.dc-markdown-content`) are restyled dense in `index.css`: 13px body, headings in body ink.
+  `CubeRoot` runs `lib/external-images.ts` while mounted: an `<img>` from another origin (`shared/external-images.ts`)
+  is hidden, its src removed, and a "[image: host]" link put after it (drizzle-cube's markdown has no `img` override;
+  the CSP's `img-src 'self' data:` has already blocked the load).
 - `Explorer.tsx` (`/explorer`): logs or spans, the top bar's time range (presets + absolute local time), filter chips (fields from the columns
   plus `attr.`/`res.` keys seen in the rows, op by field kind, value with `/api/facets` suggestions), free text, a
   histogram (stacked by severity or status in state colours, drag to zoom, run in parallel with the rows), the dense
@@ -69,7 +72,9 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   FilterBar and AggControls with one "per" field, condition, live preview and Test now, channel picker), channels
   (admins edit). `/monitors/new` takes the Explorer's query string.
 - `Projects.tsx`, `ProjectSettings.tsx`, `AdminUsers.tsx`: admin only. `Account.tsx`: your CLI sessions (the rail's
-  address links it). `CliConfirm.tsx` (`/cli?code=`): shows the code and confirms `houston login`. `Login.tsx` and
+  address links it). `CliConfirm.tsx` (`/cli`): the person types the code `houston login` shows (never from the URL: an old
+  `?code=` is ignored and dropped); a full code (`normalizeCode`, `shared/cli-code.ts`) is looked up and confirmed at once
+  (the done screen names the machine and "started N s ago"); a wrong one is an error under the kept field. `Login.tsx` and
   `Verify.tsx` share `AuthFrame` (split form and rail-toned panel). `Placeholder.tsx` is the Not found page.
 
 ## Components and lib
@@ -100,6 +105,9 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `currentColor`, dish and signal in the `--logo-*` tokens), the same art as `public/logo.svg` and `public/favicon.svg`.
 
 ## Gotchas
+- The CSP (`public/_headers`, `worker/lib/security-headers.ts`) allows no inline script and nothing from another
+  origin: scripts are files (the theme bootstrap is `public/theme-init.js`), images same-origin or `data:`. `npm run
+  dev` doesn't apply `_headers` (Vite needs its inline preamble); check the CSP with `npx vite preview` after a build.
 - Every query API call needs `withProject()`; a missing project is a 400, not an empty result.
 - Metrics are charted only on dashboards (the cubes); the query pages are logs and spans.
 - No component tests: move logic worth testing into `shared/`.

@@ -1,5 +1,5 @@
-/** Light, dark or follow the system. index.html applies the saved choice before first paint and keeps
-    following `prefers-color-scheme` while the choice is system; this mirrors it for changes in the app. */
+/** Light, dark or follow the system. public/theme-init.js (loaded by index.html) applies the saved choice before first
+    paint and keeps following `prefers-color-scheme` while the choice is system; this mirrors it for changes in the app. */
 export type ThemeChoice = 'system' | 'light' | 'dark'
 
 export const THEME_KEY = 'hs:theme'

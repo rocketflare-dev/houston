@@ -12,8 +12,9 @@ The Worker: API route files (`*.ts` here), auth (`auth/`), logic and D1 access (
    users, plus `projectAdmin` and `channelAdmin`), `/tail` (`tail.ts`), `/monitors` and `/channels` (`monitors.ts`),
    `/cube` (`cube.ts`), `/dashboards` and `/notebooks` (`dashboards.ts`), `/` → `query.ts` (`/query`, `/query/histogram`, `/query/ask` → `ask.ts`, `/traces/*`,
    `/facets/*`, `/services`, `/saved-queries`).
-6. `notFound` → 404 `not_found`. The default export sends `/v1/*` to `ingest.ts`, the rest to `app`; `scheduled` runs
-   `runMonitors` in `waitUntil`.
+6. `notFound` → 404 `not_found`. The default export sends `/v1/*` to `ingest.ts`, the rest to `app`, and sets the CSP
+   and security headers on both (`lib/security-headers.ts`; WebSocket upgrades pass untouched; static assets get the
+   same from `public/_headers`, held to it by its test); `scheduled` runs `runMonitors` in `waitUntil`.
 
 Every route and its CLI command: `cli/src/routes.ts`.
 
@@ -40,14 +41,23 @@ stamps `last_used_at` at most once a minute.
 ## Ingest (`ingest.ts`, `lib/otlp-body.ts`, `lib/ingest-stats.ts`)
 - OTLP/HTTP: `application/x-protobuf` or `application/json`, optional `gzip`; key as `Authorization: Bearer` or
   `x-api-key`. Body cap 8 MiB on the wire and decompressed (`MAX_BODY`).
-- Answers in the request's encoding: 200 with `partialSuccess.rejected*` when rows were refused, else an empty
-  response. Errors are `google.rpc.Status`: 400 bad body, 401 key, 413 size, 415 type or encoding, 503 send failed.
+- Answers in the request's encoding: 200 with `partialSuccess.rejected*` when rows were refused (or only an
+  `errorMessage` when the caps dropped attributes, `shared/otlp/CLAUDE.md`), else an empty response. Errors are
+  `google.rpc.Status`: 400 bad body (anything decode or flatten throws), 401 key, 413 size, 415 type or encoding, 429
+  over `INGEST_LIMIT` (1,000 a minute per key id, `Retry-After: 60`; checked after the key, before the body is read),
+  503 send failed.
 - `INGEST_MODE`: `fire-and-forget` (default, also for unknown values) answers 200 at once and sends in `waitUntil`
   (failures logged and counted `failed`; a synchronous throw or missing binding counts too). `await` sends first; if
   any send throws: 503 `UNAVAILABLE` with `Retry-After: 5`, rows counted `failed`, and the exporter retries the whole
   request (rows from batches that went through arrive twice).
 - After the response: the `ingest_stats` upsert, and `forwardToTail` with the sent rows (logs, spans) when the project
   is being tailed. Dev mode logs one line per request.
+
+## Rate limits (`lib/rate-limit.ts`)
+`allowed(binding, name, key)`: Workers Rate Limiting bindings (`wrangler.jsonc` `ratelimits`). `AUTH_LIMIT` (10 a
+minute per `cf-connecting-ip`) on `POST /api/auth/cli/start` and `POST /api/auth/magic-link` (429 `rate_limited`,
+`retryAfter`, `Retry-After: 60`); `INGEST_LIMIT` on `/v1` (above). A missing binding lets everything through and warns
+once per isolate; a binding that throws lets the request through and logs. Counts are per Cloudflare location.
 
 ## Gotchas
 - A route registered with `.all()` is invisible to the CLI parity check (it reads as middleware).

@@ -17,7 +17,8 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
 - Themes `houston-dark` (default) and `houston-light`, daisyUI themes on the Rocketflare blue (hue ~250): cool blue
   surfaces (light: #f2fafe canvas, white panels; dark: #0c182a canvas, #16273d panels), navy ink, primary #2e6fb0 /
   #6fb2e8. The switch (`ThemeSwitch`, in the rail and on the sign-in pages; `src/lib/theme.ts`, `src/store/theme.ts`)
-  is system / light / dark, saved as `hs:theme`; `index.html` applies it before first paint and follows
+  is system / light / dark, saved as `hs:theme`; `public/theme-init.js` (a blocking script in `index.html`; no inline
+  scripts under the CSP) applies it before first paint and follows
   `prefers-color-scheme` while it's system.
 - Type: IBM Plex Sans + JetBrains Mono (`@fontsource-variable`), 13px body; mono for ids, timestamps, durations, JSON.
 - Sharp and dense: radius 3px controls / 4px panels and popovers (`--radius-*` tokens), `.panel` = base-100 with a

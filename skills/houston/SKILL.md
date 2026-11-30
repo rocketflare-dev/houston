@@ -22,7 +22,8 @@ If `whoami` exits 2 (not signed in), a human has to sign in once. Run this and g
 houston login --url https://<their houston server>
 ```
 
-They open the URL in a browser where they're signed in, check that the code matches, and press Sign in. The token
+They open the URL in a browser where they're signed in, type the code into the page, and press Sign in (the URL
+doesn't carry the code: give them both). The token
 goes into `~/.config/houston/config.json`. In CI, set `HOUSTON_URL` and `HOUSTON_TOKEN` instead.
 
 Choose the project before searching:

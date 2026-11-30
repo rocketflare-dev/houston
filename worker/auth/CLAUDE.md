@@ -8,7 +8,8 @@ helpers in `worker/lib/auth-utils.ts`, `magic-links.ts`, `google.ts`, `cli-token
 `cli-routes.test.ts`, `dev-login-routes.test.ts`.
 
 ## Sessions (`session.ts`)
-- Cookie `hs_session` (HttpOnly, Lax, Secure on https), 30 days, renewed when under 7 days remain; the `sessions` row id
+- Cookie `__Host-hs_session` (HttpOnly, Lax, Secure, Path=/, no Domain); in local dev (`isDevMode`) the plain
+  `hs_session`, Secure only on https, as Safari won't keep a Secure cookie from http://localhost (`cookieName`). 30 days, renewed when under 7 days remain; the `sessions` row id
   is the SHA-256 of the token. `last_seen_at` is written at most every 5 min. Disabled users never authenticate.
 - `authenticate()`: an `Authorization` header means Bearer CLI token only (no cookie fallback). `c.get('auth')` is
   `{ via: 'session' | 'token', hash, tokenId? }`. `POST /api/auth/logout` with a token revokes that token.
@@ -16,7 +17,8 @@ helpers in `worker/lib/auth-utils.ts`, `magic-links.ts`, `google.ts`, `cli-token
 - `safeReturnTo` (same-origin paths only), `appOrigin` (the request's origin in dev, `APP_URL` in production).
 
 ## Magic links (`magic-link.ts`, `lib/magic-links.ts`)
-- Invite only: `POST /api/auth/magic-link` gives every valid address the same `{ ok: true }`. A link is issued only to
+- Invite only: `POST /api/auth/magic-link` gives every valid address the same `{ ok: true }` (429 `rate_limited` past
+  `AUTH_LIMIT`, per IP, so it tells nothing about accounts). A link is issued only to
   an existing, enabled user, sent after the response (`waitUntil`) so timing doesn't tell, and a repeat within 60 s is
   silently dropped (no 429, which would tell too). Links are single use, 15 min, and confirmed by a POST from the verify
   page (a button) so mail scanners can't use them.
@@ -50,9 +52,12 @@ admin, else `ADMIN_EMAIL` or `admin@example.com` created as admin (and the boots
 
 ## CLI login (`cli.ts`, `lib/cli-tokens.ts`)
 Device-code style, so it works over SSH: `POST /cli/start` `{ name }` → device code (secret, polled with, stored
-hashed), user code `XXXX-XXXX` (20 consonants), `verifyUrl` `/cli?code=`, 10 min, ≤ 500 pending (503 `busy`).
-The `/cli` page reads `GET /cli/pending` and its button POSTs `/cli/confirm` (cookie session only, `Origin` required
-and ours); the next `POST /cli/poll` mints the token once (`used` after; `expired`, `invalid`). Tokens are `hsc_` + 43
+hashed), user code `XXXX-XXXX` (20 consonants, `shared/cli-code.ts`), `verifyUrl` the bare `/cli` (never the code, so
+a link can't carry someone else's login), 10 min, ≤ 500 pending (503 `busy`), 429 `rate_limited` past `AUTH_LIMIT`.
+The `/cli` page takes the code typed or pasted (any case, dash optional; an old link's `?code=` is ignored and
+dropped), looks it up with `GET /cli/pending` once complete (→ `login` with `ageS`, seconds since it started by the
+server clock, shown as "started N s ago"; a wrong code is an error under the kept field), then at once POSTs
+`/cli/confirm` (cookie session only, `Origin` required and ours); the next `POST /cli/poll` mints the token once (`used` after; `expired`, `invalid`). Tokens are `hsc_` + 43
 base64url, prefix 12, 90 days sliding (each use, at most once a minute, moves `expires_at`). `GET|DELETE
 /api/cli-tokens[/:id]`: your own. Disabling a user deletes sessions, links and pending CLI logins and revokes tokens.
 

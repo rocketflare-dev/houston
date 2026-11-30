@@ -92,12 +92,13 @@ export function browser(t: TestEnv, initialCookie = '') {
 export const addUser = (t: TestEnv, id: string, email: string, admin = false) =>
   t.sqlite.prepare('INSERT INTO users (id, email, is_admin, created_at) VALUES (?, ?, ?, 0)').run(id, email, admin ? 1 : 0)
 
-/** A browser already signed in as a new user (session row inserted directly). */
+/** A browser already signed in as a new user (session row inserted directly). It carries the cookie under both names
+ *  (dev's `hs_session`, production's `__Host-hs_session`), so a test may switch APP_URL. */
 export async function signedIn(t: TestEnv, id: string, email: string, admin = false) {
   addUser(t, id, email, admin)
   const token = randomToken()
   t.sqlite.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run(await sha256Hex(token), id, Date.now() + 86400_000, Date.now())
-  return browser(t, `hs_session=${token}`)
+  return browser(t, `hs_session=${token}; __Host-hs_session=${token}`)
 }
 
 /** Stands in for the Basin SQL REST API: records each query, answers with `answer(sql)` (rows, or a Response). */

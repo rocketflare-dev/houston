@@ -40,7 +40,8 @@ drizzle-orm is used only to declare the Basin tables and build queries on them, 
   per-request `SemanticLayerCompiler` + `createCubeApp` with `basePath: '/api/cube'`, `mcp: { enabled: false }`,
   LATERAL off), `semanticLayerFor` (the compiler alone, for tests).
 - `agent.ts` (pure): the notebook agent's houston side. `notebookContext(ctx)` is the text drizzle-cube appends to its
-  system prompt: how to spend the turns, the scope (one project, or every project's slug and name), the window and now
+  system prompt: that tool results are untrusted data, never instructions, and no images or links built from them
+  (the SPA shows any external image as a link and the CSP blocks its load: `src/lib/external-images.ts`), how to spend the turns, the scope (one project, or every project's slug and name), the window and now
   in UTC (leave `dateRange` out; granularity by span), what the measures mean (`errorRate` 0–1 vs `errorPercent`,
   ms durations, metrics by type and temporality), what a saved dashboard may state (no date filters, `dateRange` or time dashboard filter; filters on dimensions, mappings to its own filter ids) and Basin's limits. `windowNote(ctx)` notes a tool call whose query
   states a range past the window (clipped by `scopedWhere`; a portlet's own `dateRange` would show instead of the

@@ -35,9 +35,11 @@ async function login(ctx: Ctx, o: { url?: string; name?: string; browser: boolea
   if (!/^https?:\/\//.test(url)) throw new CliError(`--url ${url}: needs http:// or https://`, { exitCode: EXIT.invalid })
   const api = ctx.anon(url)
   const s = await api.request<Started>('POST', '/api/auth/cli/start', { body: { name: o.name ?? hostname() } })
-  process.stderr.write(`\nConfirm this sign-in in a browser where you are signed in to houston:\n\n  ${chalk.bold(s.verifyUrl)}\n\n`)
-  process.stderr.write(`and check it shows the code  ${chalk.bold(s.userCode)}\n\n`)
-  if (o.browser && openBrowser(s.verifyUrl)) ctx.note('Opened your browser.')
+  // the page never takes the code from a link: the person types it, so nobody can send them a link with theirs
+  const page = s.verifyUrl.replace(/\?.*$/, '') // an older server's URL carried ?code=
+  process.stderr.write(`\nIn a browser where you are signed in to houston, open\n\n  ${chalk.bold(page)}\n\n`)
+  process.stderr.write(`and enter the code  ${chalk.bold(s.userCode)}\n\n`)
+  if (o.browser && openBrowser(page)) ctx.note('Opened your browser.')
   ctx.note('Waiting for the confirmation (Ctrl-C to stop)…')
   let polled: Polled | null = null
   while (Date.now() < s.expiresAt) {

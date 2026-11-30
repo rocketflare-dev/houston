@@ -20,6 +20,8 @@
     { "binding": "SPANS", "stream": "<spans stream id>" },
     { "binding": "METRICS", "stream": "<metrics stream id>" }
   ],
+  // ratelimits (AUTH_LIMIT, INGEST_LIMIT) come from wrangler.jsonc; add a "ratelimits" list here only if their
+  // namespace_ids clash with another Worker's in the account (it replaces the list whole: keep both names)
   "vars": {
     "APP_URL": "<https://houston.your-domain>",
     "EMAIL_FROM": "<houston <houston@your-sending-domain>>",

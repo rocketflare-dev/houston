@@ -1,11 +1,13 @@
 // Command-line sign-in, device-code style (works over SSH and in containers: nothing listens on the CLI's machine).
-//   POST /api/auth/cli/start   { name? }        → { deviceCode, userCode, verifyUrl, expiresAt, interval }  (public)
-//   GET  /api/auth/cli/pending ?code=           → what waits under a code, for the confirm page       (cookie session)
+//   POST /api/auth/cli/start   { name? }        → { deviceCode, userCode, verifyUrl, expiresAt, interval }  (public, AUTH_LIMIT)
+//   GET  /api/auth/cli/pending ?code=           → what waits under a code (+ ageS), for the confirm page (cookie session)
 //   POST /api/auth/cli/confirm { code }         → binds the login to the signed-in user          (cookie, same origin)
 //   POST /api/auth/cli/poll    { deviceCode }   → { status: pending } until confirmed, then { status: ok, token, user } once
+// verifyUrl is the bare /cli page: the person types the code the CLI shows, so a link can't carry someone else's.
 // Errors: invalid (unknown code), expired, used. Token list and revoke (/api/cli-tokens) are below, behind requireUser.
 import { Hono, type Context } from 'hono'
 import { appOrigin } from '../lib/auth-utils'
+import { authLimit } from '../lib/rate-limit'
 import { cleanName, confirmLogin, listTokens, lookupLogin, pollLogin, revokeToken, startLogin } from '../lib/cli-tokens'
 import { authenticate, type AppEnv } from './session'
 
@@ -14,12 +16,13 @@ export const cliAuth = new Hono<AppEnv>()
 const json = <T,>(c: Context) => c.req.json<T>().catch(() => ({}) as T)
 
 cliAuth.post('/start', async (c) => {
+  const limited = await authLimit(c.env, c.req.raw)
+  if (limited) return limited
   const { name } = await json<{ name?: unknown }>(c)
   const login = await startLogin(c.env.DB, cleanName(name))
   if (!login) return c.json({ error: 'busy', message: 'Too many sign-ins are pending. Try again in a few minutes.' }, 503)
   c.header('Cache-Control', 'no-store')
-  const verifyUrl = `${appOrigin(c.env.APP_URL, c.req.url)}/cli?code=${login.userCode}`
-  return c.json({ ...login, verifyUrl })
+  return c.json({ ...login, verifyUrl: `${appOrigin(c.env.APP_URL, c.req.url)}/cli` })
 })
 
 cliAuth.post('/poll', async (c) => {
@@ -42,7 +45,8 @@ cliAuth.get('/pending', async (c) => {
   if (!user) return c.json({ error: 'unauthorized' }, 401)
   const p = await lookupLogin(c.env.DB, c.req.query('code'))
   if (typeof p === 'string') return c.json({ error: p }, 400)
-  return c.json({ login: p })
+  // the server's clock, so the page's "started N s ago" doesn't depend on the browser's
+  return c.json({ login: { ...p, ageS: Math.max(0, Math.round((Date.now() - p.createdAt) / 1000)) } })
 })
 
 cliAuth.post('/confirm', async (c) => {

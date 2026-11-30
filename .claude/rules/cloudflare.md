@@ -20,7 +20,8 @@ paths:
 `DB` (D1, `migrations_dir: migrations`), `DATA` (R2, the bucket holding the Basin Catalog), `LOGS` / `SPANS` /
 `METRICS` (Basin streams, `pipelines`), `TAIL` (Durable Object, class `Tail` exported from `worker/index.ts`,
 SQLite-backed, migration tag `v1`), `AI` (Workers AI), `CACHE` (KV: cube query results,
-`worker/lib/cube/kv-cache.ts`; Miniflare's KV in dev), `ASSETS` (the SPA). Cron `* * * * *` → `scheduled` →
+`worker/lib/cube/kv-cache.ts`; Miniflare's KV in dev), `ASSETS` (the SPA; its headers, the CSP, come from `public/_headers`), `AUTH_LIMIT` / `INGEST_LIMIT` (Rate Limiting,
+`ratelimits`: `worker/lib/rate-limit.ts`, no limit when missing). Cron `* * * * *` → `scheduled` →
 `runMonitors`. `nodejs_compat` is on, but `worker/` uses Web APIs only.
 
 ## Config: placeholders in git, real values in an overlay

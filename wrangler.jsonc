@@ -31,6 +31,14 @@
   // (worker/lib/cube/kv-cache.ts). Placeholder id: wrangler kv namespace create houston-cache, then deploy.jsonc.
   // Local dev uses Miniflare's KV. Without the binding the cache is per-isolate memory.
   "kv_namespaces": [{ "binding": "CACHE", "id": "00000000000000000000000000000004" }],
+  // Rate limits (worker/lib/rate-limit.ts), counted per Cloudflare location: AUTH_LIMIT per client IP on
+  // POST /api/auth/cli/start and POST /api/auth/magic-link (429 rate_limited), INGEST_LIMIT per API key on /v1 (429,
+  // Retry-After). namespace_id is any positive integer, unique in the account (deploy.jsonc can replace the list).
+  // period is 10 or 60 s. Without a binding there is no limit (a warning is logged once).
+  "ratelimits": [
+    { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "INGEST_LIMIT", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

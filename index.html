@@ -10,19 +10,8 @@
     <meta name="theme-color" content="#f2fafe" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0c182a" media="(prefers-color-scheme: dark)" />
     <title>houston</title>
-    <!-- the saved choice (hs:theme, src/lib/theme.ts), else dark unless the system prefers light; follows changes -->
-    <script>
-      ;(() => {
-        const m = matchMedia('(prefers-color-scheme: light)')
-        const set = () => {
-          let c = null
-          try { c = localStorage.getItem('hs:theme') } catch {}
-          document.documentElement.dataset.theme = c === 'light' || (c !== 'dark' && m.matches) ? 'houston-light' : 'houston-dark'
-        }
-        set()
-        m.addEventListener('change', set)
-      })()
-    </script>
+    <!-- the saved theme before first paint (a file, for the CSP's script-src 'self') -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

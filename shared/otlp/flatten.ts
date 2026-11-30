@@ -12,6 +12,22 @@ export const BODY_MAX = 32_768
 /** service.name when the resource has none (the semconv default). */
 export const UNKNOWN_SERVICE = 'unknown_service'
 
+/** Containers (arrays, kvlists) nested deeper than this in one value are cut to null. */
+export const MAX_DEPTH = 8
+/** Attributes kept per list (a record's, a resource's, an event's, a kvlist value); the rest are dropped. */
+export const MAX_ATTRIBUTES = 256
+
+/** What the caps took out of one request: attributes dropped, nested values cut. Reported back as a warning. */
+export type Caps = { dropped: number; cut: number }
+
+/** The response's warnings for what the caps took, if anything. */
+export function capWarnings(c: Caps): string[] {
+  const out: string[] = []
+  if (c.dropped) out.push(`${c.dropped} attributes dropped (over ${MAX_ATTRIBUTES} per item)`)
+  if (c.cut) out.push(`${c.cut} values cut (nested over ${MAX_DEPTH} deep)`)
+  return out
+}
+
 type Attrs = Record<string, unknown>
 
 // --- values ---
@@ -34,8 +50,16 @@ const b64 = (b: Uint8Array) => {
 const num = (v: number) => (Number.isFinite(v) ? v : String(v))
 const int = (v: bigint) => (v >= BigInt(Number.MIN_SAFE_INTEGER) && v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v.toString())
 
-export function anyValue(v: AnyValue | undefined): unknown {
+// counts for the request being flattened (flatten is synchronous, so one at a time)
+let caps: Caps = { dropped: 0, cut: 0 }
+
+/** A value as JSON; `depth` is how many containers hold it (a top-level attribute value is 1). */
+export function anyValue(v: AnyValue | undefined, depth = 1): unknown {
   const x = v?.value
+  if ((x?.case === 'arrayValue' || x?.case === 'kvlistValue') && depth > MAX_DEPTH) {
+    caps.cut++
+    return null
+  }
   switch (x?.case) {
     case 'stringValue':
     case 'boolValue':
@@ -47,18 +71,20 @@ export function anyValue(v: AnyValue | undefined): unknown {
     case 'bytesValue':
       return b64(x.value)
     case 'arrayValue':
-      return x.value.values.map(anyValue)
+      return x.value.values.map((e) => anyValue(e, depth + 1))
     case 'kvlistValue':
-      return attrs(x.value.values)
+      return attrs(x.value.values, depth + 1)
     default:
       return null
   }
 }
 
-/** KeyValue list to a flat object; a repeated key keeps the last value. */
-export function attrs(kvs: KeyValue[]): Attrs {
+/** KeyValue list to a flat object; a repeated key keeps the last value. Past MAX_ATTRIBUTES entries, dropped. */
+export function attrs(kvs: KeyValue[], depth = 1): Attrs {
   const o: Attrs = {}
-  for (const kv of kvs) o[kv.key] = anyValue(kv.value)
+  const n = Math.min(kvs.length, MAX_ATTRIBUTES)
+  for (let i = 0; i < n; i++) o[kvs[i].key] = anyValue(kvs[i].value, depth)
+  caps.dropped += kvs.length - n
   return o
 }
 
@@ -314,9 +340,14 @@ export function flattenMetrics(req: Requests['metrics'], projectId: string, now 
   return rows
 }
 
-/** Rows for a decoded request of any signal. */
-export function flatten<S extends keyof Requests>(signal: S, req: Requests[S], projectId: string, now = Date.now()): Row[] {
-  if (signal === 'logs') return flattenLogs(req as Requests['logs'], projectId, now)
-  if (signal === 'traces') return flattenSpans(req as Requests['traces'], projectId)
-  return flattenMetrics(req as Requests['metrics'], projectId, now)
+/** Rows for a decoded request of any signal; `counts` gets what the caps took out. */
+export function flatten<S extends keyof Requests>(signal: S, req: Requests[S], projectId: string, now = Date.now(), counts: Caps = { dropped: 0, cut: 0 }): Row[] {
+  caps = counts
+  try {
+    if (signal === 'logs') return flattenLogs(req as Requests['logs'], projectId, now)
+    if (signal === 'traces') return flattenSpans(req as Requests['traces'], projectId)
+    return flattenMetrics(req as Requests['metrics'], projectId, now)
+  } finally {
+    caps = { dropped: 0, cut: 0 }
+  }
 }

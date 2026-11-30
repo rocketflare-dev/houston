@@ -1,7 +1,7 @@
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { Context, MiddlewareHandler } from 'hono'
 import type { User } from '../../shared/types'
-import { randomToken, sha256Hex } from '../lib/auth-utils'
+import { isDevMode, randomToken, sha256Hex } from '../lib/auth-utils'
 import { revokeToken, userForToken } from '../lib/cli-tokens'
 
 /** How the request signed in: the cookie (hash = the session id) or a CLI token (hash = its token_hash). */
@@ -9,7 +9,11 @@ export type Auth = { via: 'session'; hash: string } | { via: 'token'; hash: stri
 
 export type AppEnv = { Bindings: Env; Variables: { user: User; auth: Auth } }
 
-export const COOKIE = 'hs_session'
+/** `__Host-`: Secure, Path=/ and no Domain, enforced by the browser. Dev on http://localhost keeps the plain name
+ *  (Safari won't set a Secure cookie over http, so neither would the prefix). */
+export const COOKIE = '__Host-hs_session'
+export const DEV_COOKIE = 'hs_session'
+export const cookieName = (env: Env) => (isDevMode(env.APP_URL) ? DEV_COOKIE : COOKIE)
 const DAY = 24 * 60 * 60 * 1000
 const TTL = 30 * DAY
 const RENEW_BELOW = 7 * DAY
@@ -18,8 +22,11 @@ const SEEN_EVERY = 5 * 60 * 1000
 
 export const isHttps = (c: Context) => new URL(c.req.url).protocol === 'https:'
 
-function writeCookie(c: Context, token: string, expiresAt: number) {
-  setCookie(c, COOKIE, token, { httpOnly: true, secure: isHttps(c), sameSite: 'Lax', path: '/', expires: new Date(expiresAt) })
+/** Secure always outside dev (the prefix needs it); in dev only on https. */
+const secure = <E extends { Bindings: Env }>(c: Context<E>) => !isDevMode(c.env.APP_URL) || isHttps(c)
+
+function writeCookie<E extends { Bindings: Env }>(c: Context<E>, token: string, expiresAt: number) {
+  setCookie(c, cookieName(c.env), token, { httpOnly: true, secure: secure(c), sameSite: 'Lax', path: '/', expires: new Date(expiresAt) })
 }
 
 export async function createSession<E extends { Bindings: Env }>(c: Context<E>, userId: string) {
@@ -59,7 +66,7 @@ export const currentUser = async <E extends { Bindings: Env }>(c: Context<E>): P
 
 /** Validates the cookie (disabled users have none left, but are excluded anyway), slides expiry near the end. */
 async function sessionUser<E extends { Bindings: Env }>(c: Context<E>): Promise<{ user: User; hash: string } | null> {
-  const token = getCookie(c, COOKIE)
+  const token = getCookie(c, cookieName(c.env))
   if (!token || token.length > 100) return null
   const id = await sha256Hex(token)
   const r = await c.env.DB.prepare(
@@ -89,9 +96,10 @@ export async function destroySession<E extends { Bindings: Env }>(c: Context<E>)
     if (a?.auth.via === 'token') await revokeToken(c.env.DB, a.user.id, a.auth.tokenId)
     return
   }
-  const token = getCookie(c, COOKIE)
+  const name = cookieName(c.env)
+  const token = getCookie(c, name)
   if (token) await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(await sha256Hex(token)).run()
-  deleteCookie(c, COOKIE, { path: '/', secure: isHttps(c), httpOnly: true, sameSite: 'Lax' })
+  deleteCookie(c, name, { path: '/', secure: secure(c), httpOnly: true, sameSite: 'Lax' })
 }
 
 export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {

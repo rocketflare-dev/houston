@@ -1,7 +1,8 @@
 // The drizzle-cube client root (lazy: this file and everything it imports load in the cube chunk, with recharts and
 // drizzle-cube's styles). CubeProvider on /api/cube with the session cookie, X-Houston-Project only for a
 // project-scoped item, X-Houston-Range (the top bar's time range: the window of every query that states none), its
-// own query client; houston's series tokens as the chart palette; dark mode in step.
+// own query client; houston's series tokens as the chart palette; dark mode in step; images from other origins shown
+// as links (lib/external-images.ts).
 import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { CubeProvider, registerColorPalettes } from 'drizzle-cube/client'
 import 'drizzle-cube/client/styles.css'
@@ -9,6 +10,7 @@ import { toHex } from '../../shared/contrast'
 import { HOUSTON_PALETTE } from '../../shared/dashboards/overview'
 import type { TimeRange } from '../../shared/query/ast'
 import { rangeHeader } from '../../shared/query/range'
+import { guardExternalImages } from '../lib/external-images'
 import { currentTheme, watchTheme } from '../lib/theme'
 
 const SERIES = 8
@@ -82,6 +84,8 @@ export function CubeRoot({ project, range, children }: { project: string | null;
     () => ({ apiUrl: '/api/cube', credentials: 'same-origin' as const, headers: { 'X-Houston-Range': win, ...(project ? { 'X-Houston-Project': project } : {}) } }),
     [project, win],
   )
+  // markdown here (notebook blocks, cards, chat) may not show images from elsewhere; modals portal to <body>, so watch it
+  useEffect(() => guardExternalImages(document.body), [])
   // one provider (and query client) per scope and window: the client's cache keys are the queries alone, so another
   // scope or window must never be served this one's results
   return (

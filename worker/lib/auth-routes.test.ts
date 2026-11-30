@@ -1,6 +1,7 @@
 // The sign-in, session and admin user routes, end to end on the real migrations.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addUser, browser, testEnv, type TestEnv } from './test-app'
+import { issueLink } from './magic-links'
 
 let t: TestEnv
 let logged: string[]
@@ -81,6 +82,41 @@ describe('magic link sign-in', () => {
     const { app } = await import('../index')
     const res = await app.request('http://localhost:5299/api/auth/logout', { method: 'POST', headers: { origin: 'https://evil.example' } }, t.env)
     expect(res.status).toBe(403)
+  })
+})
+
+describe('the session cookie', () => {
+  /** Signs in through a link issued directly (production has no logged links), returning the Set-Cookie. */
+  async function setCookieFor(env: TestEnv) {
+    const token = await issueLink(env.env.DB, { email: 'root@example.com', adminEmail: 'root@example.com' })
+    const res = await browser(env)('/auth/magic-link/verify', { body: { token } })
+    expect(res.status).toBe(200)
+    return res.headers.getSetCookie()[0]
+  }
+
+  it('is __Host-hs_session in production: Secure, Path=/, no Domain, HttpOnly', async () => {
+    const c = await setCookieFor(testEnv({ APP_URL: 'https://houston.example.com' }))
+    expect(c).toMatch(/^__Host-hs_session=/)
+    expect(c).toMatch(/; Secure/)
+    expect(c).toMatch(/; Path=\//)
+    expect(c).toMatch(/; HttpOnly/)
+    expect(c).not.toMatch(/Domain=/i)
+  })
+
+  it('is plain hs_session in local dev (http://localhost can’t hold a Secure prefix cookie everywhere)', async () => {
+    const c = await setCookieFor(t)
+    expect(c).toMatch(/^hs_session=/)
+    expect(c).not.toMatch(/; Secure/)
+  })
+
+  it('signs in with the production name only in production', async () => {
+    const prod = testEnv({ APP_URL: 'https://houston.example.com' })
+    const b = browser(prod)
+    const token = await issueLink(prod.env.DB, { email: 'root@example.com', adminEmail: 'root@example.com' })
+    await b('/auth/magic-link/verify', { body: { token } })
+    expect(await me(b)).toMatchObject({ email: 'root@example.com' })
+    const value = b.jar.get('__Host-hs_session')!
+    expect(await me(browser(prod, `hs_session=${value}`))).toBeNull()
   })
 })
 

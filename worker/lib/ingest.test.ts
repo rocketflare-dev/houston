@@ -228,3 +228,72 @@ describe('ingest errors', () => {
     expect((await post('/v1/profiles', { headers: { ...JSON_CT, ...auth() }, body: '{}' })).status).toBe(404)
   })
 })
+
+/** One log record with these attributes. */
+const logWith = (attributes: unknown[]) => JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords: [{ timeUnixNano: '1795892400000000000', body: { stringValue: 'x' }, attributes }] }] }] })
+/** An AnyValue holding `depth` arrays, one inside the other. */
+const nested = (depth: number): unknown => (depth === 0 ? { stringValue: 'leaf' } : { arrayValue: { values: [nested(depth - 1)] } })
+
+describe('ingest caps', () => {
+  it('keeps 256 attributes per item, drops the rest and says so in partial_success, rejecting nothing', async () => {
+    const attrs = Array.from({ length: 300 }, (_, i) => ({ key: `k${i}`, value: { intValue: i } }))
+    const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: logWith(attrs) })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { partialSuccess?: { rejectedLogRecords?: string; errorMessage?: string } }
+    expect(body.partialSuccess?.rejectedLogRecords ?? '0').toBe('0')
+    expect(body.partialSuccess?.errorMessage).toContain('44')
+    const [row] = t.streams.LOGS.sent[0] as { attributes: Record<string, unknown> }[]
+    expect(Object.keys(row.attributes)).toHaveLength(256)
+  })
+
+  it('cuts values nested deeper than 8 and stores the row', async () => {
+    const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: logWith([{ key: 'deep', value: nested(12) }]) })
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { partialSuccess?: { errorMessage?: string } }).partialSuccess?.errorMessage).toBeTruthy()
+    const [row] = t.streams.LOGS.sent[0] as { attributes: { deep: unknown } }[]
+    let v = row.attributes.deep
+    let depth = 0
+    while (Array.isArray(v)) {
+      v = v[0]
+      depth++
+    }
+    expect(depth).toBe(8)
+    expect(v).toBeNull()
+  })
+
+  it('answers 400, not 500, when a body nests deep enough to break the decoder', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const deep = '{"arrayValue":{"values":['.repeat(20_000) + '{"stringValue":"x"}' + ']}}'.repeat(20_000)
+    const body = `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"attributes":[{"key":"k","value":${deep}}]}]}]}]}`
+    const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ code: 3 })
+  })
+})
+
+describe('ingest rate limit', () => {
+  it('answers 429 with Retry-After when INGEST_LIMIT refuses the key, and sends nothing', async () => {
+    const keys: string[] = []
+    t.env.INGEST_LIMIT = { limit: async ({ key }: { key: string }) => (keys.push(key), { success: false }) } as unknown as RateLimit
+    const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: JSON.stringify(collectorLogs) })
+    expect(res.status).toBe(429)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(await res.json()).toMatchObject({ code: 8 })
+    expect(t.streams.LOGS.sent).toEqual([])
+    const id = (t.sqlite.prepare('SELECT id FROM api_keys').get() as { id: string }).id
+    expect(keys).toEqual([id])
+  })
+
+  it('lets requests through while INGEST_LIMIT allows them', async () => {
+    t.env.INGEST_LIMIT = { limit: async () => ({ success: true }) } as unknown as RateLimit
+    expect((await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: JSON.stringify(collectorLogs) })).status).toBe(200)
+  })
+})
+
+describe('ingest security headers', () => {
+  it('sets the CSP and the other headers on ingest answers', async () => {
+    const res = await post('/v1/logs', { headers: { ...JSON_CT, ...auth() }, body: JSON.stringify(collectorLogs) })
+    expect(res.headers.get('content-security-policy')).toContain("default-src 'self'")
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+})

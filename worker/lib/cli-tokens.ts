@@ -1,5 +1,6 @@
 // Command-line sign-in (device code) and the tokens it mints. The CLI starts a login and polls with a secret device
 // code; a signed-in user confirms the user code shown on both sides; the next poll collects a `hsc_` token, once.
+import { CODE_ALPHABET as ALPHABET, normalizeCode } from '../../shared/cli-code'
 import type { CliToken, User } from '../../shared/types'
 import { randomToken, sha256Hex } from './auth-utils'
 
@@ -23,21 +24,13 @@ const SEEN_EVERY = 5 * 60_000
 /** Pending logins at once, server-wide: the start route is public, so it can't fill the table. */
 const MAX_PENDING = 500
 
-/** No vowels (no words), no look-alikes: 20^8 codes. */
-const ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ'
 
 export function userCode(rnd = crypto.getRandomValues(new Uint8Array(8))): string {
   const s = Array.from(rnd, (b) => ALPHABET[b % ALPHABET.length]).join('')
   return `${s.slice(0, 4)}-${s.slice(4)}`
 }
 
-/** What a person typed or pasted (any case, with or without the dash) as stored, or null. */
-export function normalizeCode(v: unknown): string | null {
-  if (typeof v !== 'string' || v.length > 20) return null
-  const s = v.toUpperCase().replace(/[^A-Z]/g, '')
-  if (s.length !== 8 || [...s].some((ch) => !ALPHABET.includes(ch))) return null
-  return `${s.slice(0, 4)}-${s.slice(4)}`
-}
+export { normalizeCode }
 
 /** A token or login name (the CLI sends its hostname): printable, trimmed, ≤ 64. */
 export function cleanName(v: unknown): string {

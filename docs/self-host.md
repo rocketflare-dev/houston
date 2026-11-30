@@ -35,6 +35,23 @@ stats, dashboards, notebooks and notebook question logging); deploy after migrat
 `CACHE`). It caches cube query results (dashboards, notebooks, `houston cube`) for `CUBE_CACHE_TTL_S` seconds. An
 install upgraded from before dashboards needs this namespace before its next deploy.
 
+## Rate limits
+Two Workers Rate Limiting bindings in `wrangler.jsonc` (`ratelimits`), nothing to create: `AUTH_LIMIT` allows 10 sign-in
+starts a minute per client IP (`houston login` and the emailed-link request; past it, 429 `rate_limited`), and
+`INGEST_LIMIT` 1,000 OTLP requests a minute per API key (429 with `Retry-After: 60`, which exporters retry). Counts are
+per Cloudflare location. Their `namespace_id`s (`1001`, `1002`) only need to be unique in the account: if another
+Worker there uses them, give `deploy.jsonc` a `ratelimits` list of its own (it replaces the whole list; keep both
+names). Without a binding there is no limit and the Worker logs a warning.
+
+## Security headers
+Every response carries a strict Content-Security-Policy (no inline scripts, nothing loaded from another origin; images
+in notebooks and markdown cards from elsewhere show as a link), `X-Content-Type-Options: nosniff` and
+`Referrer-Policy: strict-origin-when-cross-origin`: `public/_headers` for the app's files, the Worker for `/api` and
+`/v1`. A proxy in front must not strip them.
+
+The session cookie is `__Host-hs_session` (Secure, host-only), so houston must be served over https. Upgrading from a
+version that used `hs_session` signs everyone out once.
+
 ## R2
 The data bucket (binding `DATA`, default `houston-data`) is created by the Basin setup below. Put its name in
 `deploy.jsonc` (`r2_buckets` and `vars.BASIN_BUCKET`).

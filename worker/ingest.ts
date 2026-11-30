@@ -5,13 +5,14 @@
 import { Hono, type Context } from 'hono'
 import { batches } from '../shared/otlp/batch'
 import { DecodeError, decodeRequest, encodeResponse, encodeStatus, type Encoding } from '../shared/otlp/decode'
-import { flatten } from '../shared/otlp/flatten'
+import { capWarnings, flatten, type Caps } from '../shared/otlp/flatten'
 import { STREAMS, type Signal } from '../shared/otlp/schema'
 import { partition, type Row } from '../shared/otlp/validate'
 import { projectForKey } from './lib/api-keys'
 import { isDevMode } from './lib/auth-utils'
 import { recordIngest } from './lib/ingest-stats'
 import { readBody } from './lib/otlp-body'
+import { allowed, RETRY_AFTER_S } from './lib/rate-limit'
 import { forwardToTail } from './lib/tail/gate'
 
 type IngestEnv = { Bindings: Env }
@@ -50,6 +51,13 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
   const key = await projectForKey(c.env.DB, apiKey(c))
   if (!key) return fail(encoding, 401, UNAUTHENTICATED, 'missing or invalid API key')
 
+  // INGEST_LIMIT per key: 429 with Retry-After, which OTLP exporters retry after
+  if (!(await allowed(c.env.INGEST_LIMIT, 'INGEST_LIMIT', key.keyId))) {
+    const res = fail(encoding, 429, RESOURCE_EXHAUSTED, 'too many requests for this API key, retry later')
+    res.headers.set('retry-after', String(RETRY_AFTER_S))
+    return res
+  }
+
   const read = await readBody(c.req.raw)
   if (!read.ok) {
     if (read.error === 'too_large') return fail(encoding, 413, RESOURCE_EXHAUSTED, 'request body too large')
@@ -57,17 +65,19 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
     return fail(encoding, 400, INVALID_ARGUMENT, 'body could not be decompressed')
   }
 
-  let req
-  try {
-    req = decodeRequest(signal, encoding, read.body)
-  } catch (e) {
-    if (e instanceof DecodeError) return fail(encoding, 400, INVALID_ARGUMENT, `invalid ${encoding} request: ${e.message}`)
-    throw e
-  }
-
+  // anything the body makes decode or flatten throw is the sender's fault: 400, never 500
   const stream = STREAMS[signal]
   const now = Date.now()
-  const { valid, rejected: invalid, reasons } = partition(stream.schema, flatten(signal, req, key.projectId, now))
+  const caps: Caps = { dropped: 0, cut: 0 }
+  let flat
+  try {
+    flat = flatten(signal, decodeRequest(signal, encoding, read.body), key.projectId, now, caps)
+  } catch (e) {
+    const why = e instanceof DecodeError ? e.message : 'the request could not be read'
+    if (!(e instanceof DecodeError)) console.error(`ingest ${signal} ${key.projectId}: flatten failed`, e)
+    return fail(encoding, 400, INVALID_ARGUMENT, `invalid ${encoding} request: ${why}`)
+  }
+  const { valid, rejected: invalid, reasons } = partition(stream.schema, flat)
   const b = batches(valid)
   if (b.tooBig) reasons.push(`${b.tooBig} too large`)
   const rejected = invalid + b.tooBig
@@ -95,7 +105,9 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
     }
   }
 
-  const message = rejected ? `${rejected} ${WHAT[signal]} rejected: ${reasons.join('; ')}` : ''
+  // the caps are a warning (partial_success with nothing rejected is allowed by OTLP) next to any rejects
+  const warnings = capWarnings(caps)
+  const message = [rejected ? `${rejected} ${WHAT[signal]} rejected: ${reasons.join('; ')}` : '', ...warnings].filter(Boolean).join('; ')
   return send(encoding, 200, encodeResponse(signal, encoding, rejected, message))
 })
 

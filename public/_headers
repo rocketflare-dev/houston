@@ -1,0 +1,6 @@
+# Security headers on the static assets (the SPA). The Worker sets the same on /api and /v1:
+# worker/lib/security-headers.ts, which its test holds this file to.
+/*
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

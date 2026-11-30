@@ -31,8 +31,9 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
 - `src/routes.ts` (the route → command manifest), `src/parity.ts` + `parity.test.ts`.
 
 ## Login
-`houston login [--url]` runs the device-code flow (`worker/auth/CLAUDE.md`): it prints the URL and code, opens a
-browser unless `--no-browser`, polls, and saves the token in the current (or `--profile`) profile. Nothing listens on
+`houston login [--url]` runs the device-code flow (`worker/auth/CLAUDE.md`): it prints the `/cli` URL and the code
+separately (the page never takes the code from the URL; an older server's `?code=` is stripped), opens the bare URL
+unless `--no-browser`, polls, and saves the token in the current (or `--profile`) profile. Nothing listens on
 the CLI's machine, so it works over SSH. `logout` revokes the token on the server (`--local` only forgets it).
 
 ## Testing

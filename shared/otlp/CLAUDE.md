@@ -28,6 +28,14 @@ The one list of promoted keys, used by flatten and by the query AST's aliases. O
 `deployment.environment.name` / `deployment.environment`, `http.route`, `service.*`, `host.name`. A key is removed from
 `attributes` / `resource` only when its value made it into the column.
 
+## Caps (`flatten.ts`)
+- `MAX_ATTRIBUTES` (256) entries per KeyValue list (record, resource, event, link, kvlist value): the rest are dropped.
+- `MAX_DEPTH` (8): an array or kvlist nested deeper is cut to `null`.
+- Drop and count, never reject: `flatten(…, caps)` fills `{ dropped, cut }` and `capWarnings` turns it into the
+  response's `partial_success.error_message` (a warning when nothing was rejected; `encodeResponse` sends it then too).
+- The route answers 400 for anything decode or flatten throws (a body nested deep enough to overflow the decoder's
+  stack included), never 500.
+
 ## Invariants
 - Validate strictly before `send()`: Basin says `committed: N` even when it drops rows (missing required field, bad
   `ts`) or coerces them (string numbers, zone-less times, a JSON string in a `json` column is stored double-encoded).

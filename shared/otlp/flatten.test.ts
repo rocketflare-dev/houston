@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { create, toBinary } from '@bufbuild/protobuf'
 import { decodeRequest } from './decode.ts'
-import { anyValue, BODY_MAX, flatten, flattenLogs, flattenMetrics, flattenSpans, rfc3339, severityOf, UNKNOWN_SERVICE } from './flatten.ts'
+import { anyValue, BODY_MAX, capWarnings, flatten, MAX_ATTRIBUTES, MAX_DEPTH, flattenLogs, flattenMetrics, flattenSpans, rfc3339, severityOf, UNKNOWN_SERVICE } from './flatten.ts'
 import { STREAMS, type Signal } from './schema.ts'
 import { validator } from './validate.ts'
 import { ExportLogsServiceRequestSchema } from './gen/opentelemetry/proto/collector/logs/v1/logs_service_pb.ts'
@@ -235,5 +235,43 @@ describe('OTLP JSON quirks', () => {
   it('leaves attribute keys named like ids alone', () => {
     const req = fromJson('logs', { resourceLogs: [{ scopeLogs: [{ logRecords: [{ timeUnixNano: '1795892400000000000', attributes: [{ key: 'traceId', value: { stringValue: 'abcd' } }] }] }] }] })
     expect(flattenLogs(req, 'p1')[0].attributes).toEqual({ traceId: 'abcd' })
+  })
+})
+
+describe('caps', () => {
+  const nest = (d: number): unknown => (d === 0 ? { intValue: '1' } : { kvlistValue: { values: [{ key: 'k', value: nest(d - 1) }] } })
+  const logs = (attributes: unknown[]) => fromJson('logs', { resourceLogs: [{ resource: { attributes }, scopeLogs: [{ logRecords: [{ timeUnixNano: '1795892400000000000', attributes }] }] }] })
+
+  it('keeps the first MAX_ATTRIBUTES of each list and counts the rest, resource included', () => {
+    const list = Array.from({ length: MAX_ATTRIBUTES + 10 }, (_, i) => ({ key: `a${i}`, value: { boolValue: true } }))
+    const caps = { dropped: 0, cut: 0 }
+    const [row] = flatten('logs', logs(list), 'p1', 0, caps)
+    expect(Object.keys(row.attributes as object)).toHaveLength(MAX_ATTRIBUTES)
+    expect(caps.dropped).toBe(20)
+  })
+
+  it('cuts containers nested past MAX_DEPTH to null and counts them', () => {
+    const caps = { dropped: 0, cut: 0 }
+    const [row] = flatten('logs', logs([{ key: 'deep', value: nest(MAX_DEPTH + 3) }]), 'p1', 0, caps)
+    let v = (row.attributes as Record<string, unknown>).deep
+    let depth = 0
+    while (v && typeof v === 'object') {
+      v = (v as { k: unknown }).k
+      depth++
+    }
+    expect(depth).toBe(MAX_DEPTH)
+    expect(v).toBeNull()
+    expect(caps.cut).toBe(2) // the record's and the resource's
+  })
+
+  it('keeps a value exactly MAX_DEPTH deep whole', () => {
+    const caps = { dropped: 0, cut: 0 }
+    flatten('logs', logs([{ key: 'ok', value: nest(MAX_DEPTH) }]), 'p1', 0, caps)
+    expect(caps).toEqual({ dropped: 0, cut: 0 })
+  })
+
+  it('warns only about what was taken', () => {
+    expect(capWarnings({ dropped: 0, cut: 0 })).toEqual([])
+    expect(capWarnings({ dropped: 3, cut: 1 })).toHaveLength(2)
   })
 })

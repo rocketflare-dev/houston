@@ -44,7 +44,7 @@ Dashboards and notebooks (`worker/dashboards.ts`) are not project routes: their 
 ## Responses
 - Errors are `c.json({ error: '<snake_code>', message? }, status)`; `message` is plain English for the user when it
   helps (`unanswerable`, `rate_limited`, `busy`). Extra fields are fine (`issues` for a bad AST, `retryAfter`). Codes in
-  use: `unauthorized` 401, `forbidden` 403, `not_found` 404, `invalid_*` 400, `*_taken` / `last_admin` 409, Basin
+  use: `rate_limited` 429 (with `retryAfter` and `Retry-After`), `unauthorized` 401, `forbidden` 403, `not_found` 404, `invalid_*` 400, `*_taken` / `last_admin` 409, Basin
   kinds (`not_configured` 503, `bad_query` 400, `unauthorized`/`unavailable` 502, `timeout` 504), `internal` 500.
 - Routers with Basin work set `onError` to map `BasinError` (`ERROR_STATUS`) and `CompileError` (400) and log the rest.
 - Success bodies are named objects (`{ projects }`, `{ rows, meta }`, `{ monitor }`), `201` on create.
