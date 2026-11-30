@@ -12,7 +12,7 @@ import { TimeRangePicker } from './TimeRangePicker'
 
 type NavItem = { href: string | (() => string); label: string; icon: IconName; match: Route['name'][] }
 
-// Home alone, then Analysis first; Settings last, for everyone (its own nav splits You and Admin)
+// Home alone, then Analysis first; Settings last under Admin, for everyone (its own nav splits You and Admin)
 const NAV: { heading?: string; items: NavItem[] }[] = [
   { items: [{ href: '/', label: 'Home', icon: 'home', match: ['home'] }] },
   {
@@ -33,7 +33,7 @@ const NAV: { heading?: string; items: NavItem[] }[] = [
       { href: '/monitors', label: 'Monitors', icon: 'bellAlert', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit'] },
     ],
   },
-  { items: [{ href: '/settings/account', label: 'Settings', icon: 'cog', match: SETTINGS_ROUTES }] },
+  { heading: 'Admin', items: [{ href: '/settings/account', label: 'Settings', icon: 'cog', match: SETTINGS_ROUTES }] },
 ]
 
 /** Why the time picker is off on a page that doesn't turn it on (useTimeControl). */

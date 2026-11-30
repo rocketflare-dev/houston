@@ -58,7 +58,8 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   hooks; it never renders its own header bar and never places the project switcher or a time picker itself.
 - Controls that don't apply stay where they are, disabled with a `title` saying why; nothing moves between pages.
 - The rail's nav is grouped (`NAV` in `Shell.tsx`): Home on its own, then Analysis (Dashboards, Notebooks),
-  Observability (Explorer, Traces, Services, Tail, Monitors), then Settings on its own, for everyone. A new page joins a
+  Observability (Explorer, Traces, Services, Tail, Monitors), then Admin (Settings, for everyone: the heading balances
+  the rail). A new page joins a
   group.
 - Settings pages (`/settings/*`) sit in `components/SettingsLayout.tsx`, wrapped by `App.tsx` (`SETTINGS_ROUTES`): a
   second, lighter nav on the page surface (`.settings-item`; the current page an inset `--surface-active` tint with a
