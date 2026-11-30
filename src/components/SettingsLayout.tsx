@@ -16,7 +16,7 @@ const GROUPS: { heading: string; admin?: boolean; items: Item[] }[] = [
     items: [
       { href: '/settings/users', label: 'Users', match: ['adminUsers'] },
       { href: '/settings/projects', label: 'Projects', match: ['projects', 'project'] },
-      { href: '/settings/channels', label: 'Notification channels', match: ['channels'] },
+      { href: '/settings/channels', label: 'Channels', match: ['channels'] },
     ],
   },
 ]
