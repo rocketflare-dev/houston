@@ -67,7 +67,7 @@ once created, so a schema change is a new version (`logs_v2`), not an edit.
    both). Put it in `.dev.vars` as `BASIN_TOKEN`, or export it. Log wrangler in (`npx wrangler login`).
 2. Run the setup. It creates the bucket, enables the catalog with 128 MB compaction, then the streams (Worker binding
    only, no HTTP endpoint), sinks (table `houston.<stream>`, zstd Parquet, 60 s roll) and pipelines, and turns on
-   snapshot expiration per table (snapshots older than 7 days are removed, the last 50 kept; rows are never deleted).
+   snapshot expiration, catalog-wide then per table (snapshots older than 7 days are removed, the last 50 kept; rows are never deleted).
    Anything that already exists is skipped, so it's safe to re-run; a stream that exists with a different schema stops
    it. A table appears only once its sink first writes, so on a new install the script reports the snapshot setting as
    not set yet: run it again after data arrives.

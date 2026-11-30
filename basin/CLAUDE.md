@@ -6,7 +6,7 @@ in the Worker). Today `logs_v1`, `spans_v1`, `metrics_v1`, tables `<namespace>.<
 
 ## Who reads these
 - `scripts/basin-setup.ts` creates, idempotently, the R2 bucket, its Basin Catalog (with compaction), and per signal
-  the stream, the sink and the pipeline, then enables snapshot expiration on each table (`--snapshot-days` 7,
+  the stream, the sink and the pipeline, then enables snapshot expiration on the catalog (needs the token) and each table (`--snapshot-days` 7,
   `--snapshot-retain` 50; a table that doesn't exist yet is reported and set on the next run). With `--prefix houston_` it prefixes stream, sink and pipeline names (they're
   account-wide) and rewrites them in the SQL; tables keep their names. It prints the stream ids for `deploy.jsonc` (or
   `DEV_STREAM_*` in `.dev.vars`).

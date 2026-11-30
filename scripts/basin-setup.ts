@@ -1,6 +1,6 @@
 // Creates what ingest writes to, idempotently: the R2 bucket, its Basin Catalog (with compaction), and per signal a
 // stream (basin/<name>.schema.json), a catalog sink (table <namespace>.<name>) and a pipeline (basin/<name>.pipeline.sql),
-// then turns on snapshot expiration per table (snapshots older than 7 days go, the last 50 stay; rows are never deleted).
+// then turns on snapshot expiration, catalog-wide and per table (snapshots older than 7 days go, the last 50 stay; rows are never deleted).
 // Anything that already exists is left alone; a stream whose schema differs from the file is an error (streams are
 // immutable: bump the version instead). Prints the stream ids for wrangler.jsonc (or deploy.jsonc).
 //
@@ -73,6 +73,13 @@ function wrangler(argv: string[], opts: { write?: boolean; allowFail?: boolean }
   }
 }
 
+/** The API's message from wrangler's output (the line after `[ERROR]`), not its log-file note. */
+function apiError(out: string): string {
+  const lines = out.split('\n').map((l) => l.trim()).filter(Boolean)
+  const i = lines.findIndex((l) => l.includes('[ERROR]'))
+  return i < 0 ? 'failed' : [lines[i].replace(/^.*\[ERROR\]\s*/, ''), lines[i + 1]].filter((l) => l && !l.startsWith('🪵')).join(' ')
+}
+
 /** `--json` list output. Some wrangler versions print JS object notation instead of JSON, so fall back to the names. */
 function list(kind: string[]): { name: string; id?: string; schema?: { fields: Field[] } }[] {
   // one page (20) covers an account's whole quota
@@ -131,15 +138,18 @@ for (const name of STREAMS) {
   if (!pipelines.some((p) => p.name === pipeline)) wrangler(['basin', 'pipelines', 'create', pipeline, '--sql', sql(name)], { write: true })
 }
 
-// per table (the table-level setting needs no token). Enabling again just sets the same values. A table appears once
-// its sink first commits, so on a fresh install this can fail: run the script again after the first rows land.
+// catalog-wide first (Basin refuses a table's setting until the catalog's is on; it needs the token), then per table
+// (no token). Enabling again just sets the same values. A table appears once its sink first commits, so on a fresh
+// install a table can fail: run the script again after the first rows land.
 console.log('snapshot expiration')
+const expiry = ['--older-than-days', args['snapshot-days']!, '--retain-last', args['snapshot-retain']!]
+wrangler(['basin', 'catalog', 'snapshot-expiration', 'enable', bucket, ...expiry, '--token', token], { write: true })
 const pending: string[] = []
 for (const name of STREAMS) {
-  const r = wrangler(['basin', 'catalog', 'snapshot-expiration', 'enable', bucket, args.namespace!, name, '--older-than-days', args['snapshot-days']!, '--retain-last', args['snapshot-retain']!], { write: true, allowFail: true })
-  if (!r.ok) pending.push(`${args.namespace}.${name}: ${r.out.trim().split('\n').at(-1) ?? 'failed'}`)
+  const r = wrangler(['basin', 'catalog', 'snapshot-expiration', 'enable', bucket, args.namespace!, name, ...expiry], { write: true, allowFail: true })
+  if (!r.ok) pending.push(`${args.namespace}.${name}: ${apiError(r.out)}`)
 }
-if (pending.length) console.log(`  not set yet (run again once the tables have rows):\n    ${pending.join('\n    ')}`)
+if (pending.length) console.log(`  not set (a table that doesn't exist yet: run again once it has rows):\n    ${pending.join('\n    ')}`)
 
 if (!dry) {
   const ids = new Map(list(['basin', 'pipelines', 'streams']).map((s) => [s.name, s.id]))
