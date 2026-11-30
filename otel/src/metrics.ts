@@ -1,5 +1,5 @@
-// Metrics from the spans the client already makes, aggregated per isolate with delta temporality: request, SQL and
-// gen_ai durations, gen_ai tokens and (when the model's price is known) cost. Attributes are the semconv ones read off
+// Metrics from the spans the client already makes, aggregated per isolate with delta temporality: request, outbound
+// HTTP, SQL and gen_ai durations, gen_ai tokens and (when the model's price is known) cost. Attributes are the semconv ones read off
 // the span, never its text: no query, prompt or path. Pure: `collect` hands back what to send and starts a new period.
 import type { Attributes, SpanData } from './otlp.ts'
 import { costOf, type GenAiPrice } from './pricing.ts'
@@ -23,6 +23,7 @@ interface Instrument {
 
 export const INSTRUMENTS = {
   http: { name: 'http.server.request.duration', unit: 's', description: 'Duration of HTTP server requests.', bounds: HTTP_DURATION_BUCKETS },
+  httpClient: { name: 'http.client.request.duration', unit: 's', description: 'Duration of HTTP client requests.', bounds: HTTP_DURATION_BUCKETS },
   db: { name: 'db.client.operation.duration', unit: 's', description: 'Duration of database client operations.', bounds: DB_DURATION_BUCKETS },
   genAiDuration: { name: 'gen_ai.client.operation.duration', unit: 's', description: 'GenAI operation duration.', bounds: GEN_AI_DURATION_BUCKETS },
   genAiTokens: { name: 'gen_ai.client.token.usage', unit: '{token}', description: 'Number of input and output tokens used.', bounds: GEN_AI_TOKEN_BUCKETS },
@@ -65,7 +66,7 @@ export interface MetricsOptions {
 }
 
 export interface Metrics {
-  /** Record what a finished span says. Spans that aren't a request, statement or gen_ai call are ignored. */
+  /** Record what a finished span says. Spans that aren't a request, outbound call, statement or gen_ai call are ignored. */
   recordSpan(span: SpanData): void
   /** True when there is something to send. */
   readonly pending: boolean
@@ -98,6 +99,21 @@ export function httpAttributes(span: SpanData): Attributes {
   return compact({
     'http.request.method': method && METHODS.has(method) ? method : '_OTHER',
     'http.route': text(a['http.route']),
+    'http.response.status_code': status,
+    'error.type': failed ? (text(a['error.type']) ?? exceptionType(span) ?? (status !== undefined ? String(status) : '_OTHER')) : undefined,
+  })
+}
+
+/** `http.client.request.duration` attributes: method, host, port, status, `error.type`. Never the path or query. */
+export function httpClientAttributes(span: SpanData): Attributes {
+  const a = span.attributes
+  const method = typeof a['http.request.method'] === 'string' ? a['http.request.method'].toUpperCase() : undefined
+  const status = int(a['http.response.status_code'])
+  const failed = span.status === 'error' || (status !== undefined && status >= 500)
+  return compact({
+    'http.request.method': method && METHODS.has(method) ? method : '_OTHER',
+    'server.address': text(a['server.address']),
+    'server.port': int(a['server.port']),
     'http.response.status_code': status,
     'error.type': failed ? (text(a['error.type']) ?? exceptionType(span) ?? (status !== undefined ? String(status) : '_OTHER')) : undefined,
   })
@@ -197,6 +213,7 @@ export function createMetrics(options: MetricsOptions = {}): Metrics {
       if (span.kind === 'server' && typeof a['http.request.method'] === 'string') observe(INSTRUMENTS.http, httpAttributes(span), seconds)
       else if (span.kind === 'client' && typeof a['gen_ai.operation.name'] === 'string') genAi(span, seconds)
       else if (span.kind === 'client' && typeof a['db.system.name'] === 'string') observe(INSTRUMENTS.db, dbAttributes(span), seconds)
+      else if (span.kind === 'client' && typeof a['http.request.method'] === 'string') observe(INSTRUMENTS.httpClient, httpClientAttributes(span), seconds)
     },
     get pending() {
       return histograms.size > 0 || sums.size > 0

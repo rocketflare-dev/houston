@@ -1,21 +1,26 @@
 # otel/
 
-`@rocketflare/houston-otel`: the Workers client for sending to houston. It's an npm workspace with no runtime
-dependencies. `hono` and `pino` are optional peers, each imported only by its own entry point. It speaks OTLP/HTTP
-JSON by hand over `fetch`, and the active span rides `AsyncLocalStorage` (`nodejs_compat`). User docs are in
+`@rocketflare/houston-otel`: the client for sending to houston from Workers and Node (22+). It's an npm workspace
+with no runtime dependencies. `hono` and `pino` are optional peers, each imported only by its own entry point (`/pino`
+imports neither pino build). It speaks OTLP/HTTP JSON by hand over `fetch`, and the active span rides
+`AsyncLocalStorage` (`nodejs_compat` on Workers). User docs are in
 `README.md`, which is also the npm page.
 
 ## Files
 - `src/index.ts`: the `.` entry. `houston.ts` has `createHouston`, `houstonOptionsFromEnv`, `disabledHouston`, the
-  logger and spans, the batch per invocation and the backlog, and the metrics export. `metrics.ts` is the delta
+  logger and spans, the batch per invocation and the backlog, the pending exports (`background`, `shutdown`), the
+  runtime resource (Workers or Node) and the metrics export. `metrics.ts` is the delta
   aggregator fed by every finished span (instruments, semconv attributes, buckets, the cardinality cap), `pricing.ts`
   the gen_ai price table and model id matching. `otlp.ts` is the encoders, `ids.ts` the ids and
   `traceparent`, and `attributes.ts` handles flattening, `exception.*` and `withoutBoundValues`.
   `invocations.ts` has `withRequest`, `withScheduled`, `withQueue`, `withStep` and `tracedStep`. `http.ts` is the
   SERVER span shared by `withRequest` and `/hono`.
-- `src/hono.ts` (`./hono`), `src/pino.ts` (`./pino`), `src/sql.ts` + `src/sql-text.ts` (`./sql`), `src/genai.ts`
-  (`./genai`).
-- `test/*.test.ts` run in the root `npm test`. `test/contract.test.ts` posts what the package sends to houston's real
+- `src/hono.ts` (`./hono`), `src/pino.ts` (`./pino`: `pinoTransmit` for the browser build, `pinoStream` for the
+  Node build), `src/sql.ts` + `src/sql-text.ts` (`./sql`), `src/genai.ts` (`./genai`), `src/fetch.ts` (`./fetch`:
+  `tracedFetch`, `instrumentFetch`).
+- `test/*.test.ts` run in the root `npm test`. `test/node.test.ts` covers `background` and `shutdown`, with Hono on a
+  real `@hono/node-server` (a dev dependency); `test/pino.test.ts` runs both pino builds; `test/fetch.test.ts` the
+  outbound spans. `test/contract.test.ts` posts what the package sends to houston's real
   ingest (`worker/lib/test-app.ts`) and checks the promoted columns and the `metrics_v1` rows. It's excluded from `otel/tsconfig.json` because it
   imports the Worker.
 - `scripts/otel-dogfood.ts` (root) sends the whole thing to a running dev server (`npm run otel:dogfood`).
@@ -24,22 +29,36 @@ JSON by hand over `fetch`, and the active span rides `AsyncLocalStorage` (`nodej
 - **Never throws into the caller.** Export failures go to `onExportError`. Adapters and helpers swallow their own
   faults, and the wrapped call's result or error is what the caller sees.
 - **Off is free.** No endpoint or key, or `enabled: false` / `HOUSTON_ENABLED=false`, gives `disabledHouston`: no
-  fetch, and adapters return the client untouched.
+  fetch, and adapters return the client untouched (`tracedFetch` the fetch given, `instrumentFetch` patches nothing,
+  `shutdown` resolves at once).
+- **Never waits on houston, when asked.** `background: true` hands a waitUntil-less `run`'s flush to the `pending`
+  set and settles at once; every export (also `flush`, `exportSpans`) is tracked there so `shutdown` can await it
+  (with an unref'd timeout). Past `maxPendingFlushes` (16) a run's records go to the backlog (capped at
+  `maxQueueSize`) rather than a new POST, so memory stays bounded when the endpoint is down. A `waitUntil` still
+  wins. Not auto-detected: Node users pass it; `houstonOptionsFromEnv` passes it through from `defaults`.
+- **Own exports are never traced.** The default export fetch is `untracedFetch(globalThis.fetch)`, resolved per
+  call: a function `./fetch` made carries the fetch it wraps under `UNTRACED_FETCH`, so a patched global never
+  traces houston's POSTs (a test checks it with an export made under an active span).
 - **No values leave.** SQL params are never read. Inlined literals are redacted (`redactSql`) and the text is capped
   at 2048 characters. A database error's message is redacted (`redactErrorMessage`) and has no stack. An ORM's
   `params:` line is cut from every exception message, stack and status (`withoutBoundValues`). `/genai` drops
-  content-looking keys (`isContentAttribute`) and never forwards a foreign span's events. Each rule has a test with a
+  content-looking keys (`isContentAttribute`) and never forwards a foreign span's events. `/fetch` never reads
+  headers or bodies, drops a URL's userinfo, query and fragment, redacts id-looking path segments (`redactUrlPath`),
+  and sends `traceparent` only to `propagateTo` hosts (default none). `pinoStream` turns `err` into `exception.*`
+  only (an error's other properties, an ORM's `params`, are dropped) and cuts the `params:` line from the body too. Each rule has a test with a
   secret-looking value that must not appear in the payload.
 - **Metrics come from spans.** `createMetrics().recordSpan` runs on every span `end()` (never on `exportSpans`): a
   SERVER span with `http.request.method` → `http.server.request.duration`; a CLIENT span with `gen_ai.operation.name`
   → `gen_ai.client.operation.duration`, `gen_ai.client.token.usage` and `houston.gen_ai.cost` (only for a priced
-  model); a CLIENT span with `db.system.name` → `db.client.operation.duration`. Attributes are picked by name from a
+  model); a CLIENT span with `db.system.name` → `db.client.operation.duration`; any other CLIENT span with
+  `http.request.method` (`./fetch`) → `http.client.request.duration` (method, `server.address`, `server.port`,
+  status, `error.type`; never the path). Attributes are picked by name from a
   fixed list per metric (`http.route` only as given, never `url.path`), so no text or value a span carries can reach
   a metric. ≤ 200 attribute sets per metric per period, then `otel.metric.overflow`. `metrics: false` makes no
   aggregator at all.
 - **Metrics flush with an invocation.** `drain` adds the metrics when due: the first flush in an isolate, then once
-  `metricsIntervalMs` (10 s) has passed since the last export; `flush()` forces it. They ride the same `waitUntil`
-  promise as the logs and spans. Delta: each export covers [last export, now] and resets.
+  `metricsIntervalMs` (10 s) has passed since the last export; `flush()` and `shutdown()` force it. They ride the
+  same `waitUntil` (or background) promise as the logs and spans. Delta: each export covers [last export, now] and resets.
 - **The promoted names** (`shared/otlp/semconv.ts`) are `service.name`, `service.version` and
   `deployment.environment.name` on the resource, and `http.request.method`, `http.route` and
   `http.response.status_code` on request spans. The contract test holds them.

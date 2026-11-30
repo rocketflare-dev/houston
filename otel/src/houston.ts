@@ -1,6 +1,6 @@
-// `createHouston(options)`: logs and spans for one Worker, posted to houston as OTLP/HTTP JSON at the end of each
-// invocation (`run`), in `waitUntil`, with the isolate's metrics at most every `metricsIntervalMs`. The active span
-// and invocation ride AsyncLocalStorage (`nodejs_compat`).
+// `createHouston(options)`: logs and spans for one Worker or Node process, posted to houston as OTLP/HTTP JSON at the
+// end of each invocation (`run`), in `waitUntil` or (`background`) the client's own bounded set of pending exports,
+// with the metrics at most every `metricsIntervalMs`. The active span and invocation ride AsyncLocalStorage.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { errorMessage, exceptionAttributes, flattenInto, truncate } from './attributes.ts'
 import { formatTraceparent, isSpanId, isTraceId, newSpanId, newTraceId, parseTraceparent, type SpanContext } from './ids.ts'
@@ -24,7 +24,7 @@ import { type GenAiPricing, pricingLookup } from './pricing.ts'
 /** `telemetry.sdk.name` and the instrumentation scope name. */
 export const SDK_NAME = '@rocketflare/houston-otel'
 /** `telemetry.sdk.version`; kept equal to package.json's version by a test. */
-export const SDK_VERSION = '0.2.1'
+export const SDK_VERSION = '0.3.0'
 
 /** What `createHouston` needs. `houstonOptionsFromEnv` builds it from a Worker's env. */
 export interface HoustonOptions {
@@ -61,7 +61,17 @@ export interface HoustonOptions {
   maxQueueSize?: number
   /** Timeout per POST in ms. Default 10 000. */
   timeoutMs?: number
-  /** For tests and proxies; defaults to the global `fetch`. */
+  /**
+   * When a `run` has no `waitUntil` (Node, a test), hand its flush to the client's own pending set instead of
+   * awaiting it, so the caller never waits on houston. `shutdown()` awaits what's pending. Default false.
+   */
+  background?: boolean
+  /**
+   * Background flushes in flight at once. Past it, a run's records join the backlog (capped at `maxQueueSize`) for
+   * the next flush, so a dead endpoint can't grow memory. Default 16.
+   */
+  maxPendingFlushes?: number
+  /** For tests and proxies; defaults to the global `fetch` (unwrapped, if `./fetch` patched it). */
   fetch?: typeof fetch
   /** Told about every failed export (the records are dropped). Must not log through houston itself. */
   onExportError?: (error: unknown, signal: Signal) => void
@@ -114,7 +124,10 @@ export interface Logger {
 
 /** How `run` hands off its flush. */
 export interface RunOptions {
-  /** `ctx.waitUntil` (bound): the flush is handed to it. Omitted, the flush is awaited before `run` settles. */
+  /**
+   * `ctx.waitUntil` (bound): the flush is handed to it. Omitted, the flush is awaited before `run` settles, or with
+   * `background: true` left pending in the client (see `shutdown`).
+   */
   waitUntil?: (promise: Promise<unknown>) => void
 }
 
@@ -140,6 +153,26 @@ export interface Houston {
   flush(): Promise<void>
   /** Send finished spans recorded elsewhere (another tracer), now. Never rejects. */
   exportSpans(spans: SpanData[]): Promise<void>
+  /**
+   * Send the backlog and the metrics, then wait for every export in flight, at most `timeoutMs` (default 5000).
+   * For a process that's stopping (SIGTERM). Idempotent (later calls get the first one's promise); never rejects.
+   * The client keeps working after it.
+   */
+  shutdown(options?: { timeoutMs?: number }): Promise<void>
+}
+
+/** On a function `./fetch` made: the fetch it wraps, so the client's own POSTs bypass the tracing. */
+export const UNTRACED_FETCH: unique symbol = Symbol.for('@rocketflare/houston-otel.untraced-fetch')
+
+/** `fn` without the tracing `./fetch` wrapped around it. */
+export function untracedFetch(fn: typeof fetch): typeof fetch {
+  let current = fn
+  for (let i = 0; i < 8; i++) {
+    const inner = (current as { [UNTRACED_FETCH]?: typeof fetch })[UNTRACED_FETCH]
+    if (typeof inner !== 'function') break
+    current = inner
+  }
+  return current
 }
 
 interface Batch {
@@ -153,7 +186,7 @@ interface Store {
   span?: Span
 }
 
-const DEFAULTS = { maxBatchSize: 500, maxQueueSize: 5_000, timeoutMs: 10_000, metricsIntervalMs: 10_000 }
+const DEFAULTS = { maxBatchSize: 500, maxQueueSize: 5_000, timeoutMs: 10_000, metricsIntervalMs: 10_000, maxPendingFlushes: 16, shutdownTimeoutMs: 5_000 }
 const ZERO_TRACE = '0'.repeat(32)
 const ZERO_SPAN = '0'.repeat(16)
 
@@ -194,6 +227,18 @@ export const disabledHouston: Houston = {
   run: async (fn) => fn(),
   flush: async () => {},
   exportSpans: async () => {},
+  shutdown: async () => {},
+}
+
+// What the resource says about where it runs: Workers (`navigator.userAgent`), else Node, else nothing.
+function runtimeAttributes(): Attributes {
+  const g = globalThis as { navigator?: { userAgent?: unknown }; process?: { versions?: { node?: unknown } } }
+  if (g.navigator?.userAgent === 'Cloudflare-Workers') {
+    return { 'telemetry.sdk.language': 'webjs', 'cloud.provider': 'cloudflare', 'cloud.platform': 'cloudflare.workers' }
+  }
+  const node = g.process?.versions?.node
+  if (typeof node === 'string') return { 'telemetry.sdk.language': 'nodejs', 'process.runtime.name': 'nodejs', 'process.runtime.version': node }
+  return { 'telemetry.sdk.language': 'webjs' }
 }
 
 /** The resource every record carries: the `service.*` and `deployment.environment.name` keys houston promotes. */
@@ -204,9 +249,7 @@ export function resourceAttributes(options: HoustonOptions): Attributes {
     'deployment.environment.name': options.environment,
     'telemetry.sdk.name': SDK_NAME,
     'telemetry.sdk.version': SDK_VERSION,
-    'telemetry.sdk.language': 'webjs',
-    'cloud.provider': 'cloudflare',
-    'cloud.platform': 'cloudflare.workers',
+    ...runtimeAttributes(),
     ...options.resource,
   }
 }
@@ -232,7 +275,12 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
   const maxQueueSize = Math.max(1, options.maxQueueSize ?? DEFAULTS.maxQueueSize)
   const timeoutMs = options.timeoutMs ?? DEFAULTS.timeoutMs
   const minSeverity = SEVERITY_NUMBER[options.minSeverity ?? 'trace']
-  const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init))
+  // the global fetch, resolved per call and unwrapped, so a patched `globalThis.fetch` never traces an export
+  const fetchImpl: typeof fetch = options.fetch ?? ((input, init) => untracedFetch(globalThis.fetch)(input, init))
+  const background = options.background === true
+  const maxPending = Math.max(1, options.maxPendingFlushes ?? DEFAULTS.maxPendingFlushes)
+  const pending = new Set<Promise<void>>()
+  let shutdownPromise: Promise<void> | undefined
   const store = new AsyncLocalStorage<Store>()
   const backlog: Batch = { logs: [], spans: [], closed: false }
   const metrics: Metrics | null = options.metrics === false ? null : createMetrics({ price: pricingLookup(options.genAiPricing) })
@@ -315,7 +363,20 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
     }
     const metricsBody = dueMetrics(force)
     if (logs.length === 0 && spans.length === 0 && !metricsBody) return Promise.resolve()
-    return send(logs, spans, metricsBody).catch(() => {})
+    return track(send(logs, spans, metricsBody).catch(() => {}))
+  }
+
+  // every export in flight, so `shutdown` can wait for it and `background` can bound it
+  const track = (p: Promise<void>): Promise<void> => {
+    pending.add(p)
+    void p.then(() => pending.delete(p))
+    return p
+  }
+
+  // too many background flushes in flight: the records wait in the backlog for the next one
+  const defer = (batch: Batch) => {
+    for (const log of batch.logs.splice(0)) if (room(backlog)) backlog.logs.push(log)
+    for (const span of batch.spans.splice(0)) if (room(backlog)) backlog.spans.push(span)
   }
 
   const makeSpan = (name: string, startOptions: StartSpanOptions = {}): Span => {
@@ -441,16 +502,20 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
       const batch: Batch = { logs: [], spans: [], closed: false }
       const finish = () => {
         batch.closed = true
+        if (!runOptions.waitUntil && background && pending.size >= maxPending) {
+          defer(batch)
+          return Promise.resolve()
+        }
         const flushing = drain(batch)
         if (runOptions.waitUntil) {
           try {
             runOptions.waitUntil(flushing)
             return Promise.resolve()
           } catch {
-            // no usable waitUntil: await it instead
+            // no usable waitUntil: background or await it instead
           }
         }
-        return flushing
+        return background ? Promise.resolve() : flushing
       }
       try {
         return await store.run({ batch, span: store.getStore()?.span }, fn)
@@ -474,7 +539,25 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
           }
         }
       }
-      return send([], spans, dueMetrics(false)).catch(() => {})
+      return track(send([], spans, dueMetrics(false)).catch(() => {}))
+    },
+    shutdown(shutdownOptions = {}) {
+      shutdownPromise ??= (async () => {
+        try {
+          void drain(backlog, true)
+          const waitMs = Math.max(0, shutdownOptions.timeoutMs ?? DEFAULTS.shutdownTimeoutMs)
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const timeout = new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, waitMs)
+            unref(timer)
+          })
+          await Promise.race([Promise.all([...pending]), timeout])
+          clearTimeout(timer)
+        } catch {
+          // shutting down never throws
+        }
+      })()
+      return shutdownPromise
     },
   }
 }
@@ -488,6 +571,9 @@ function plain(attributes: Attributes | undefined): Attributes | undefined {
   flattenInto(out, '', attributes)
   return out
 }
+
+// a Node timer that never keeps the process alive on its own
+const unref = (timer: unknown) => (timer as { unref?: () => void } | undefined)?.unref?.()
 
 const OFF = /^(?:0|false|off|no|disabled?)$/i
 

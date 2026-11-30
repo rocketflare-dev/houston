@@ -1,5 +1,5 @@
-// @rocketflare/houston-otel: logs, spans and metrics from a Cloudflare Worker to houston over OTLP/HTTP JSON. This
-// entry has no dependencies; `./hono`, `./pino`, `./sql` and `./genai` are the integrations.
+// @rocketflare/houston-otel: logs, spans and metrics from a Cloudflare Worker or a Node process to houston over OTLP/HTTP
+// JSON. This entry has no dependencies; `./hono`, `./pino`, `./sql`, `./genai` and `./fetch` are the integrations.
 export { errorMessage, exceptionAttributes, flatten } from './attributes.ts'
 export {
   createHouston,

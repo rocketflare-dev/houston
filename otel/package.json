@@ -1,7 +1,7 @@
 {
   "name": "@rocketflare/houston-otel",
-  "version": "0.2.1",
-  "description": "Logs, request spans, SQL spans and gen_ai spans from Cloudflare Workers to houston over OTLP/HTTP JSON, with request, SQL and gen_ai metrics (durations, tokens, cost), batched in waitUntil, with no runtime dependencies",
+  "version": "0.3.0",
+  "description": "Logs, request spans, outbound HTTP, SQL and gen_ai spans from Cloudflare Workers and Node to houston over OTLP/HTTP JSON, with request, HTTP client, SQL and gen_ai metrics (durations, tokens, cost), with no runtime dependencies",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -26,6 +26,10 @@
       "types": "./dist/genai.d.ts",
       "default": "./dist/genai.js"
     },
+    "./fetch": {
+      "types": "./dist/fetch.d.ts",
+      "default": "./dist/fetch.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -40,6 +44,7 @@
     "opentelemetry",
     "otlp",
     "cloudflare-workers",
+    "nodejs",
     "hono",
     "pino",
     "tracing",
@@ -63,6 +68,7 @@
     }
   },
   "devDependencies": {
+    "@hono/node-server": "^2.1.11",
     "hono": "^4.13.13",
     "pino": "^10.4.0"
   },

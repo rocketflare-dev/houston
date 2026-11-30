@@ -1,15 +1,17 @@
 # @rocketflare/houston-otel
 
-Logs, request spans, SQL spans and `gen_ai` spans from Cloudflare Workers to
+Logs, request spans, outbound HTTP spans, SQL spans and `gen_ai` spans from Cloudflare Workers and Node (22+) to
 [houston](https://github.com/rocketflare-dev/houston), all in one trace per request, plus metrics made from them:
-request, SQL and gen_ai durations, gen_ai tokens and cost. It speaks OTLP/HTTP JSON over `fetch`, has no runtime
-dependencies (about 8 KB minified and gzipped for the core), and sends everything in `waitUntil` after the response.
+request, outbound HTTP, SQL and gen_ai durations, gen_ai tokens and cost. It speaks OTLP/HTTP JSON over `fetch`, has
+no runtime dependencies (about 8 KB minified and gzipped for the core), and sends everything after the response: in
+`waitUntil` on Workers, in the background (`background: true`) on Node.
 
 ```sh
 npm i @rocketflare/houston-otel
 ```
 
-Needs the `nodejs_compat` compatibility flag: the active span rides `AsyncLocalStorage` from `node:async_hooks`.
+On Workers it needs the `nodejs_compat` compatibility flag: the active span rides `AsyncLocalStorage` from
+`node:async_hooks`. On Node see [Node](#node).
 
 ## Quick start (Hono on Workers)
 
@@ -62,11 +64,79 @@ async run(event, step) {
 
 Leave `HOUSTON_API_KEY` unset (or set `HOUSTON_ENABLED=false`) and every call is a no-op that never fetches.
 
+## Node
+
+A long-lived Node process (Hono on `@hono/node-server`, in Docker or Kubernetes) has no `waitUntil`. Without one,
+`run` awaits its export before it settles, which adds a round trip to houston to every response. Pass
+`background: true`: each flush is then left pending in the client and the response goes out at once. Make one
+client per process and call `shutdown()` before the process exits.
+
+```ts
+import { serve } from '@hono/node-server'
+import { createHouston, houstonOptionsFromEnv } from '@rocketflare/houston-otel'
+import { instrumentFetch } from '@rocketflare/houston-otel/fetch'
+import { houstonMiddleware } from '@rocketflare/houston-otel/hono'
+import { pinoStream } from '@rocketflare/houston-otel/pino'
+import { instrumentPgPool } from '@rocketflare/houston-otel/sql'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { Hono } from 'hono'
+import pg from 'pg'
+import pino from 'pino'
+
+// HOUSTON_OTLP_ENDPOINT, HOUSTON_API_KEY, … from the environment, as on Workers
+export const houston = createHouston(houstonOptionsFromEnv(process.env, { serviceName: 'shop-api', background: true }))
+instrumentFetch(houston)                                         // a CLIENT span per outbound fetch
+export const log = pino({ level: 'info' }, pino.multistream([
+  { stream: process.stdout },                                    // your JSON lines, as before
+  { level: 'info', stream: pinoStream(houston) },                // and each one to houston, in the request's span
+]))
+const db = drizzle(instrumentPgPool(houston, new pg.Pool({ connectionString: process.env.DATABASE_URL })))
+
+const app = new Hono()
+app.use('*', houstonMiddleware(houston))                         // one SERVER span per request, sent in the background
+app.get('/api/orders/:id', async (c) => {
+  const order = await db.query.orders.findFirst()                // a CLIENT span per statement
+  log.info({ order: order?.id }, 'order read')
+  return c.json(order)
+})
+
+const server = serve({ fetch: app.fetch, port: 3000 })
+
+// jobs: each tick is one invocation, sent in the background like a request
+setInterval(() => houston.run(() => houston.span('job reconcile', reconcile)).catch((e) => log.error(e)), 60_000)
+
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    server.close()                                               // stop taking requests
+    houston.shutdown({ timeoutMs: 5_000 }).finally(() => process.exit(0))
+  })
+}
+```
+
+- **`background: true`.** A `run` with no `waitUntil` (the middleware on Node, `withRequest` or `withScheduled` with
+  no usable ctx, `withStep` without one, your own `houston.run(fn)`) hands its flush to the client and settles at
+  once. At most `maxPendingFlushes` (16) flushes are in flight; past that a run's records join the backlog (capped
+  at `maxQueueSize`) and go with the next flush, so a dead endpoint can't grow memory. Records made outside any
+  run (start-up logs) wait in the backlog for the next flush or `shutdown()`. A `waitUntil`, when there is one,
+  still wins. It isn't detected from the runtime: say it.
+- **`shutdown({ timeoutMs })`.** Sends the backlog and the metrics, then waits for every export in flight, at most
+  `timeoutMs` (5000). It never rejects, a second call gets the first one's promise, and its timer never keeps the
+  process alive. Close the server first so no request starts after it; the client still works if one does. It's a
+  no-op on the disabled client.
+- **`pinoStream(houston, { level, omit, messageKey })`** is a destination for pino's Node build: each JSON line
+  becomes one record (`level` → severity, `msg` → body, `time`, `err` → `exception.*`, the other fields dotted
+  attributes; `pid` and `hostname` are left out unless `omit` says otherwise). pino writes to it synchronously inside
+  the log call, so the line carries the active span. Use it as `pino(options, pinoStream(h))` or as one entry of
+  `pino.multistream([...])`; other entries may be async (`pino.destination()`, sonic-boom). Never use it as a
+  `pino.transport` target: a worker thread has no active span.
+- **Resource.** On Node the resource says `telemetry.sdk.language=nodejs` and `process.runtime.*`, not
+  `cloud.provider=cloudflare`.
+
 ## What it does
 
-- **One invocation at a time.** `houston.run(fn, { waitUntil })` covers a request, a cron tick, a queue batch or a
-  workflow step. What `fn` records stays in memory and goes out when `fn` settles: one POST per signal (chunked at 500
-  records), handed to `waitUntil`, or awaited when there's none. Records made outside any invocation wait in a capped
+- **One invocation at a time.** `houston.run(fn, { waitUntil })` covers a request, a cron tick, a queue batch, a
+  workflow step or a Node interval job. What `fn` records stays in memory and goes out when `fn` settles: one POST per
+  signal (chunked at 500 records), handed to `waitUntil`, left pending with `background: true`, or else awaited. Records made outside any invocation wait in a capped
   backlog for the next flush.
 - **Never in your way.** Export never throws or rejects. Network errors, timeouts (10 s) and non-2xx answers go to
   `onExportError`, and the records are dropped. Memory is capped at `maxQueueSize` (5000) records per invocation.
@@ -84,11 +154,13 @@ Leave `HOUSTON_API_KEY` unset (or set `HOUSTON_ENABLED=false`) and every call is
 | --- | --- |
 | `@rocketflare/houston-otel` | `createHouston`, `houstonOptionsFromEnv`, `disabledHouston`; `withRequest`, `withScheduled`, `withQueue`, `withStep`, `tracedStep`; `traceparent` helpers; the OTLP encoders; `INSTRUMENTS`, `DEFAULT_GEN_AI_PRICING`, `normaliseModel` |
 | `/hono` | `houstonMiddleware(houston \| (c) => houston, { logErrors, ignore, attributes })`, `routeOf(c)` |
-| `/pino` | `pinoTransmit(houston, { level, omit })` for pino's `browser.transmit` (the browser build a Worker bundle gets); `fromPinoEvent` |
+| `/pino` | `pinoTransmit(houston, { level, omit })` for pino's `browser.transmit` (the browser build a Worker bundle gets); `pinoStream(houston, { level, omit, messageKey })`, a destination for pino's Node build; `fromPinoEvent`, `fromPinoLine` |
 | `/sql` | `traceQuery`, `traceTransaction`; `instrumentNeonHttp`, `instrumentPgPool`, `instrumentPgClient`, `instrumentPostgresJs`, `instrumentTransactions`; `redactSql`, `summarizeSql`, `redactErrorMessage`, `serverAddressOf`, `dbErrorAttributes` |
 | `/genai` | `traceGenAi`, `recordGenAi`, `genAiSpanSink` (for an existing AI tracer), `genAiAttributes`, `isContentAttribute`, `toHoustonSpan` |
+| `/fetch` | `tracedFetch(houston, fetchImpl?, options)`, `instrumentFetch(houston, options)`; `redactUrlPath`, `clientRequestAttributes` |
 
-`hono` and `pino` are optional peer dependencies. Each is imported only by its own entry point.
+`hono` and `pino` are optional peer dependencies. Each is imported only by its own entry point. `/pino` imports
+neither of pino's builds: you pass it to the logger you make.
 
 ### Other handlers
 
@@ -101,6 +173,34 @@ export default {
 ```
 
 Inside a workflow step, without `tracedStep`, use `step.do('x', () => withStep(h, 'x', fn, { traceparent }))`.
+
+### Outbound HTTP
+
+`tracedFetch(h, fetch?, options)` returns a `fetch` that makes a CLIENT span per call under the active span (none
+without one, like SQL). `instrumentFetch(h, options)` wraps `globalThis.fetch` once (a second call keeps the first)
+and returns a function that puts the original back. Both work on Workers and Node, and houston's own exports always
+bypass them.
+
+```ts
+const api = tracedFetch(h, fetch, {
+  propagateTo: ['orders.internal.example.com', '.svc.example.com'],   // traceparent only to these hosts
+  ignore: ['.health.example.com'],                                     // or (url, method) => boolean
+  route: (url) => (url.pathname.startsWith('/v1/charges/') ? '/v1/charges/{id}' : undefined),
+})
+```
+
+- Spans are named `<METHOD> <host>`, or `<METHOD> <route>` when `route` gives a template (also `url.template`).
+  Attributes: `http.request.method`, `server.address`, `server.port` (when not the scheme's default), `url.scheme`,
+  `url.full` and `http.response.status_code`.
+- `url.full` never has userinfo, a query string or a fragment, and id-looking path segments (numbers, uuids, long
+  hex, emails, long tokens with digits) become `{id}` (`redactUrlPath`). `redactPath: false` keeps the path as is;
+  a function replaces the rule. Request and response headers and bodies are never read, so `Authorization` and
+  cookies never leave.
+- A status ≥ 500 or a throw (abort, timeout, network error) sets ERROR and `error.type` (the status, or the error's
+  name, e.g. `AbortError`); the error is rethrown untouched.
+- `traceparent` is sent only to hosts in `propagateTo` (an exact host, `.example.com` for it and its subdomains, or
+  a RegExp on the host). Default none: third parties never see your trace ids.
+- The span ends when the response headers arrive: a streamed body's download isn't in its duration.
 
 ### SQL
 
@@ -138,11 +238,12 @@ once per invocation, or pass `parent`.
 
 ### Metrics
 
-Every request, SQL statement and gen_ai call the client traces is also counted, by OTel semantic-convention names:
+Every request, outbound call, SQL statement and gen_ai call the client traces is also counted, by OTel semantic-convention names:
 
 | Metric | Type | Unit | Attributes |
 | --- | --- | --- | --- |
 | `http.server.request.duration` | histogram | `s` | `http.request.method`, `http.route` (the route template, never the path), `http.response.status_code`, `error.type` |
+| `http.client.request.duration` | histogram | `s` | `http.request.method`, `server.address`, `server.port`, `http.response.status_code`, `error.type` (never the path) |
 | `db.client.operation.duration` | histogram | `s` | `db.system.name`, `db.operation.name`, `db.collection.name`, `error.type` |
 | `gen_ai.client.operation.duration` | histogram | `s` | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `error.type` |
 | `gen_ai.client.token.usage` | histogram | `{token}` | the gen_ai ones without `error.type`, plus `gen_ai.token.type` (`input` or `output`) |
@@ -173,6 +274,7 @@ Every request, SQL statement and gen_ai call the client traces is also counted, 
 | Spans: names, timings, status, the attributes above | Literals inlined in SQL: strings, numbers and dollar-quoted bodies become `?`; comments are dropped |
 | `db.query.text` with placeholders, capped at 2048 chars (`queryText: false` or `HOUSTON_DB_QUERY_TEXT=false` turns it off) | An ORM's `params:` line in an error message or stack, wherever the error is recorded |
 | Exception type, message and (outside `/sql`) stack | Prompts, completions, tool arguments and results: content-looking keys are dropped and foreign events are never forwarded |
+| Outbound calls: method, host, port, scheme, the path with ids as `{id}`, status | A URL's userinfo, query string or fragment; request or response headers (`Authorization`, cookies) and bodies; `traceparent` to a host not in `propagateTo` |
 | Metrics: counts, sums and buckets by the attributes in the table above | Query text, URL paths or any span attribute not in that table, in a metric |
 | `server.address` as a host name | Connection-string credentials, paths or query strings |
 
@@ -192,8 +294,8 @@ Every request, SQL statement and gen_ai call the client traces is also counted, 
 | `HOUSTON_METRICS` | `false` turns metrics off |
 
 `createHouston(options)` also takes `resource` (extra resource attributes), `minSeverity`, `maxBatchSize` (500),
-`maxQueueSize` (5000), `timeoutMs` (10 000), `metrics` (true), `metricsIntervalMs` (10 000), `genAiPricing`, `fetch`
-and `onExportError` (told the signal: `logs`, `traces` or `metrics`). Don't log through houston from
+`maxQueueSize` (5000), `timeoutMs` (10 000), `metrics` (true), `metricsIntervalMs` (10 000), `genAiPricing`,
+`background` (false; [Node](#node)), `maxPendingFlushes` (16), `fetch` and `onExportError` (told the signal: `logs`, `traces` or `metrics`). Don't log through houston from
 `onExportError`: the line would come back to it.
 
 ## Notes

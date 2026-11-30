@@ -69,7 +69,7 @@ service:
 logs, request spans, SQL spans and AI spans to houston, all correlated in one trace per request, and metrics made
 from them: `http.server.request.duration`, `db.client.operation.duration`, `gen_ai.client.operation.duration`,
 `gen_ai.client.token.usage` and `houston.gen_ai.cost` (USD at list prices, for models it knows or you price). It covers Hono, pino,
-Drizzle on Neon or postgres.js, cron, queues and Workflows. It needs `nodejs_compat`.
+Drizzle on Neon, postgres.js or node-postgres, outbound `fetch`, cron, queues and Workflows. It needs `nodejs_compat`.
 
 ```sh
 npm i @rocketflare/houston-otel
@@ -90,6 +90,10 @@ Spans carry the semconv names houston promotes (`http.route`, `http.response.sta
 completions are never sent. Metrics are delta histograms and sums, sent at most every 10 s per isolate with the same
 flush (`HOUSTON_METRICS=false` turns them off); the Houston overview dashboard charts them. The
 [README](../otel/README.md) covers SQL, AI, metrics, Workflows and configuration.
+
+The same client runs in a long-lived Node process (Node 22+, Hono on `@hono/node-server`): pass `background: true`
+so exports never delay a response, send pino's Node build to houston with `pinoStream`, and call
+`houston.shutdown()` on SIGTERM. The README's [Node](../otel/README.md#node) section has the setup.
 
 The two options below need no code, or only a few lines.
 

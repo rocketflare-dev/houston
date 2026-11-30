@@ -23,7 +23,7 @@ products the design draws on.**
 - Tailwind v4 + daisyUI 5 (themes in `src/theme.css`), zustand (`src/store/`), a hand-rolled router. Vite 8 +
   `@cloudflare/vite-plugin` runs Worker and SPA together in dev.
 - `cli/`: the `houston` CLI, an npm workspace (commander + chalk, bundled by esbuild). `otel/`:
-  `@rocketflare/houston-otel`, the Workers client (logs, request, SQL and gen_ai spans to houston over OTLP/JSON; no
+  `@rocketflare/houston-otel`, the Workers and Node client (logs, request, fetch, SQL and gen_ai spans to houston over OTLP/JSON; no
   runtime dependencies; `otel/CLAUDE.md`), an npm workspace built by `tsc`. `shared/`: pure TypeScript used by the
   Worker, the SPA and the CLI (zod for the query AST and monitor specs).
 
@@ -56,7 +56,7 @@ worker/          Hono routes (index.ts mounts them), ingest, the Tail object; wo
 shared/          pure TS for Worker, SPA and CLI: otlp/ (ingest pipeline), query/ (AST, URL state, matcher), helpers
 src/             the SPA: pages/, components/, lib/, store/, theme.css (CLAUDE.md)
 cli/             the houston CLI (CLAUDE.md); skills/houston/SKILL.md is the agent skill it installs
-otel/            @rocketflare/houston-otel, the Workers client: src/ (entries . hono pino sql genai), test/ (CLAUDE.md)
+otel/            @rocketflare/houston-otel, the Workers and Node client: src/ (entries . hono pino sql genai fetch), test/
 basin/           stream schemas and pipeline SQL, one set per signal and version (CLAUDE.md)
 scripts/         dev, setup and check scripts (CLAUDE.md); scripts/spike/ is the original Basin spike
 migrations/      D1 schema, numbered
