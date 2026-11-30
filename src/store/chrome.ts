@@ -14,6 +14,8 @@ export type RefreshControl = { run(): void; autoSeconds?: number }
 type Chrome = {
   titleEl: HTMLElement | null
   barEl: HTMLElement | null
+  /** A layout's own place for the toolbar (the settings panel), used instead of barEl while it's mounted. */
+  panelBarEl: HTMLElement | null
   project: ProjectLock | null
   time: TimeControl | null
   /** Why the time picker is off, when the page says (else the Shell's reason for the route). */
@@ -27,6 +29,7 @@ type Chrome = {
 export const useChrome = create<Chrome>((set) => ({
   titleEl: null,
   barEl: null,
+  panelBarEl: null,
   project: null,
   time: null,
   timeOff: null,

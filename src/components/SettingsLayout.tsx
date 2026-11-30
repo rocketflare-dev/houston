@@ -1,8 +1,9 @@
 // The settings area's own nav: a narrow column on the page surface, left of the settings page, apart from the rail.
 // "You" for everyone; "Admin" only for admins (App.tsx sends anyone else from those pages to /settings/account).
-import { useId, type ReactNode } from 'react'
+import { useCallback, useId, type ReactNode } from 'react'
 import { onLinkClick, type Route } from '../lib/router'
 import { useProjectLock } from './PageChrome'
+import { useChrome } from '../store/chrome'
 import { useSession } from '../store/session'
 
 type Item = { href: string; label: string; match: Route['name'][] }
@@ -47,6 +48,9 @@ export function SettingsLayout({ route, children }: { route: Route; children: Re
   const admin = !!useSession((s) => s.user?.isAdmin)
   // settings aren't per project: the switcher stays in place, read-only
   useProjectLock({ label: 'All projects', title: 'Settings apply to every project' })
+  // the page's toolbar belongs to the panel, right of this nav, not across the top of both
+  const set = useChrome((s) => s.set)
+  const panelBar = useCallback((el: HTMLDivElement | null) => set({ panelBarEl: el }), [set])
   return (
     <div className="grid min-h-full grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)]">
       <nav aria-label="Settings" className="border-e border-base-300 bg-base-100">
@@ -56,7 +60,10 @@ export function SettingsLayout({ route, children }: { route: Route; children: Re
           ))}
         </div>
       </nav>
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0">
+        <div ref={panelBar} className="page-bars sticky top-0 z-10 flex flex-col empty:hidden" />
+        {children}
+      </div>
     </div>
   )
 }

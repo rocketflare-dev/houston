@@ -16,7 +16,7 @@ export function PageTitle({ children }: { children: ReactNode }) {
 /** Row 2: the page's toolbar. Children are laid out as one dense line (`className` to change that); `below` adds
  *  full-width strips under it (the Explorer's Ask and filter rows). */
 export function PageBar({ children, below, className }: { children?: ReactNode; below?: ReactNode; className?: string }) {
-  const el = useChrome((s) => s.barEl)
+  const el = useChrome((s) => s.panelBarEl ?? s.barEl)
   if (!el) return null
   return createPortal(
     <>

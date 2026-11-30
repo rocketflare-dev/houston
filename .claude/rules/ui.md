@@ -64,7 +64,8 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
 - Settings pages (`/settings/*`) sit in `components/SettingsLayout.tsx`, wrapped by `App.tsx` (`SETTINGS_ROUTES`): a
   second, lighter nav on the page surface (`.settings-item`; the current page an inset `--surface-active` tint with a
   primary edge, `aria-current="page"`), groups You (Account) and Admin (Users, Projects, Notification channels; admins
-  only). A new settings page is an item there (and `ADMIN_ONLY` if it is admin only).
+  only). The page's toolbar (`PageBar`) sits at the top of the panel, right of that nav, not across both
+  (`panelBarEl` in the chrome store). A new settings page is an item there (and `ADMIN_ONLY` if it is admin only).
 - A page that moves keeps its old URL as a redirect (replace, query string kept): `shared/settings.ts` (`movedPath`),
   answered by `parse` as a `redirect` route.
 
