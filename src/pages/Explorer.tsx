@@ -163,7 +163,8 @@ export function Explorer() {
             <ResultsTable
               rows={list}
               columns={shownColumns(st.signal, columns.cols, list, { color, maxNs })}
-              tools={<ColumnEditor signal={st.signal} cols={columns.cols} rows={list} onChange={columns.edit} />}
+              sizing={columns.sizing}
+              tools={<ColumnEditor signal={st.signal} cols={columns.cols} rows={list} onChange={columns.edit} onReset={columns.reset} />}
               selected={sel}
               onSelect={(r) => setSelected(r === sel ? null : r)}
               label={st.signal === 'logs' ? 'Logs' : 'Spans'}

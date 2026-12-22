@@ -87,11 +87,12 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `useGlobalRange` (in `useExplorerState`) shows the URL's range when it has one and remembers it, else the remembered
   one, written into the URL (replace) so links stay shareable. Services follows a relative range (`?window=` sets it);
   an absolute one shows its default. Links that should keep the user's range (Tail → Explorer) carry none.
-- Results columns (Explorer and Tail; `shared/columns.ts`, `store/columns.ts` in localStorage `hs:columns` per signal,
-  `lib/columns.ts`): defaults add Method, Route, Status and a muted `key=value` Attributes summary (spans: duration
-  too); empty defaults hide. `ColumnEditor` in the table head adds (columns, `attr.`/`res.` keys seen), reorders,
+- Results columns (Explorer, Traces and Tail; `shared/columns.ts`, `store/columns.ts` in localStorage `hs:columns` per signal,
+  `lib/columns.ts`): defaults add Method, Route, Status and a muted `key=value` Attributes summary (spans: Domain,
+  `attr.server.address`, Path, `attr.url.path`, and duration too); empty defaults hide. `ColumnEditor` in the table head adds (columns, `attr.`/`res.` keys seen), reorders,
   removes, resets. `?cols=` wins for the view; remembered non-default columns are written into the URL (replace).
-  Saved queries keep them (`columns`). Traces and the trace's logs keep fixed columns.
+  Saved queries keep them (`columns`). Header edges drag (or ←/→) to resize, double-click to reset; widths stay in
+  localStorage `hs:column-widths` per signal, never in the URL. The trace's logs keep fixed columns.
 - `HistogramPanel` shades the last `SEARCH_LAG_MS` (`shared/freshness.ts`, 2 min) when the window reaches it: band,
   dashed edge, muted buckets, a note pointing to Tail.
 - `components/Shell.tsx`: the rail (nav, `ThemeSwitch`, account) and the header, two rows fixed above the scrolling

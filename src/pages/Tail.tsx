@@ -131,7 +131,8 @@ export function Tail() {
                 rows={rows}
                 rowKey={(r) => keys.get(r) ?? 0}
                 columns={tableCols}
-                tools={<ColumnEditor signal={st.signal} cols={columns.cols} rows={rows} onChange={columns.edit} />}
+                sizing={columns.sizing}
+                tools={<ColumnEditor signal={st.signal} cols={columns.cols} rows={rows} onChange={columns.edit} onReset={columns.reset} />}
                 selected={selected}
                 onSelect={(r) => setPicked(r === selected ? null : { row: r, key: selKey })}
                 label={st.signal === 'logs' ? 'Live logs' : 'Live spans'}

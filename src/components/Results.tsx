@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { seriesVar, severityTone, statusTone } from '../../shared/colors'
-import { addableColumns, ATTRS, attrSummary, cellValue, columnLabel, DEFAULT_COLUMNS, isDefaultColumns, moveColumn, visibleColumns, type TableSignal } from '../../shared/columns'
+import { addableColumns, ATTRS, attrSummary, cellValue, clampWidth, columnLabel, DEFAULT_COLUMNS, DOMAIN, MAX_WIDTH, MIN_WIDTH, moveColumn, PATH, shownKeys, visibleColumns, type TableSignal } from '../../shared/columns'
 import { formatDuration, formatTime, toMs } from '../../shared/format'
 import { COLUMNS } from '../../shared/query/ast'
 import { fieldOptions } from '../../shared/query/fields'
@@ -40,6 +40,59 @@ export function Status({ value }: { value: unknown }) {
   return <span className={`tone-${statusTone(value)} font-mono text-[11px] ${value === 'ERROR' ? 'font-semibold' : ''}`}>{String(value ?? '')}</span>
 }
 
+/** Dragged widths (px by column key) and where to save them; null puts a column back to its own sizing. */
+export type Sizing = { widths: Readonly<Record<string, number>>; onResize(key: string, px: number | null): void }
+
+/** The handle on a header cell's right edge: drag, or ←/→ when focused; a double click puts the width back. */
+function ResizeHandle({ label, width, onStart, onMove, onEnd }: { label: string; width?: number; onStart(px: number): void; onMove(px: number): void; onEnd(px: number | null): void }) {
+  const drag = useRef<{ x: number; from: number; px: number } | null>(null)
+  const measure = (el: Element) => el.closest('th')!.getBoundingClientRect().width
+  const finish = () => {
+    const d = drag.current
+    drag.current = null
+    if (d) onEnd(d.px === d.from ? (width ?? null) : d.px)
+  }
+  return (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Resize ${label}`}
+      aria-valuemin={MIN_WIDTH}
+      aria-valuemax={MAX_WIDTH}
+      aria-valuenow={width}
+      tabIndex={0}
+      title="Drag to resize, double-click to reset"
+      className="col-resize"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        const from = clampWidth(measure(e.currentTarget))
+        drag.current = { x: e.clientX, from, px: from }
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current
+        if (!d) return
+        const px = clampWidth(d.from + e.clientX - d.x)
+        if (px === d.px) return
+        if (d.px === d.from) onStart(px)
+        d.px = px
+        onMove(px)
+      }}
+      onPointerUp={finish}
+      onPointerCancel={finish}
+      onDoubleClick={() => onEnd(null)}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+        e.preventDefault()
+        onEnd(clampWidth((width ?? measure(e.currentTarget)) + (e.key === 'ArrowRight' ? 16 : -16)))
+      }}
+    />
+  )
+}
+
+/** The CSS variable holding a column's width while it is sized. */
+const widthVar = (key: string) => '--w-' + key.replace(/[^a-zA-Z0-9_]/g, (c) => '-' + c.charCodeAt(0))
+
 /** The dense results table: one clickable row per event. */
 export function ResultsTable({
   rows,
@@ -50,29 +103,55 @@ export function ResultsTable({
   follow = true,
   rowKey,
   tools,
+  sizing,
 }: {
   follow?: boolean
   /** a control in a narrow trailing header cell (the column editor) */
   tools?: ReactNode
+  /** resizable columns; needs `tools`, whose column takes the slack once the wide one has a set width */
+  sizing?: Sizing
   /** a stable key per row (default: its index) */
   rowKey?: (r: Row, i: number) => React.Key
   rows: Row[]
-  columns: { key: string; label: string; className?: string; cell(r: Row): ReactNode }[]
+  columns: Column[]
   selected: Row | null
   onSelect(r: Row): void
   label: string
 }) {
+  const table = useRef<HTMLTableElement>(null)
+  // a drag writes the variable straight to the table: no render per move, however many rows
+  const [dragging, setDragging] = useState<{ key: string; px: number } | null>(null)
+  const widths: Record<string, number> = { ...sizing?.widths, ...(dragging && { [dragging.key]: dragging.px }) }
+  const vars = Object.fromEntries(columns.filter((c) => widths[c.key]).map((c) => [widthVar(c.key), `${widths[c.key]}px`])) as CSSProperties
+  const sized = (c: Column) => {
+    if (!widths[c.key]) return { className: c.className }
+    const w = `var(${widthVar(c.key)})`
+    return { className: `${c.className ?? ''} overflow-hidden text-ellipsis`, style: { width: w, minWidth: w, maxWidth: w } }
+  }
+  const slack = sizing && !columns.some((c) => c.grow && !widths[c.key])
   return (
-    <table className="table-dense" aria-label={label}>
+    <table ref={table} className="table-dense" aria-label={label} style={vars}>
       <thead>
         <tr>
           {columns.map((c) => (
-            <th key={c.key} scope="col" className={c.className}>
+            <th key={c.key} scope="col" {...sized(c)}>
               {c.label}
+              {sizing && (
+                <ResizeHandle
+                  label={c.label}
+                  width={widths[c.key]}
+                  onStart={(px) => setDragging({ key: c.key, px })}
+                  onMove={(px) => table.current?.style.setProperty(widthVar(c.key), `${px}px`)}
+                  onEnd={(px) => {
+                    setDragging(null)
+                    sizing.onResize(c.key, px)
+                  }}
+                />
+              )}
             </th>
           ))}
           {tools && (
-            <th scope="col" className="w-8 px-1 text-end">
+            <th scope="col" className={`${slack ? 'w-full min-w-8' : 'w-8'} px-1 text-end`}>
               {tools}
             </th>
           )}
@@ -82,7 +161,7 @@ export function ResultsTable({
         {rows.map((r, i) => (
           <tr key={rowKey ? rowKey(r, i) : i} className="row-select" tabIndex={0} aria-selected={r === selected} onClick={() => onSelect(r)} onKeyDown={(e) => onRowKey(e, () => onSelect(r), follow)}>
             {columns.map((c) => (
-              <td key={c.key} className={c.className}>
+              <td key={c.key} {...sized(c)}>
                 {c.cell(r)}
               </td>
             ))}
@@ -96,7 +175,8 @@ export function ResultsTable({
 
 const time = (r: Row) => <span className="text-muted font-mono whitespace-nowrap">{formatTime(toMs(r.ts), { date: false })}</span>
 
-export type Column = { key: string; label: string; className?: string; cell(r: Row): ReactNode }
+/** `grow`: the column that takes the width the others leave. */
+export type Column = { key: string; label: string; className?: string; grow?: boolean; cell(r: Row): ReactNode }
 
 export { spanTarget }
 
@@ -111,8 +191,9 @@ export function tableColumns(signal: TableSignal, ids: readonly string[], ctx: {
   const { color, maxNs = 0, errorTraces } = ctx
   const flex = ids.find((id) => id === 'body' || id === 'name') ?? (ids.includes(ATTRS) ? ATTRS : null)
   const grow = 'max-w-0 w-full min-w-60'
-  const skip = new Set(ids.filter((id) => id.startsWith('attr.')).map((id) => id.slice(5)))
+  const skip = shownKeys(ids)
   const routeShown = ids.includes('http_route')
+  const pathShown = ids.includes(PATH)
   const col = (id: string): Column => {
     const label = columnLabel(signal, id)
     switch (id) {
@@ -126,6 +207,9 @@ export function tableColumns(signal: TableSignal, ids: readonly string[], ctx: {
         return { key: id, label, className: 'w-16', cell: (r) => <span className="font-mono text-[12px]">{text(r.http_method)}</span> }
       case 'http_route':
         return { key: id, label, className: 'w-44 max-w-44', cell: (r) => <span className="block truncate font-mono text-[12px]" title={text(r.http_route) || undefined}>{text(r.http_route)}</span> }
+      case DOMAIN:
+      case PATH:
+        return { key: id, label, className: 'w-52 max-w-52', cell: (r) => <span className="block truncate font-mono text-[12px]" title={text(cellValue(r, id)) || undefined}>{text(cellValue(r, id))}</span> }
       case 'http_status':
         return { key: id, label, className: 'w-14 text-end', cell: (r) => <span className={`font-mono ${Number(r.http_status) >= 500 ? 'tone-error' : ''}`}>{text(r.http_status)}</span> }
       case 'body':
@@ -136,8 +220,9 @@ export function tableColumns(signal: TableSignal, ids: readonly string[], ctx: {
           label,
           className: flex === id ? grow : 'w-60 max-w-60',
           cell: (r) => {
-            // the route has its own column when shown and filled
-            const target = routeShown && r.http_route != null ? null : spanTarget(r)
+            // not repeated when the Route or Path column already shows it
+            const full = spanTarget(r)
+            const target = (routeShown && r.http_route != null) || (pathShown && full === cellValue(r, PATH)) ? null : full
             const name = (
               <span className="block min-w-0 truncate font-mono text-[12px]">
                 {text(r.name)}
@@ -216,7 +301,7 @@ export function tableColumns(signal: TableSignal, ids: readonly string[], ctx: {
       }
     }
   }
-  return ids.map(col)
+  return ids.map((id) => ({ ...col(id), grow: id === flex }))
 }
 
 /** The columns to draw for these rows: empty default columns step aside. */
@@ -225,12 +310,8 @@ export const shownColumns = (signal: TableSignal, ids: readonly string[], rows: 
 
 export const logColumns = (color: (s: unknown) => number | undefined) => tableColumns('logs', DEFAULT_COLUMNS.logs.filter((c) => c !== ATTRS && !c.startsWith('http_')), { color })
 
-/** The Traces list's fixed columns. */
-export const spanColumns = (color: (s: unknown) => number | undefined, maxNs = 0, errorTraces?: ReadonlySet<string>) =>
-  tableColumns('spans', ['ts', 'service', 'name', 'http_status', 'duration_ns', 'status'], { color, maxNs, errorTraces })
-
-/** Add, remove and reorder the table's columns; Reset goes back to the defaults. */
-export function ColumnEditor({ signal, cols, rows, onChange }: { signal: TableSignal; cols: readonly string[]; rows: readonly Row[]; onChange(cols: string[]): void }) {
+/** Add, remove and reorder the table's columns; `onReset` (absent on the defaults) puts columns and widths back. */
+export function ColumnEditor({ signal, cols, rows, onChange, onReset }: { signal: TableSignal; cols: readonly string[]; rows: readonly Row[]; onChange(cols: string[]): void; onReset?(): void }) {
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState('')
   const options = open ? addableColumns(signal, fieldOptions(signal, rows), cols) : []
@@ -294,8 +375,8 @@ export function ColumnEditor({ signal, cols, rows, onChange }: { signal: TableSi
         </form>
         <div className="flex items-center justify-between gap-2">
           <span className="text-muted">Empty default columns hide themselves.</span>
-          <button type="button" className="btn btn-ghost btn-xs" disabled={isDefaultColumns(signal, cols)} onClick={() => onChange([...DEFAULT_COLUMNS[signal]])}>
-            Reset to defaults
+          <button type="button" className="btn btn-ghost btn-xs" disabled={!onReset} onClick={onReset}>
+            Reset
           </button>
         </div>
       </div>

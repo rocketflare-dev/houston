@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addableColumns, ATTRS, attrSummary, cellValue, cleanColumns, columnLabel, DEFAULT_COLUMNS, isDefaultColumns, MAX_COLUMNS, moveColumn, parseColsParam, parseStoredColumns, storeColumns, visibleColumns, colsParam } from './columns.ts'
+import { addableColumns, ATTRS, attrSummary, cellValue, cleanColumns, columnLabel, DEFAULT_COLUMNS, DOMAIN, isDefaultColumns, MAX_COLUMNS, moveColumn, parseColsParam, parseStoredColumns, parseStoredWidths, PATH, storeColumns, storeWidths, visibleColumns, colsParam } from './columns.ts'
 
 describe('column spec', () => {
   it('defaults lead with time and end with the attribute summary', () => {
@@ -47,11 +47,30 @@ describe('the stored choices', () => {
   })
 
   it('falls back per signal on missing, broken or old values', () => {
-    for (const raw of [null, '', '{', '[]', '"x"', '{"logs":["ts"]}', '{"v":2,"logs":["ts"]}'])
+    for (const raw of [null, '', '{', '[]', '"x"', '{"logs":["ts"]}', '{"v":3,"logs":["ts"]}'])
       expect(parseStoredColumns(raw)).toEqual({ logs: [...DEFAULT_COLUMNS.logs], spans: [...DEFAULT_COLUMNS.spans] })
     const half = parseStoredColumns('{"v":1,"logs":["ts","body"],"spans":["nope"]}')
     expect(half.logs).toEqual(['ts', 'body'])
     expect(isDefaultColumns('spans', half.spans)).toBe(true)
+  })
+
+  it('moves v1 spans defaults to the current ones, and keeps a later removal of Domain and Path', () => {
+    const old = DEFAULT_COLUMNS.spans.filter((c) => c !== PATH && c !== DOMAIN)
+    expect(parseStoredColumns(JSON.stringify({ v: 1, logs: ['ts'], spans: old })).spans).toEqual(DEFAULT_COLUMNS.spans)
+    expect(parseStoredColumns(storeColumns({ logs: ['ts'], spans: old })).spans).toEqual(old)
+  })
+
+  it('leaves a signal on its defaults out of the stored form', () => {
+    expect(JSON.parse(storeColumns({ logs: ['ts'], spans: [...DEFAULT_COLUMNS.spans] }))).not.toHaveProperty('spans')
+  })
+})
+
+describe('the stored widths', () => {
+  it('round trips, clamps, and drops what is not a column or a number', () => {
+    const w = { logs: { body: 300 }, spans: { [PATH]: 220 } }
+    expect(parseStoredWidths(storeWidths(w))).toEqual(w)
+    expect(parseStoredWidths('{"v":1,"logs":{"ts":1,"nope":90,"body":"9"},"spans":7}')).toEqual({ logs: { ts: 40 }, spans: {} })
+    for (const raw of [null, '', '{', '[]', 'null', '{"logs":{"ts":90}}']) expect(parseStoredWidths(raw)).toEqual({ logs: {}, spans: {} })
   })
 })
 
@@ -78,5 +97,9 @@ describe('cells', () => {
     expect(visibleColumns(DEFAULT_COLUMNS.logs, rows)).toEqual(['ts', 'severity', 'service', 'http_status', 'body'])
     expect(visibleColumns(['ts', 'attr.user.id'], rows)).toEqual(['ts', 'attr.user.id'])
     expect(visibleColumns(DEFAULT_COLUMNS.logs, [{ attributes: { a: 1 } }])).toContain(ATTRS)
+    // a domain and path fill their columns, not the summary
+    const span = visibleColumns(DEFAULT_COLUMNS.spans, [{ attributes: { 'server.address': 'shop.example.com', 'url.path': '/cart' } }])
+    expect(span).toEqual([...DEFAULT_COLUMNS.spans].filter((c) => !c.startsWith('http_') && c !== ATTRS))
+    expect(span).not.toContain(ATTRS)
   })
 })

@@ -1,4 +1,4 @@
-// Results table columns (Explorer, Tail): the spec (a list of field ids), the defaults per signal, cell values, the
+// Results table columns (Explorer, Traces, Tail): the spec (a list of field ids), the defaults per signal, cell values, the
 // attribute summary, and the stored form (localStorage `hs:columns`, saved queries, `?cols=`), read defensively.
 import { canonicalField, parseField, type Signal } from './query/ast.ts'
 
@@ -7,15 +7,21 @@ export type TableSignal = Extract<Signal, 'logs' | 'spans'>
 /** The trailing column that summarises a row's attributes as `key=value` pairs. */
 export const ATTRS = '@attrs'
 
+/** The request's path: an attribute, not a promoted column (`http_route` is the template). */
+export const PATH = 'attr.url.path'
+
+/** The domain asked for (server spans) or called (client spans). Not `host`, the machine that sent the row. */
+export const DOMAIN = 'attr.server.address'
+
 export const MAX_COLUMNS = 20
 
 export const DEFAULT_COLUMNS: Record<TableSignal, readonly string[]> = {
   logs: ['ts', 'severity', 'service', 'http_method', 'http_route', 'http_status', 'body', ATTRS],
-  spans: ['ts', 'service', 'name', 'http_method', 'http_route', 'http_status', 'duration_ns', 'status', ATTRS],
+  spans: ['ts', 'service', 'name', 'http_method', 'http_route', DOMAIN, PATH, 'http_status', 'duration_ns', 'status', ATTRS],
 }
 
 /** Default columns that step aside when no row on screen has a value for them. */
-const HIDE_WHEN_EMPTY = new Set(['http_method', 'http_route', 'http_status', ATTRS])
+const HIDE_WHEN_EMPTY = new Set(['http_method', 'http_route', DOMAIN, PATH, 'http_status', ATTRS])
 
 /** The canonical id for a column of the signal (`attr.http.route` → `http_route`), or null when it isn't one. */
 export function columnId(signal: TableSignal, id: unknown): string | null {
@@ -45,18 +51,54 @@ export type StoredColumns = Record<TableSignal, string[]>
 /** localStorage key of the column choices. */
 export const COLUMNS_KEY = 'hs:columns'
 
-export const storeColumns = (c: StoredColumns) => JSON.stringify({ v: 1, logs: c.logs, spans: c.spans })
+/** A signal on its defaults is left out, so it follows them when they change. */
+export const storeColumns = (c: StoredColumns) =>
+  JSON.stringify({ v: 2, ...(!isDefaultColumns('logs', c.logs) && { logs: c.logs }), ...(!isDefaultColumns('spans', c.spans) && { spans: c.spans }) })
+
+/** v1 stored both signals on any edit, defaults included: its spans defaults read as "no choice made". */
+const V1_SPANS = ['ts', 'service', 'name', 'http_method', 'http_route', 'http_status', 'duration_ns', 'status', ATTRS]
 
 /** The stored choices; each signal falls back to its defaults on a missing, old or broken value. */
 export function parseStoredColumns(raw: string | null | undefined): StoredColumns {
   let o: { v?: unknown; logs?: unknown; spans?: unknown } = {}
   try {
     const p = raw ? JSON.parse(raw) : null
-    if (p && typeof p === 'object' && p.v === 1) o = p
+    if (p && typeof p === 'object' && (p.v === 1 || p.v === 2)) o = p
   } catch {
     // fall through to the defaults
   }
-  return { logs: cleanColumns('logs', o.logs) ?? [...DEFAULT_COLUMNS.logs], spans: cleanColumns('spans', o.spans) ?? [...DEFAULT_COLUMNS.spans] }
+  const spans = cleanColumns('spans', o.spans)
+  return {
+    logs: cleanColumns('logs', o.logs) ?? [...DEFAULT_COLUMNS.logs],
+    spans: spans && !(o.v === 1 && sameColumns(spans, V1_SPANS)) ? spans : [...DEFAULT_COLUMNS.spans],
+  }
+}
+
+/** Column widths a user dragged, px by column id; a column without one keeps its own sizing. */
+export type ColumnWidths = Record<TableSignal, Record<string, number>>
+
+/** localStorage key of the widths (a matter of screen, so never in the URL or a saved query). */
+export const WIDTHS_KEY = 'hs:column-widths'
+export const MIN_WIDTH = 40
+export const MAX_WIDTH = 1600
+export const clampWidth = (px: number) => Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, px)))
+
+export const storeWidths = (w: ColumnWidths) => JSON.stringify({ v: 1, logs: w.logs, spans: w.spans })
+
+/** The stored widths; unknown columns and anything but a finite number are dropped. */
+export function parseStoredWidths(raw: string | null | undefined): ColumnWidths {
+  let o: Record<string, unknown> | null = null
+  try {
+    o = raw ? JSON.parse(raw) : null
+  } catch {
+    // none
+  }
+  const clean = (signal: TableSignal) => {
+    const w = o?.v === 1 ? o[signal] : null
+    if (!w || typeof w !== 'object') return {}
+    return Object.fromEntries(Object.entries(w).flatMap(([id, px]) => (columnId(signal, id) === id && Number.isFinite(px) ? [[id, clampWidth(px as number)]] : [])))
+  }
+  return { logs: clean('logs'), spans: clean('spans') }
 }
 
 /** `?cols=a,b,c` ⇄ a list (ids never contain a comma: `KEY_RE`). */
@@ -84,11 +126,15 @@ export function cellValue(row: Record<string, unknown>, id: string): unknown {
 
 const present = (v: unknown) => v !== undefined && v !== null && v !== ''
 
+/** Attribute keys that have their own column (the summary leaves them out). */
+export const shownKeys = (cols: readonly string[]) => new Set(cols.filter((id) => id.startsWith('attr.')).map((id) => id.slice(5)))
+
 /** The columns to draw: `cols` minus defaults that no row has a value for (columns a user added always show). */
 export function visibleColumns(cols: readonly string[], rows: readonly Record<string, unknown>[]): string[] {
+  const skip = shownKeys(cols)
   return cols.filter((id) => {
     if (!HIDE_WHEN_EMPTY.has(id)) return true
-    if (id === ATTRS) return rows.some((r) => !!attrSummary(r))
+    if (id === ATTRS) return rows.some((r) => !!attrSummary(r, { skip }))
     return rows.some((r) => present(cellValue(r, id)))
   })
 }
@@ -118,6 +164,8 @@ const LABELS: Record<string, string> = {
   service: 'Service',
   http_method: 'Method',
   http_route: 'Route',
+  [DOMAIN]: 'Domain',
+  [PATH]: 'Path',
   body: 'Message',
   name: 'Name',
   duration_ns: 'Duration',

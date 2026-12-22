@@ -76,6 +76,24 @@ textarea::placeholder,
 .table-dense tbody tr {
   height: 26px;
 }
+/* the drag handle on a header cell's right edge (the sticky th positions it) */
+.col-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: 9px;
+  border-inline-end: 1px solid var(--color-base-300);
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+.col-resize:hover,
+.col-resize:active {
+  border-inline-end: 2px solid var(--color-primary);
+}
+.col-resize:focus-visible {
+  outline-offset: -2px;
+}
 .table-dense tbody tr:hover {
   background: var(--surface-hover);
 }

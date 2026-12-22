@@ -6,10 +6,11 @@ import { facetWindow } from '../../shared/query/fields'
 import { addFilter, histogramQuery, rootsWindow, rowsQuery, stateToSearch, traceHref, valueFilter } from '../../shared/query/url'
 import { FilterBar } from '../components/FilterBar'
 import { HistogramPanel } from '../components/HistogramPanel'
-import { ResultsTable, spanColumns } from '../components/Results'
+import { ColumnEditor, ResultsTable, shownColumns } from '../components/Results'
 import { PageBar, PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, withProject } from '../lib/api'
+import { useTableColumns } from '../lib/columns'
 import { useExplorerState, useResolvedRange, useSlashFocus } from '../lib/explorer'
 import { navigate } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
@@ -20,7 +21,8 @@ import { ROWS_LIMIT, StatusLine } from './Explorer'
 export function Traces() {
   const { st, set, project } = useExplorerState('spans')
   const [nonce, setNonce] = useState(0)
-  // the project param isn't part of the run: adding it to the URL mustn't re-run the query
+  const columns = useTableColumns('spans', st.columns, (c) => set({ columns: c }, true))
+  // the project param and the columns aren't part of the run: changing them in the URL mustn't re-run the query
   const range = useResolvedRange(st.range, stateToSearch({ ...st, project: undefined, columns: undefined }) + '|' + nonce)
   const searchRef = useRef<HTMLInputElement>(null)
   useSlashFocus(searchRef)
@@ -79,7 +81,16 @@ export function Traces() {
         ) : !list.length ? (
           <Empty>No {st.allSpans ? 'spans' : 'root spans'} match in this time range.</Empty>
         ) : (
-          <ResultsTable rows={list} columns={spanColumns(color, maxNs, errorTraces)} selected={null} onSelect={(r) => navigate(traceHref(String(r.trace_id), r, project, { span: st.allSpans }))} label="Traces" follow={false} />
+          <ResultsTable
+            rows={list}
+            columns={shownColumns('spans', columns.cols, list, { color, maxNs, errorTraces })}
+            sizing={columns.sizing}
+            tools={<ColumnEditor signal="spans" cols={columns.cols} rows={list} onChange={columns.edit} onReset={columns.reset} />}
+            selected={null}
+            onSelect={(r) => navigate(traceHref(String(r.trace_id), r, project, { span: st.allSpans }))}
+            label="Traces"
+            follow={false}
+          />
         )}
       </div>
     </div>
