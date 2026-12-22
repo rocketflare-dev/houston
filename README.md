@@ -104,6 +104,9 @@ houston logs severity=ERROR --since 1h --json | jq '.rows[].body'
 houston agg p95:duration_ns --signal spans --by http_route --url
 ```
 
+**Deploys.** `houston deploy`, or the GitHub Action in `actions/deploy`, records each deploy as an event on the service it
+deployed ([how](docs/sending-data.md#deploys)).
+
 **Agent skill.** `houston skill install` writes a skill to `~/.claude/skills/houston/` that teaches coding agents to
 use the CLI.
 

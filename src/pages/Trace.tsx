@@ -7,8 +7,10 @@ import { CATEGORY_INFO, categoryBreakdown, SPAN_CATEGORIES, categoryVar, spanCat
 import { EXPLORER_PATH, parseTraceSearch, stateToSearch, defaultState, traceHref, valueFilter, type ExplorerState } from '../../shared/query/url'
 import type { TraceResponse } from '../../shared/query/responses'
 import { isError } from '../../shared/signals'
+import { traceEvents, type TraceEvent } from '../../shared/trace-events'
 import { barBox, layoutWaterfall, visibleRows, type WaterfallRow } from '../../shared/waterfall'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from '../components/Detail'
+import { EventList } from '../components/EventList'
 import { ResultsTable, Service, shownColumns, spanTarget, type Column, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
 import { PageHeader, useRefreshControl } from '../components/PageChrome'
@@ -65,6 +67,12 @@ export function Trace({ traceId }: { traceId: string }) {
     for (const l of logs.data?.rows ?? []) if (typeof l.span_id === 'string') m.set(l.span_id, (m.get(l.span_id) ?? 0) + 1)
     return m
   }, [logs.data])
+
+  const eventsBySpan = useMemo(() => {
+    const m = new Map<string, TraceEvent[]>()
+    for (const e of traceEvents(trace.data?.spans ?? [], logs.data?.rows ?? [], wf.start)) (m.get(e.spanId) ?? m.set(e.spanId, []).get(e.spanId)!).push(e)
+    return m
+  }, [trace.data, logs.data, wf.start])
 
   // "filter by" from a span: the Traces search with that value, around this trace
   const onFilter: FilterAction = (field, value, exclude) => {
@@ -197,7 +205,7 @@ export function Trace({ traceId }: { traceId: string }) {
                 )}
               </ul>
             )}
-            <Waterfall rows={wf.rows} total={wf.total} collapsed={collapsed} setCollapsed={setCollapsed} selected={selected?.span.span_id ?? null} onSelect={(id) => select(id === spanParam ? null : id)} color={color} logsBySpan={logsBySpan} colorBy={colorBy} focus={focus} />
+            <Waterfall rows={wf.rows} total={wf.total} collapsed={collapsed} setCollapsed={setCollapsed} selected={selected?.span.span_id ?? null} onSelect={(id) => select(id === spanParam ? null : id)} color={color} logsBySpan={logsBySpan} eventsBySpan={eventsBySpan} colorBy={colorBy} focus={focus} />
             <section className="border-t border-base-300" aria-label="Logs in this trace">
               <h2 className="text-muted flex h-8 items-center gap-2 px-3 text-[11px] font-medium uppercase tracking-wide">
                 Logs in this trace
@@ -222,7 +230,7 @@ export function Trace({ traceId }: { traceId: string }) {
           {log ? (
             <RowDetail row={log} signal="logs" project={project} onFilter={onLogFilter} onClose={() => setLog(null)} />
           ) : selected ? (
-            <SpanDetail row={selected} traceStart={wf.start} project={project} onFilter={onFilter} onClose={() => select(null)} color={color} logs={logsBySpan.get(selected.span.span_id) ?? 0} />
+            <SpanDetail row={selected} traceStart={wf.start} project={project} onFilter={onFilter} onLogFilter={onLogFilter} events={eventsBySpan.get(selected.span.span_id) ?? []} onClose={() => select(null)} color={color} logs={logsBySpan.get(selected.span.span_id) ?? 0} />
           ) : null}
         </div>
       )}
@@ -276,6 +284,7 @@ function Waterfall({
   onSelect,
   color,
   logsBySpan,
+  eventsBySpan,
   colorBy,
   focus,
 }: {
@@ -287,6 +296,7 @@ function Waterfall({
   onSelect(id: string): void
   color(s: unknown): number | undefined
   logsBySpan: Map<string, number>
+  eventsBySpan: Map<string, TraceEvent[]>
   colorBy: ColorBy
   focus: SpanCategory | null
 }) {
@@ -344,6 +354,7 @@ function Waterfall({
           const err = isError('spans', s)
           const isCollapsed = collapsed.has(s.span_id) && r.children > 0
           const nLogs = logsBySpan.get(s.span_id) ?? 0
+          const events = eventsBySpan.get(s.span_id) ?? []
           const step = color(s.service)
           const cat = spanCategory(s)
           const suffix = spanSuffix(s, cat)
@@ -401,6 +412,11 @@ function Waterfall({
                     ●
                   </span>
                 )}
+                {events.length > 0 && (
+                  <span className="sr-only">
+                    , {events.length} event{events.length === 1 ? '' : 's'}: {events.map((e) => e.name).join(', ')}
+                  </span>
+                )}
                 {nLogs > 0 && (
                   <span className="text-muted ms-auto flex-none font-mono text-[10px]" title={`${nLogs} log${nLogs === 1 ? '' : 's'}`}>
                     {nLogs} log{nLogs === 1 ? '' : 's'}
@@ -423,6 +439,9 @@ function Waterfall({
                 <span className={`absolute inset-bs-0 flex h-full items-center font-mono text-[11px] whitespace-nowrap pointer-events-none ${inside ? 'ps-2' : 'text-muted ps-1'}`} style={{ insetInlineStart: `${inside ? box.left : box.left + box.width}%` }}>
                   {dur}
                 </span>
+                {events.map((e, i) => (
+                  <span key={i} className="wf-event" data-error={e.error} title={`${e.name} at +${formatMs(e.offset)}${e.message ? `: ${e.message}` : ''}`} style={{ insetInlineStart: `${Math.min(100, Math.max(0, pct(e.offset)))}%` }} aria-hidden />
+                ))}
               </span>
             </li>
           )
@@ -441,10 +460,9 @@ function StatusBadge({ value }: { value: unknown }) {
 
 const TYPE_SECTION: Partial<Record<SpanCategory, string>> = { db: 'Database', ai: 'Gen AI', 'http-server': 'HTTP', 'http-client': 'HTTP', messaging: 'Queue', scheduled: 'Schedule', rpc: 'RPC' }
 
-function SpanDetail({ row, traceStart, project, onFilter, onClose, color, logs }: { row: WaterfallRow<Span>; traceStart: number; project: string | null; onFilter: FilterAction; onClose(): void; color(s: unknown): number | undefined; logs: number }) {
+function SpanDetail({ row, traceStart, project, onFilter, onLogFilter, onClose, color, logs, events }: { row: WaterfallRow<Span>; events: TraceEvent[]; onLogFilter: FilterAction; traceStart: number; project: string | null; onFilter: FilterAction; onClose(): void; color(s: unknown): number | undefined; logs: number }) {
   const s = row.span
   const cat = spanCategory(s)
-  const events = Array.isArray(s.events) ? (s.events as Record<string, unknown>[]) : []
   const links = Array.isArray(s.links) ? (s.links as Record<string, unknown>[]) : []
   const has = (k: string) => s[k] !== null && s[k] !== undefined && s[k] !== ''
   const pick = (keys: readonly string[]): [string, unknown][] => keys.filter(has).map((k) => [k, s[k]])
@@ -507,21 +525,7 @@ function SpanDetail({ row, traceStart, project, onFilter, onClose, color, logs }
         <KeyValues entries={rest} field={attrField('attr')} onFilter={onFilter} empty="No attributes." />
       </Section>
       <Section title={`Events (${events.length})`}>
-        {!events.length ? (
-          <p className="text-muted px-3 py-1">No events.</p>
-        ) : (
-          <ol className="flex flex-col gap-2 px-3">
-            {events.map((ev, i) => (
-              <li key={i} className="flex flex-col gap-0.5">
-                <span className="flex gap-2 font-mono text-[12px]">
-                  <span className="text-muted">{ev.ts ? `+${formatMs(toMs(ev.ts) - traceStart)}` : ''}</span>
-                  <span className={ev.name === 'exception' ? 'tone-error font-semibold' : ''}>{String(ev.name ?? '')}</span>
-                </span>
-                {objectEntries(ev.attributes).length > 0 && <KeyValues entries={objectEntries(ev.attributes)} />}
-              </li>
-            ))}
-          </ol>
-        )}
+        <EventList events={events} onFilter={onLogFilter} />
       </Section>
       <Section title={`Links (${links.length})`}>
         {!links.length ? (

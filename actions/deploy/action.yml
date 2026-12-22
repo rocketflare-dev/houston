@@ -1,0 +1,42 @@
+name: houston deploy event
+description: Record a deploy in houston as a deployment.finished event for the service that was deployed
+inputs:
+  url:
+    description: Your houston server, e.g. https://houston.example.com
+    required: true
+  key:
+    description: An ingest key of the project (a secret)
+    required: true
+  service:
+    description: The deployed service's service.name
+    required: true
+  environment:
+    description: deployment.environment.name, e.g. production
+    default: ''
+  version:
+    description: service.version (default the commit)
+    default: ''
+  status:
+    description: "The deploy step's outcome or the job's status (success, failure; cancelled sends nothing), succeeded, failed, or started"
+    default: succeeded
+  attributes:
+    description: More attributes, one key=value per line
+    default: ''
+  fail-on-error:
+    description: Fail the step when the event can't be sent (by default it's a warning)
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    # inputs only ever reach the shell as environment variables: an expression inside `run` would be script injection
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/deploy.sh"
+      env:
+        HOUSTON_URL: ${{ inputs.url }}
+        HOUSTON_INGEST_KEY: ${{ inputs.key }}
+        INPUT_SERVICE: ${{ inputs.service }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_STATUS: ${{ inputs.status }}
+        INPUT_ATTRIBUTES: ${{ inputs.attributes }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}

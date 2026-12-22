@@ -69,7 +69,7 @@ describe('houstonMiddleware', () => {
     expect(BigInt(span.endTimeUnixNano)).toBeGreaterThanOrEqual(BigInt(span.startTimeUnixNano))
 
     const [log] = rec.logs()
-    expect(log.body.stringValue).toBe('reading a post')
+    expect(log.body?.stringValue).toBe('reading a post')
     expect(log.traceId).toBe(span.traceId)
     expect(log.spanId).toBe(span.spanId)
   })

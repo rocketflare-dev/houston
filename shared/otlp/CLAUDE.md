@@ -25,7 +25,8 @@ The ingest pipeline from an OTLP request to stream rows, pure so it runs in the 
 ## Semconv (`semconv.ts`)
 The one list of promoted keys, used by flatten and by the query AST's aliases. Old and new names, new wins:
 `http.request.method` / `http.method`, `http.response.status_code` / `http.status_code`,
-`deployment.environment.name` / `deployment.environment`, `http.route`, `service.*`, `host.name`. A key is removed from
+`deployment.environment.name` / `deployment.environment`, `http.route`, `service.*`, `host.name`. For logs only, `event_name` is the record's own field, else `event.name` / `otel.event.name` in its attributes
+(`LOG_PROMOTED`; a span keeps those). A key is removed from
 `attributes` / `resource` only when its value made it into the column.
 
 ## Caps (`flatten.ts`)

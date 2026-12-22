@@ -54,7 +54,7 @@ describe('pinoTransmit', () => {
     })
 
     const logs = rec.logs()
-    expect(logs.map(l => [l.severityText, l.body.stringValue])).toEqual([
+    expect(logs.map(l => [l.severityText, l.body?.stringValue])).toEqual([
       ['INFO', 'Request completed'],
       ['WARN', 'retry 2 of three'],
       ['ERROR', 'Unhandled error'],
@@ -132,7 +132,7 @@ describe('pinoStream (pino for Node)', () => {
       child.fatal(new RangeError('alone'))
     })
     const logs = rec.logs()
-    expect(logs.map((l) => [l.severityText, l.body.stringValue])).toEqual([
+    expect(logs.map((l) => [l.severityText, l.body?.stringValue])).toEqual([
       ['TRACE', 'tracing'],
       ['INFO', 'Request completed'],
       ['WARN', 'retry 2 of three'],
@@ -180,7 +180,7 @@ describe('pinoStream (pino for Node)', () => {
       byNumber.warn('dropped too')
       byNumber.error('kept error')
     })
-    expect(rec.logs().map((l) => l.body.stringValue)).toEqual(['kept warn', 'kept error'])
+    expect(rec.logs().map((l) => l.body?.stringValue)).toEqual(['kept warn', 'kept error'])
   })
 
   it('omit replaces the default list; messageKey and ISO times are honoured', () => {
@@ -199,7 +199,7 @@ describe('pinoStream (pino for Node)', () => {
     })
     const logs = rec.logs()
     expect(attrs(logs[0].attributes)['exception.message']).toBe('Failed query: select $1')
-    expect(logs[1].body.stringValue).toBe('Failed query: select $1')
+    expect(logs[1].body?.stringValue).toBe('Failed query: select $1')
     expect(JSON.stringify(rec.posts)).not.toContain('sk_live_pino_node_2718')
   })
 

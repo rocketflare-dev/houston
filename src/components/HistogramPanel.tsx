@@ -22,7 +22,7 @@ export function aggFormat(agg?: { fn: AggFn; field?: string }): (n: number) => s
 }
 
 /**
- * The chart above the results. Events mode: counts stacked by severity (logs) or status (spans) in state colours.
+ * The chart above the results. Rows mode: counts stacked by severity (logs) or status (spans) in state colours.
  * Aggregate mode: the aggregate per bucket, one series per value of the first group-by (stacked for count and sum,
  * lines otherwise), in series colours.
  */

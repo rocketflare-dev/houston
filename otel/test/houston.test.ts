@@ -60,6 +60,27 @@ describe('payload shape', () => {
     expect(info.severityNumber).toBe(9)
   })
 
+  it('sends an event by name, without a body, in the active span and whatever minSeverity says', async () => {
+    const rec = recordingFetch()
+    const houston = createHouston({ ...OPTIONS, fetch: rec.fetchImpl, minSeverity: 'error' })
+    let ids = {}
+    await houston.run(() =>
+      houston.span('checkout', span => {
+        ids = { traceId: span.traceId, spanId: span.spanId }
+        houston.log.info('dropped')
+        houston.event('order.placed', { 'order.total': 42.5 })
+        houston.event('payment.declined', {}, { severity: 'warn', message: 'Card declined', error: new TypeError('expired') })
+      }),
+    )
+    const [placed, declined, ...rest] = rec.logs()
+    expect(rest).toEqual([])
+    expect(placed).toMatchObject({ ...ids, eventName: 'order.placed', severityNumber: 9 })
+    expect(placed).not.toHaveProperty('body')
+    expect(attrs(placed.attributes)).toEqual({ 'order.total': 42.5 })
+    expect(declined).toMatchObject({ eventName: 'payment.declined', severityNumber: 13, body: { stringValue: 'Card declined' } })
+    expect(attrs(declined.attributes)).toMatchObject({ 'exception.type': 'TypeError' })
+  })
+
   it('posts spans with hex ids, parentage, kind, status, events and nanosecond times', async () => {
     const rec = recordingFetch()
     const houston = createHouston({ ...OPTIONS, fetch: rec.fetchImpl })
@@ -139,7 +160,7 @@ describe('batching', () => {
     })
     expect(rec.posts.filter(p => p.url.endsWith('/v1/logs'))).toHaveLength(3)
     expect(rec.posts.filter(p => p.url.endsWith('/v1/traces'))).toHaveLength(1)
-    expect(rec.logs().map(l => l.body.stringValue)).toEqual([
+    expect(rec.logs().map(l => l.body?.stringValue)).toEqual([
       'line 0',
       'line 1',
       'line 2',
@@ -177,10 +198,10 @@ describe('batching', () => {
       await gate
     })
     await houston.run(() => houston.log.info('from b'))
-    expect(rec.logs().map(l => l.body.stringValue)).toEqual(['from b'])
+    expect(rec.logs().map(l => l.body?.stringValue)).toEqual(['from b'])
     release()
     await a
-    expect(rec.logs().map(l => l.body.stringValue)).toEqual(['from b', 'from a'])
+    expect(rec.logs().map(l => l.body?.stringValue)).toEqual(['from b', 'from a'])
   })
 
   it('carries records made outside any invocation with the next flush', async () => {
@@ -189,7 +210,7 @@ describe('batching', () => {
     houston.log.info('at module scope')
     expect(rec.posts).toHaveLength(0)
     await houston.run(() => houston.log.info('in a request'))
-    expect(rec.logs().map(l => l.body.stringValue)).toEqual(['in a request', 'at module scope'])
+    expect(rec.logs().map(l => l.body?.stringValue)).toEqual(['in a request', 'at module scope'])
   })
 
   it('drops records past maxQueueSize instead of growing', async () => {

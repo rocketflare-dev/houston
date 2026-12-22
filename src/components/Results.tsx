@@ -193,6 +193,7 @@ export function tableColumns(signal: TableSignal, ids: readonly string[], ctx: {
   const grow = 'max-w-0 w-full min-w-60'
   const skip = shownKeys(ids)
   const routeShown = ids.includes('http_route')
+  const eventShown = ids.includes('event_name')
   const pathShown = ids.includes(PATH)
   const col = (id: string): Column => {
     const label = columnLabel(signal, id)
@@ -210,10 +211,12 @@ export function tableColumns(signal: TableSignal, ids: readonly string[], ctx: {
       case DOMAIN:
       case PATH:
         return { key: id, label, className: 'w-52 max-w-52', cell: (r) => <span className="block truncate font-mono text-[12px]" title={text(cellValue(r, id)) || undefined}>{text(cellValue(r, id))}</span> }
+      case 'event_name':
+        return { key: id, label, className: 'w-44 max-w-44', cell: (r) => <span className="block truncate font-mono text-[12px]" title={text(r.event_name) || undefined}>{text(r.event_name)}</span> }
       case 'http_status':
         return { key: id, label, className: 'w-14 text-end', cell: (r) => <span className={`font-mono ${Number(r.http_status) >= 500 ? 'tone-error' : ''}`}>{text(r.http_status)}</span> }
       case 'body':
-        return { key: id, label, className: flex === id ? grow : 'w-80 max-w-80', cell: (r) => <span className="block truncate font-mono text-[12px]">{text(r.body ?? r.event_name)}</span> }
+        return { key: id, label, className: flex === id ? grow : 'w-80 max-w-80', cell: (r) => <span className="block truncate font-mono text-[12px]">{text(r.body ?? (eventShown ? '' : r.event_name))}</span> }
       case 'name':
         return {
           key: id,

@@ -36,7 +36,8 @@ export interface LogData {
   /** Epoch ms. */
   time: number
   severity: SeverityName
-  body: string
+  /** Absent for an event without a message. */
+  body?: string
   attributes: Attributes
   traceId?: string
   spanId?: string
@@ -90,7 +91,7 @@ export interface OtlpLogRecord {
   observedTimeUnixNano: string
   severityNumber: number
   severityText: string
-  body: { stringValue: string }
+  body?: { stringValue: string }
   attributes: OtlpKeyValue[]
   traceId?: string
   spanId?: string
@@ -161,7 +162,7 @@ function toOtlpLogRecord(log: LogData): OtlpLogRecord {
     observedTimeUnixNano: time,
     severityNumber: SEVERITY_NUMBER[log.severity],
     severityText: log.severity.toUpperCase(),
-    body: { stringValue: log.body },
+    ...(log.body !== undefined && { body: { stringValue: log.body } }),
     attributes: keyValues(log.attributes),
     ...(log.traceId && { traceId: log.traceId }),
     ...(log.spanId && { spanId: log.spanId }),

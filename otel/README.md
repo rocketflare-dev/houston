@@ -64,6 +64,20 @@ async run(event, step) {
 
 Leave `HOUSTON_API_KEY` unset (or set `HOUSTON_ENABLED=false`) and every call is a no-op that never fetches.
 
+## Events
+
+```ts
+houston.event('order.placed', { 'user.id': user.id, 'order.total': 42.5 })
+houston.event('payment.declined', { 'user.id': user.id }, { severity: 'error', message: 'Card declined', error })
+```
+
+An event is a named occurrence to count, chart or alert on. It's sent as a log record with an event name, tied to the
+active span, and houston's Events page and trace waterfall show it. Options: `severity` (default `info`), `message` (a
+line for people; there is no body without one), `error` (adds `exception.*`) and `time`. `minSeverity` never drops an
+event. Take names from a fixed set (`noun.verb`) and put ids and values in attributes; keep those under 2,000 bytes in
+all, or houston can't filter on them. Prefer `event` to `span.addEvent` in new code: houston can only count events sent
+this way, and OpenTelemetry is deprecating the span API.
+
 ## Node
 
 A long-lived Node process (Hono on `@hono/node-server`, in Docker or Kubernetes) has no `waitUntil`. Without one,
@@ -270,7 +284,7 @@ Every request, outbound call, SQL statement and gen_ai call the client traces is
 
 | Sent | Never sent |
 | --- | --- |
-| Log records: body, severity, attributes, trace and span ids | SQL parameter values: they're never read |
+| Log records and events: body, event name, severity, attributes, trace and span ids | SQL parameter values: they're never read |
 | Spans: names, timings, status, the attributes above | Literals inlined in SQL: strings, numbers and dollar-quoted bodies become `?`; comments are dropped |
 | `db.query.text` with placeholders, capped at 2048 chars (`queryText: false` or `HOUSTON_DB_QUERY_TEXT=false` turns it off) | An ORM's `params:` line in an error message or stack, wherever the error is recorded |
 | Exception type, message and (outside `/sql`) stack | Prompts, completions, tool arguments and results: content-looking keys are dropped and foreign events are never forwarded |

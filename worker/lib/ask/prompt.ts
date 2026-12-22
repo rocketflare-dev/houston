@@ -28,7 +28,7 @@ export type PromptInput = {
 
 /** Key fields whose top values go into the prompt, per signal. */
 export const FACET_FIELDS: Record<AskSignal, string[]> = {
-  logs: ['service', 'severity', 'http_route', 'http_status', 'env'],
+  logs: ['service', 'severity', 'event_name', 'http_route', 'http_status', 'env'],
   spans: ['service', 'status', 'http_route', 'name', 'env'],
 }
 const FACET_VALUES = 12
@@ -93,6 +93,7 @@ const NOTES: Record<string, string> = {
   severity: 'TRACE, DEBUG, INFO, WARN, ERROR, FATAL or UNSPECIFIED (uppercase)',
   severity_number: '1-24; ERROR is 17-20, FATAL 21-24',
   body: 'the log message',
+  event_name: 'set on events only (order.placed, deployment.finished): a named occurrence; absent on plain logs',
   status: 'UNSET, OK or ERROR (uppercase)',
   kind: 'SERVER, CLIENT, INTERNAL, PRODUCER, CONSUMER or UNSPECIFIED',
   duration_ns: 'nanoseconds: 1 ms = 1000000, 1 s = 1000000000',

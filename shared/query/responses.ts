@@ -32,6 +32,10 @@ export type ServiceSummary = { service: string; spans: number; spanErrors: numbe
 /** `GET /api/services`: busiest first; meta sums both queries' bytes and takes the slower one's ms. */
 export type ServicesResponse = { window: string; services: ServiceSummary[]; meta: QueryMeta }
 
+export type EventSummary = { name: string; count: number; errors: number; services: number; lastSeen: string }
+/** `GET /api/events`: every event name in the window, most frequent first (≤ 200). */
+export type EventsResponse = { events: EventSummary[]; meta: QueryMeta }
+
 /** `GET /api/monitors/:id/series`, `POST /api/monitors/series`: buckets the size of the monitor's window. */
 export type MonitorSeriesResponse = HistogramResponse
 

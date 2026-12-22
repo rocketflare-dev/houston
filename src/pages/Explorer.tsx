@@ -104,7 +104,7 @@ export function Explorer() {
         </div>
         <div className="join" role="group" aria-label="Mode">
           <button type="button" className={`btn btn-sm join-item`} aria-pressed={!aggMode} onClick={() => aggMode && set({ agg: undefined, groupBy: [] })}>
-            Events
+            Rows
           </button>
           <button type="button" className={`btn btn-sm join-item`} aria-pressed={aggMode} onClick={() => !aggMode && (setSelected(null), set({ agg: { fn: 'count' }, groupBy: ['service'] }))}>
             Aggregate
@@ -224,7 +224,7 @@ function AggTable({ st, rows, onDrill }: { st: ExplorerState; rows: Row[]; onDri
             key={i}
             className={cols.length ? 'row-select' : ''}
             tabIndex={cols.length ? 0 : undefined}
-            title={cols.length ? 'Show these events' : undefined}
+            title={cols.length ? 'Show these rows' : undefined}
             onClick={() => cols.length && onDrill(r)}
             onKeyDown={(e) => cols.length && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onDrill(r))}
           >

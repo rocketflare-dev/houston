@@ -37,6 +37,7 @@ export const ROUTE_COMMANDS: Record<string, string> = {
   'POST /api/traces/errors': 'trace-errors',
   'GET /api/facets/:field': 'facets',
   'GET /api/services': 'services',
+  'GET /api/events': 'events',
   'GET /api/saved-queries': 'saved list',
   'POST /api/saved-queries': 'saved save',
   'PATCH /api/saved-queries/:id': 'saved update',

@@ -1,6 +1,6 @@
 // Usage: node --experimental-strip-types scripts/otel-dogfood.ts [--url http://localhost:5299] [--key hs_…]
 // Exercises @rocketflare/houston-otel (from otel/src) end to end against a running houston: one Hono request with
-// a SQL statement, a transaction, two gen_ai calls (one priced by the built-in table) and pino logs, then a workflow
+// a SQL statement, a transaction, two gen_ai calls (one priced by the built-in table), pino logs and two events, then a workflow
 // step continuing its trace, then the isolate's metrics (durations, tokens, cost). Prints the trace id to check with
 // `houston trace <id>`. The key comes from --key, SEED_KEY or .seed-key.local.
 import { existsSync, readFileSync } from 'node:fs'
@@ -81,6 +81,8 @@ app.post('/api/orders/:id/summary', async (c) => {
     (r) => ({ inputTokens: r.usage.prompt_tokens, outputTokens: r.usage.completion_tokens }),
   )
   log.warn('summary took a while')
+  houston.event('order.summarised', { 'order.id': c.req.param('id'), 'user.id': 'user-7', 'order.items': 3 })
+  houston.event('payment.declined', { 'user.id': 'user-7', 'error.type': 'card_expired' }, { severity: 'error', message: 'Card declined' })
   return c.json({ ok: true })
 })
 

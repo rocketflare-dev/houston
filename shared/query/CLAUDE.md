@@ -48,6 +48,9 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
   filter; `isError` matches a row with it), `INGEST_MARGIN` and `scopeBounds(projectIds, window, now)` (the bounds both
   SQL writers render).
 
+- Beside this folder, `shared/events.ts`: the Events page's links (`eventsHref`), `eventState` (one event as Explorer
+  state), `breakdownFields` and `identityFields` (`user.id`, `session.id`: the unique counts).
+
 ## Invariants
 - The AST is the contract between the UI, the CLI, Ask, monitors and the compiler. A new field rule or op goes here
   first, then the compiler, the matcher, `fields.ts` and the CLI syntax, with tests on each.

@@ -11,7 +11,7 @@ The Worker: API route files (`*.ts` here), auth (`auth/`), logic and D1 access (
 5. `requireUser`, then `/projects` (`projects.ts` `projectRefs`), `/cli-tokens`, `/admin` (`admin.ts`: `requireAdmin`;
    users, plus `projectAdmin` and `channelAdmin`), `/tail` (`tail.ts`), `/monitors` and `/channels` (`monitors.ts`),
    `/cube` (`cube.ts`), `/dashboards` and `/notebooks` (`dashboards.ts`), `/` → `query.ts` (`/query`, `/query/histogram`, `/query/ask` → `ask.ts`, `/traces/*`,
-   `/facets/*`, `/services`, `/saved-queries`).
+   `/facets/*`, `/services`, `/events`, `/saved-queries`).
 6. `notFound` → 404 `not_found`. The default export sends `/v1/*` to `ingest.ts`, the rest to `app`, and sets the CSP
    and security headers on both (`lib/security-headers.ts`; WebSocket upgrades pass untouched; static assets get the
    same from `public/_headers`, held to it by its test); `scheduled` runs `runMonitors` in `waitUntil`.
@@ -23,7 +23,7 @@ Every route and its CLI command: `cli/src/routes.ts`.
 |---|---|---|
 | `admin.ts` | `/api/admin/users[/:id[/admin\|disable\|enable]]` | invite, make/remove admin, disable, enable, delete; 409 `last_admin` |
 | `projects.ts` | `GET /api/projects`; `/api/admin/projects[/:ref[/keys[/:keyId]]]` | everyone gets id, name, slug; settings and keys admin only |
-| `query.ts` | query, histogram, traces, facets, services, saved queries | `?project=` middleware; `worker/lib/query/CLAUDE.md` |
+| `query.ts` | query, histogram, traces, facets, services, events, saved queries | `?project=` middleware; `worker/lib/query/CLAUDE.md` |
 | `ask.ts` | `POST /api/query/ask` | `worker/lib/ask/CLAUDE.md` |
 | `tail.ts`, `tail-do.ts` | `GET /api/tail` (WebSocket) | `worker/lib/tail/CLAUDE.md` |
 | `monitors.ts` | `/api/monitors…`, `GET /api/channels`, `/api/admin/channels…` | `worker/lib/monitors/CLAUDE.md` |

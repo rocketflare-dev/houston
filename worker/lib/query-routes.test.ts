@@ -14,6 +14,7 @@ function answer(sql: string): Record<string, unknown>[] | Response {
   if (sql.includes('date_bin')) return [{ bucket: '2026-11-28T10:00:00.000000Z', value: 3 }]
   if (sql.includes(`"status" = 'ERROR'`) && sql.includes('"trace_id" IN')) return [{ trace_id: TRACE }]
   if (sql.includes('"trace_id" = ')) return sql.includes(TRACE) ? [{ trace_id: TRACE, span_id: 'a1', attributes: '{"k":1}', events: '[]' }] : []
+  if (sql.includes('AS "last_seen"')) return [{ name: 'order.placed', count: '12', errors: '1', services: '2', last_seen: '2026-11-28T10:00:01.123Z' }]
   if (sql.includes('AS "count"')) return [{ value: 'api', count: 10 }, { value: 'web', count: 4 }]
   if (sql.includes('"p95_ns"')) return [{ service: 'api', spans: 20, errors: 1, p50_ns: 1e6, p95_ns: 9e6 }]
   if (sql.includes('AS "logs"')) return [{ service: 'api', logs: 50, errors: 2 }, { service: 'worker', logs: 7, errors: 0 }]
@@ -40,6 +41,7 @@ describe('access', () => {
     const anon = browser(t)
     expect((await anon('/query?project=one', { body: logsQuery })).status).toBe(401)
     expect((await anon('/services?project=one')).status).toBe(401)
+    expect((await anon('/events?project=one')).status).toBe(401)
     expect(basin.queries).toEqual([])
   })
 
@@ -198,6 +200,22 @@ describe('histogram, traces, facets, services', () => {
       { service: 'worker', spans: 0, spanErrors: 0, p50Ns: null, p95Ns: null, logs: 7, logErrors: 0 },
     ])
     expect(basin.queries).toHaveLength(2)
+  })
+
+  it('events: one row per name for the project and range; 400 for a bad range', async () => {
+    const res = await b('/events?project=one&last=6h')
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { events: unknown[]; meta: { from: number; to: number } }
+    expect(body.events).toEqual([{ name: 'order.placed', count: 12, errors: 1, services: 2, lastSeen: '2026-11-28T10:00:01.123Z' }])
+    expect(body.meta.to - body.meta.from).toBe(6 * 3600_000)
+    expect(lastSql()).toContain(`"project_id" = 'p1'`)
+    expect(stats().at(-1)).toMatchObject({ kind: 'event_names' })
+    const from = Date.now() - 3600_000
+    expect((await b(`/events?project=one&from=${from}&to=${from + 60_000}`)).status).toBe(200)
+    const n = basin.queries.length
+    for (const bad of ['last=90d', 'last=x', `from=${from}`, `from=${from}&to=${from}`]) expect((await b(`/events?project=one&${bad}`)).status, bad).toBe(400)
+    expect((await b('/events')).status).toBe(400)
+    expect(basin.queries).toHaveLength(n)
   })
 })
 

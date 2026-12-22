@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { querySchema, type QueryInput } from '../shared/query/ast.ts'
-import { compileFacet, compileHistogram, compileQuery, compileTrace, compileTraceErrors } from '../worker/lib/query/compile.ts'
+import { compileEvents, compileFacet, compileHistogram, compileQuery, compileTrace, compileTraceErrors } from '../worker/lib/query/compile.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const { values: args } = parseArgs({ options: { project: { type: 'string' }, 'show-sql': { type: 'boolean', default: false } } })
@@ -80,6 +80,8 @@ add('spans p95 by service, 1h', { signal: 'spans', timeRange: { last: '1h' }, ag
 add('spans facet service, 15m', { signal: 'spans', timeRange: { last: '15m' } }, 'facet')
 const tctx = { projectId, now, namespace }
 const traceIds = Array.from({ length: 50 }, (_, i) => (i + 1).toString(16).padStart(32, '0'))
+samples.push(['event names, 24 h', compileEvents({ from: now - 86400_000, to: now }, tctx).sql])
+samples.push(['event names, 1 h', compileEvents({ from: now - 3600_000, to: now }, tctx).sql])
 samples.push(['trace by id, ±1 h', compileTrace(traceIds[0], now - 30 * 60_000, tctx).sql])
 samples.push(['trace by id, root 2 s', compileTrace(traceIds[0], now - 30 * 60_000, tctx, 2000).sql])
 // the Traces page's errors lookup: the page's range (before) vs the listed roots' span (a page of recent roots)

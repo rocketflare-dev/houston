@@ -96,7 +96,7 @@ export function parseRow(row: Record<string, unknown>, json: string[], timestamp
   return out
 }
 
-export type QueryKind = 'events' | 'aggregate' | 'histogram' | 'facet' | 'trace' | 'trace_errors' | 'services' | 'monitor' | 'monitor_series' | 'ask_keys' | 'cube'
+export type QueryKind = 'events' | 'aggregate' | 'histogram' | 'facet' | 'trace' | 'trace_errors' | 'services' | 'event_names' | 'monitor' | 'monitor_series' | 'ask_keys' | 'cube'
 
 /** The Basin namespace the tables live in. */
 export const basinNamespace = (env: Pick<Env, 'BASIN_NAMESPACE'>) => env.BASIN_NAMESPACE || 'houston'

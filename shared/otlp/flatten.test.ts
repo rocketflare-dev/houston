@@ -205,6 +205,22 @@ describe('details', () => {
     expect(row.attributes).toEqual({ 'http.status_code': 'oops' })
   })
 
+  it('names an event from the field, else from the attributes older senders use', () => {
+    const attr = (key: string, v: string) => ({ key, value: { stringValue: v } })
+    const one = (r: object) => flattenLogs(fromJson('logs', { resourceLogs: [{ scopeLogs: [{ logRecords: [{ timeUnixNano: '1795892400000000000', ...r }] }] }] }), 'p1')[0]
+    expect(one({ attributes: [attr('event.name', 'a.b')] })).toMatchObject({ event_name: 'a.b' })
+    expect(one({ attributes: [attr('event.name', 'a.b')] })).not.toHaveProperty('attributes')
+    expect(one({ attributes: [attr('otel.event.name', 'c.d')] })).toMatchObject({ event_name: 'c.d' })
+    // the field wins, and a different name in the attributes isn't lost
+    expect(one({ eventName: 'x.y', attributes: [attr('event.name', 'a.b')] })).toMatchObject({ event_name: 'x.y', attributes: { 'event.name': 'a.b' } })
+    expect(one({ body: { stringValue: 'plain' } })).not.toHaveProperty('event_name')
+  })
+
+  it('leaves event.name in a span’s attributes: spans have no such column', () => {
+    const req = fromJson('traces', { resourceSpans: [{ scopeSpans: [{ spans: [{ traceId: '01'.repeat(16), spanId: '02'.repeat(8), name: 'x', startTimeUnixNano: '1795892400000000000', attributes: [{ key: 'event.name', value: { stringValue: 'a.b' } }] }] }] }] })
+    expect(flattenSpans(req, 'p1')[0].attributes).toEqual({ 'event.name': 'a.b' })
+  })
+
   it('cuts long bodies and records the full length', () => {
     const req = fromJson('logs', { resourceLogs: [{ scopeLogs: [{ logRecords: [{ timeUnixNano: '1795892400000000000', body: { stringValue: 'x'.repeat(BODY_MAX + 5) } }] }] }] })
     const [row] = flattenLogs(req, 'p1')

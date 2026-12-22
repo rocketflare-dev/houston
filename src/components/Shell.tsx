@@ -28,6 +28,7 @@ const NAV: { heading?: string; items: NavItem[] }[] = [
     items: [
       { href: '/explorer', label: 'Explorer', icon: 'search', match: ['explorer'] },
       { href: '/traces', label: 'Traces', icon: 'bars', match: ['traces', 'trace'] },
+      { href: '/events', label: 'Events', icon: 'bolt', match: ['events'] },
       { href: '/services', label: 'Services', icon: 'serverStack', match: ['services'] },
       { href: '/tail', label: 'Tail', icon: 'signal', match: ['tail'] },
       { href: '/monitors', label: 'Monitors', icon: 'bellAlert', match: ['monitors', 'monitorNew', 'monitor', 'monitorEdit'] },

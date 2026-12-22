@@ -24,7 +24,7 @@ import { type GenAiPricing, pricingLookup } from './pricing.ts'
 /** `telemetry.sdk.name` and the instrumentation scope name. */
 export const SDK_NAME = '@rocketflare/houston-otel'
 /** `telemetry.sdk.version`; kept equal to package.json's version by a test. */
-export const SDK_VERSION = '0.3.0'
+export const SDK_VERSION = '0.4.0'
 
 /** What `createHouston` needs. `houstonOptionsFromEnv` builds it from a Worker's env. */
 export interface HoustonOptions {
@@ -122,6 +122,18 @@ export interface Logger {
   child(attributes: Attributes): Logger
 }
 
+/** What `houston.event` takes besides the name and attributes. */
+export interface EventOptions {
+  /** Default `info`. Kept whatever `minSeverity` says. */
+  severity?: SeverityName
+  /** A line for people to read; the event has no body without it. */
+  message?: string
+  /** Adds `exception.*`. */
+  error?: unknown
+  /** Epoch ms; defaults to now. */
+  time?: number
+}
+
 /** How `run` hands off its flush. */
 export interface RunOptions {
   /**
@@ -138,6 +150,11 @@ export interface Houston {
   /** `HoustonOptions.dbQueryText`: the default for `./sql`'s `queryText`. */
   readonly dbQueryText: boolean
   readonly log: Logger
+  /**
+   * An event: a named occurrence (`order.placed`) with attributes, sent as a log record with an event name and tied to
+   * the active span. Keep names to a fixed set and put ids and values in attributes. `minSeverity` never drops one.
+   */
+  event(name: string, attributes?: Attributes, options?: EventOptions): void
   /** A span, child of the active one unless `parent` says otherwise. It becomes active only inside `withSpan`. */
   startSpan(name: string, options?: StartSpanOptions): Span
   /** Run `fn` with `span` active, so logs and child spans inside it attach to it. */
@@ -219,6 +236,7 @@ export const disabledHouston: Houston = {
   enabled: false,
   dbQueryText: false,
   log: noopLogger,
+  event() {},
   startSpan: () => noopSpan,
   withSpan: (_span, fn) => fn(),
   span: async (_name, fn) => fn(noopSpan),
@@ -444,18 +462,26 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
     return span
   }
 
-  const emit: Logger['emit'] = (severity, message, attributes, emitOptions = {}) => {
-    if (SEVERITY_NUMBER[severity] < minSeverity) return
+  const record = (severity: SeverityName, message: string | undefined, attributes: Attributes | undefined, emitOptions: { time?: number; error?: unknown; eventName?: string }) => {
     const current = store.getStore()
     const span = current?.span
     pushLog(current?.batch, {
       time: emitOptions.time ?? Date.now(),
       severity,
-      body: truncate(message, 32_000),
+      ...(message !== undefined && { body: truncate(message, 32_000) }),
       attributes: { ...plain(attributes), ...(emitOptions.error !== undefined && exceptionAttributes(emitOptions.error)) },
       ...(span && span.traceId !== ZERO_TRACE && { traceId: span.traceId, spanId: span.spanId }),
       ...(emitOptions.eventName && { eventName: emitOptions.eventName }),
     })
+  }
+
+  const emit: Logger['emit'] = (severity, message, attributes, emitOptions = {}) => {
+    if (SEVERITY_NUMBER[severity] >= minSeverity) record(severity, message, attributes, emitOptions)
+  }
+
+  // not held to minSeverity: that's about log noise, and an event is asked for by name
+  const event: Houston['event'] = (name, attributes, { severity = 'info', message, error, time } = {}) => {
+    if (name) record(severity, message, attributes, { time, error, eventName: name })
   }
 
   const loggerWith = (bound: Attributes): Logger => {
@@ -479,6 +505,7 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
     enabled: true,
     dbQueryText: options.dbQueryText !== false,
     log: loggerWith({}),
+    event,
     startSpan: makeSpan,
     withSpan,
     async span(name, fn, startOptions) {

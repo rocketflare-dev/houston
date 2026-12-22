@@ -1,9 +1,9 @@
-// Search: logs, spans, count, agg, histogram, facets, services, trace, trace-errors, saved, ask. Filters are
+// Search: logs, spans, count, agg, histogram, facets, services, events, trace, trace-errors, saved, ask. Filters are
 // `field<op>value` arguments (shared/query/cli-filters.ts); other words become the free-text search.
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import { canonicalField, querySchema, resolveRange, SEARCH_COLUMN, type QueryInput, type Signal } from '../../../shared/query/ast.ts'
-import type { FacetsResponse, HistogramResponse, QueryMeta, Row, RowsResponse, ServicesResponse, TraceErrorsResponse, TraceResponse } from '../../../shared/query/responses.ts'
+import type { EventsResponse, FacetsResponse, HistogramResponse, QueryMeta, Row, RowsResponse, ServicesResponse, TraceErrorsResponse, TraceResponse } from '../../../shared/query/responses.ts'
 import { ATTRS, columnLabel, DEFAULT_COLUMNS, visibleColumns } from '../../../shared/columns.ts'
 import { cliCommand, formatFilter, isFilterArg, parseAgg, parseFieldList, parseFilters, parseTimeRange, CliSyntaxError } from '../../../shared/query/cli-filters.ts'
 import { aggQuery, EXPLORER_PATH, histogramQuery, rowsQuery, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../../shared/query/url.ts'
@@ -154,6 +154,33 @@ async function events(ctx: Ctx, signal: ExplorerSignal, args: string[], o: Query
   await runQuery(ctx, rowsQuery(st, { limit: limitOf(o, 100), roots: signal === 'spans' && !!o.roots }), fieldList)
 }
 
+/** Events are sparse, so they get a wider default window than a search. */
+const EVENTS_SINCE = '24h'
+
+/** `events`: the names seen, or with one, its occurrences. */
+async function eventNames(ctx: Ctx, name: string | undefined, args: string[], opts: QueryOpts) {
+  const o = opts.since || opts.from || opts.to ? opts : { ...opts, since: EVENTS_SINCE }
+  if (name !== undefined) {
+    if (isFilterArg(name)) throw new CliError(`${name}: name the event first, then filters (or use \`houston logs 'event_name?' ${name}\`)`, { exitCode: EXIT.invalid })
+    return events(ctx, 'logs', [`event_name=${JSON.stringify(name)}`, ...args], o)
+  }
+  const range = toInvalid(() => parseTimeRange(o))
+  const project = ctx.project()
+  const window: Record<string, string> = 'last' in range ? { last: range.last } : { from: String(range.from), to: String(range.to) }
+  if (o.url) return void process.stdout.write(`${ctx.cfg.url}/events?${new URLSearchParams({ project, ...window })}\n`)
+  const r = await ctx.api().request<EventsResponse>('GET', '/api/events', { query: { project, ...window } })
+  ctx.print(r, () =>
+    table(r.events, [
+      { header: 'EVENT', value: (e) => e.name },
+      { header: 'COUNT', value: (e) => formatCount(e.count), right: true },
+      { header: 'ERRORS', value: (e) => formatCount(e.errors), right: true, style: (t, e) => (e.errors ? chalk.red(t) : t) },
+      { header: 'SERVICES', value: (e) => formatCount(e.services), right: true },
+      { header: 'LAST SEEN', value: (e) => when(e.lastSeen) },
+    ], '(no events in this window)'),
+  )
+  metaNote(ctx, r.events.length, r.meta)
+}
+
 async function aggregate(ctx: Ctx, aggSpec: string, args: string[], o: QueryOpts) {
   const signal = signalOf(o.signal)
   const st = stateFrom(ctx, signal, args, o, aggSpec)
@@ -241,6 +268,10 @@ export function registerSearch(program: Command) {
   fieldsOpt(queryOptions(program.command('spans [filters...]').description('search spans: filters like http_status>=500 duration_ns>500ms'), { signal: false }))
     .option('--roots', 'root spans only (one row per trace)')
     .action(act((ctx, args: string[], o: QueryOpts) => events(ctx, 'spans', args, o)))
+
+  fieldsOpt(queryOptions(program.command('events [name] [filters...]').description('event names seen (default the last 24h), or one event’s occurrences'), { signal: false })).action(
+    act((ctx, name: string | undefined, args: string[], o: QueryOpts) => eventNames(ctx, name, args, o)),
+  )
 
   queryOptions(program.command('count [filters...]').description('count matching rows, optionally --by up to 3 fields'))
     .option('--by <fields>', 'group by, comma-separated (≤ 3)')
