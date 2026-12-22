@@ -4,6 +4,7 @@ import type { Command } from 'commander'
 import type { AdminUser, ApiKey, NewApiKey, Project, ProjectRef } from '../../../shared/types.ts'
 import { act, type Ctx } from '../context.ts'
 import { CliError, EXIT } from '../errors.ts'
+import { keyToGithub, type SecretOptions } from '../github.ts'
 import { day, fields, table } from '../output.ts'
 
 const enc = encodeURIComponent
@@ -114,9 +115,24 @@ export function registerAdmin(program: Command) {
     )
   keys
     .command('create <name>')
-    .description('create an ingest key for the project; the key is printed once')
+    .description('create an ingest key for the project; the key is printed once, or with --github never')
+    .option('--github', 'store it as a GitHub Actions secret instead of printing it (uses your `gh` sign-in)')
+    .option('--repo <owner/name>', 'with --github: the repository (default: the current folder’s)')
+    .option('--github-env <name>', 'with --github: a deployment environment’s secret, not the repository’s')
+    .option('--secret <name>', 'with --github: the secret’s name (default HOUSTON_INGEST_KEY)')
+    .option('--force', 'with --github: replace a secret that exists')
     .action(
-      act(async (ctx, name: string) => {
+      act(async (ctx, name: string, o: SecretOptions & { github?: boolean }) => {
+        if (o.github) {
+          const r = await keyToGithub(ctx.api(), ctx.project(), name, o)
+          const g = r.github
+          ctx.print(r, () => [
+            fields([['id', r.key.id], ['name', r.key.name], ['secret', g.secret], ['repo', g.repo], ...(g.environment ? [['env', g.environment] as [string, string]] : [])]),
+            chalk.dim(g.replaced ? 'Replaced the secret. The key it held still works: revoke it (`houston keys list`) if nothing else uses it.' : 'The key went straight to GitHub and was not shown.'),
+          ].join('\n'))
+          return
+        }
+        if (o.repo || o.githubEnv || o.secret || o.force) throw new CliError('--repo, --github-env, --secret and --force go with --github.', { exitCode: EXIT.invalid })
         const r = await ctx.api().request<{ key: NewApiKey }>('POST', `/api/admin/projects/${enc(ctx.project())}/keys`, { body: { name } })
         ctx.print(r, () => [fields([['id', r.key.id], ['name', r.key.name], ['key', r.key.key]]), chalk.dim('Shown once: store it as a secret (it goes in Authorization: Bearer on /v1/*).')].join('\n'))
       }),

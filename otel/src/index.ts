@@ -4,6 +4,7 @@ export { errorMessage, exceptionAttributes, flatten } from './attributes.ts'
 export {
   createHouston,
   disabledHouston,
+  type EventOptions,
   type Houston,
   type HoustonOptions,
   houstonOptionsFromEnv,

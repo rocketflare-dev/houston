@@ -18,10 +18,13 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
   long-lived request (SSE, 10 min) after the same error handling.
 - `src/output.ts`: dense tables, `inert()` for server text, `json()`.
 - `src/commands/`: `auth.ts` (login, logout, whoami, tokens, profiles, skill), `admin.ts` (projects, keys, users,
-  channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, trace, trace-errors, saved, ask; row tables
+  channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, events, trace, trace-errors, saved, ask; row tables
   use the app's `DEFAULT_COLUMNS` from `shared/columns.ts`, response types from `shared/query/responses.ts`),
   `tail.ts` (WebSocket, NDJSON under `--json`, reconnects with backoff), `monitors.ts`, `send.ts` (one OTLP/JSON record
-  with an ingest key, `--key` or `HOUSTON_INGEST_KEY`), `cube.ts` (meta, query, sql, explain: drizzle-cube JSON inline,
+  with an ingest key, `--key` or `HOUSTON_INGEST_KEY`; `postEvent`), `deploy.ts` (`deployEvent`, pure: a
+  `deployment.finished` / `.started` event for a service, CI attributes from GitHub's environment, never the actor;
+  `actions/deploy/` is the GitHub Action around it: inputs reach `deploy.sh` as environment variables only), `admin.ts` (`keys create --github`: `src/github.ts` pipes the new key to `gh secret set` on stdin, never printing it, and
+  revokes it when that fails), `cube.ts` (meta, query, sql, explain: drizzle-cube JSON inline,
   `@file` or `-`; `query --no-cache` sends `x-cache-control: no-cache`; only an explicit `--project` sends
   `X-Houston-Project`, read from `ctx.flags`, so without it a query covers every project), `dashboards.ts`
   (`dashboards` and `notebooks`: list, get, create, update, delete, plus `dashboards reset`; scope is `projectId` in
@@ -38,13 +41,14 @@ unless `--no-browser`, polls, and saves the token in the current (or `--profile`
 the CLI's machine, so it works over SSH. `logout` revokes the token on the server (`--local` only forgets it).
 
 ## Testing
-`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts`, `src/commands/search.test.ts` (default columns) and `src/parity.test.ts`; `npx tsc -b` includes
+`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts`, `src/commands/search.test.ts` (default columns) and `src/parity.test.ts`, `src/commands/deploy.test.ts` (the event, and the action's script with `npx` stubbed); `npx tsc -b` includes
 `cli/tsconfig.json` (which excludes the parity test: it imports the Worker). `npm run build` then `npm run cli --
 --help` to try it.
 
 ## Release
 - Steps: `npm version patch|minor` in `cli/` (or `npm version … --workspace cli` from the root, which also updates
-  `package-lock.json`), commit, then push a tag `cli-v<version>`: `git tag -a cli-v0.1.5 -m "cli 0.1.5" && git push origin cli-v0.1.5`.
+  `package-lock.json`), set `CLI_VERSION` in `actions/deploy/deploy.sh` (a test checks it) and the tag in
+  `docs/sending-data.md` and `skills/houston/SKILL.md` (tested too), commit, then push a tag `cli-v<version>`: `git tag -a cli-v0.1.5 -m "cli 0.1.5" && git push origin cli-v0.1.5`.
   `.github/workflows/publish-cli.yml` publishes. **Never run `npm publish` locally.**
 - The workflow (GitHub environment `npm`, also runnable by hand with `workflow_dispatch`) fails unless the tag equals
   `cli-v` + `cli/package.json`'s version, then runs `npm ci`, `npm test`, `npx tsc -b` and `npm publish --access public`

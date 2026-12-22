@@ -2,14 +2,15 @@
 // ASTs (shared/query/ast.ts), never SQL: worker/lib/query/compile.ts writes all of it.
 import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
-import { canonicalField, DURATION_RE, durationMs, JSON_COLUMNS, MAX_WINDOW_MS, parseField, querySchema, SIGNALS, type Query, type Signal } from '../shared/query/ast'
+import { canonicalField, DURATION_RE, durationMs, JSON_COLUMNS, MAX_WINDOW_MS, parseField, querySchema, resolveRange, SIGNALS, type Query, type Signal } from '../shared/query/ast'
 import { basinNamespace, basinRunner, BasinError, ERROR_STATUS, type BasinResult, type QueryKind } from './lib/basin'
-import { compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, TRACE_ROOT_MAX_MS, type Ctx } from './lib/query/compile'
+import { compileEvents, compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, TRACE_ROOT_MAX_MS, type Ctx } from './lib/query/compile'
 import { getProject } from './lib/projects'
 import { topValues } from './lib/facets'
 import { createSaved, deleteSaved, getSaved, listSaved, updateSaved } from './lib/saved-queries'
 import { cleanColumns } from '../shared/columns'
-import type { FacetsResponse, HistogramResponse, QueryMeta, RowsResponse, ServicesResponse, ServiceSummary, TraceErrorsResponse, TraceResponse } from '../shared/query/responses'
+import { rangeFromSearch } from '../shared/query/range'
+import type { EventsResponse, FacetsResponse, HistogramResponse, QueryMeta, RowsResponse, ServicesResponse, ServiceSummary, TraceErrorsResponse, TraceResponse } from '../shared/query/responses'
 import { askRoute } from './ask'
 
 type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
@@ -41,7 +42,7 @@ const windowParam = (v: string | undefined, def: string) => {
 export const query = new Hono<Vars>()
 
 // every route here: an existing project (listed, so unknown /api paths still 404)
-const PATHS = ['/query', '/query/*', '/traces/*', '/facets/*', '/services', '/saved-queries', '/saved-queries/*']
+const PATHS = ['/query', '/query/*', '/traces/*', '/facets/*', '/services', '/events', '/saved-queries', '/saved-queries/*']
 for (const path of PATHS)
   query.use(path, async (c, next) => {
     const ref = c.req.query('project')
@@ -134,6 +135,19 @@ query.get('/services', async (c) => {
   for (const r of logs.rows) Object.assign(get(String(r.service)), { logs: Number(r.logs), logErrors: Number(r.errors) })
   const services = [...by.values()].sort((a, b) => b.spans + b.logs - (a.spans + a.logs))
   return c.json({ window: win.w, services, meta: { ms: Math.max(spans.ms, logs.ms), bytesScanned: spans.bytesScanned + logs.bytesScanned, ...range } } satisfies ServicesResponse)
+})
+
+// ?last=24h (the default) or ?from=&to= (epoch ms), ≤ 30d: every event name (a log record with an event_name)
+query.get('/events', async (c) => {
+  const p = new URL(c.req.url).searchParams
+  const stated = ['last', 'from', 'to'].some((k) => p.has(k))
+  const range = stated ? rangeFromSearch(p) : { last: '24h' }
+  if (!range) return c.json({ error: 'invalid_window' }, 400)
+  const ctx = ctxOf(c)
+  const { sql, from, to } = compileEvents(resolveRange(range, ctx.now), ctx)
+  const r = await run(c, 'event_names', sql)
+  const events = r.rows.map((x) => ({ name: String(x.name), count: Number(x.count), errors: Number(x.errors), services: Number(x.services), lastSeen: String(x.last_seen) }))
+  return c.json({ events, meta: meta(r, from, to) } satisfies EventsResponse)
 })
 
 // --- saved queries: per project, shared by the team ---

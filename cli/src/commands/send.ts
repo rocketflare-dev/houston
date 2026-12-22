@@ -1,4 +1,4 @@
-// send logs|spans|metrics: one OTLP/JSON record to /v1/* with an ingest key (--key or HOUSTON_INGEST_KEY), to check
+// send logs|events|spans|metrics: one OTLP/JSON record to /v1/* with an ingest key (--key or HOUSTON_INGEST_KEY), to check
 // that data gets in. Not the CLI token: ingest is per project, by key.
 import { randomBytes } from 'node:crypto'
 import chalk from 'chalk'
@@ -8,11 +8,11 @@ import { CliError, EXIT } from '../errors.ts'
 import { fields } from '../output.ts'
 
 type AnyValue = { stringValue: string } | { intValue: string } | { doubleValue: number } | { boolValue: boolean }
-const anyValue = (v: string): AnyValue =>
+export const anyValue = (v: string): AnyValue =>
   v === 'true' || v === 'false' ? { boolValue: v === 'true' } : /^-?\d+$/.test(v) ? { intValue: v } : /^-?\d+\.\d+$/.test(v) ? { doubleValue: Number(v) } : { stringValue: v }
 
 /** `--attr k=v` (repeatable): numbers and booleans typed as such, the rest strings. */
-function attrs(list: string[] = []) {
+export function attrs(list: string[] = []) {
   return list.map((kv) => {
     const i = kv.indexOf('=')
     if (i < 1) throw new CliError(`--attr ${kv}: key=value`, { exitCode: EXIT.invalid })
@@ -20,10 +20,10 @@ function attrs(list: string[] = []) {
   })
 }
 
-const SEVERITY: Record<string, number> = { TRACE: 1, DEBUG: 5, INFO: 9, WARN: 13, ERROR: 17, FATAL: 21 }
+export const SEVERITY: Record<string, number> = { TRACE: 1, DEBUG: 5, INFO: 9, WARN: 13, ERROR: 17, FATAL: 21 }
 const KIND: Record<string, number> = { internal: 1, server: 2, client: 3, producer: 4, consumer: 5 }
 const hex = (bytes: number) => randomBytes(bytes).toString('hex')
-const nanos = (ms: number) => `${BigInt(Math.round(ms)) * 1_000_000n}`
+export const nanos = (ms: number) => `${BigInt(Math.round(ms)) * 1_000_000n}`
 
 function nsOf(v: string): number {
   const m = /^(\d+(?:\.\d+)?)(ns|us|ms|s)?$/.exec(v)
@@ -31,19 +31,22 @@ function nsOf(v: string): number {
   return Number(m[1]) * { ns: 1, us: 1e3, ms: 1e6, s: 1e9 }[(m[2] ?? 'ms') as 'ns']
 }
 
-type Common = { key?: string; url?: string; service: string; env?: string; attr?: string[] }
+export type Common = { key?: string; url?: string; service: string; env?: string; attr?: string[] }
 
 function resource(o: Common) {
   return { attributes: [{ key: 'service.name', value: { stringValue: o.service } }, ...(o.env ? [{ key: 'deployment.environment.name', value: { stringValue: o.env } }] : [])] }
 }
 
-async function post(ctx: Ctx, o: Common, path: string, payload: unknown) {
+/** Ingest is asked for this long: a deploy must not hang on it. */
+const TIMEOUT_MS = 15_000
+
+export async function post(ctx: Ctx, o: Pick<Common, 'key' | 'url'>, path: string, payload: unknown) {
   const key = o.key ?? ctx.env.HOUSTON_INGEST_KEY
   if (!key) throw new CliError('An ingest key is needed.', { exitCode: EXIT.auth, hint: 'Pass --key hs_… or set HOUSTON_INGEST_KEY (an admin makes one: `houston keys create <name>`).' })
   const url = (o.url ?? ctx.cfg.url).replace(/\/+$/, '')
   let res: Response
   try {
-    res = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify(payload) })
+    res = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify(payload), signal: AbortSignal.timeout(TIMEOUT_MS) })
   } catch {
     throw new CliError(`Could not reach ${url}.`, { exitCode: EXIT.unavailable })
   }
@@ -53,6 +56,29 @@ async function post(ctx: Ctx, o: Common, path: string, payload: unknown) {
   const rejected = Object.entries(body.partialSuccess ?? {}).find(([k]) => k.startsWith('rejected'))?.[1]
   if (rejected && Number(rejected) > 0) throw new CliError(`Rejected: ${body.partialSuccess?.errorMessage ?? 'did not fit the schema'}`, { exitCode: EXIT.invalid, body })
   return body
+}
+
+type Resource = { attributes: { key: string; value: AnyValue }[] }
+type EventRecord = { name: string; message?: string; severity: string; attributes: { key: string; value: AnyValue }[]; now: number; traceId?: string; spanId?: string }
+
+/** Posts one event (a log record with an event name); the severity it was sent with. */
+export async function postEvent(ctx: Ctx, o: Pick<Common, 'key' | 'url'>, res: Resource, e: EventRecord): Promise<string> {
+  const name = e.name.trim()
+  if (!name) throw new CliError('An event needs a name, like order.placed.', { exitCode: EXIT.invalid })
+  const sev = e.severity.toUpperCase()
+  if (!SEVERITY[sev]) throw new CliError(`--severity ${e.severity}: ${Object.keys(SEVERITY).join(' ')}`, { exitCode: EXIT.invalid })
+  const record = {
+    timeUnixNano: nanos(e.now),
+    severityNumber: SEVERITY[sev],
+    severityText: sev,
+    eventName: name,
+    ...(e.message && { body: { stringValue: e.message } }),
+    attributes: e.attributes,
+    ...(e.traceId && { traceId: e.traceId }),
+    ...(e.spanId && { spanId: e.spanId }),
+  }
+  await post(ctx, o, '/v1/logs', { resourceLogs: [{ resource: res, scopeLogs: [{ scope: { name: 'houston-cli' }, logRecords: [record] }] }] })
+  return sev
 }
 
 const common = (c: Command) =>
@@ -87,6 +113,20 @@ export function registerSend(program: Command) {
         await post(ctx, o, '/v1/logs', { resourceLogs: [{ resource: resource(o), scopeLogs: [{ scope: { name: 'houston-cli' }, logRecords: [record] }] }] })
         const out = { sent: 'log', service: o.service, severity: sev, ts: new Date(now).toISOString(), traceId: o.traceId ?? null }
         ctx.print(out, () => [fields(Object.entries(out)), chalk.dim(`Live now in \`houston tail service=${o.service}\`; searchable in a minute or two.`)].join('\n'))
+      }),
+    )
+
+  common(send.command('events <name>').description('an event: a named occurrence like order.placed'))
+    .option('--message <text>', 'a line for people to read')
+    .option('--severity <level>', 'TRACE DEBUG INFO WARN ERROR FATAL', 'INFO')
+    .option('--trace-id <hex32>', 'link it to a trace')
+    .option('--span-id <hex16>', 'and span')
+    .action(
+      act(async (ctx, name: string, o: Common & { message?: string; severity: string; traceId?: string; spanId?: string }) => {
+        const now = Date.now()
+        const severity = await postEvent(ctx, o, resource(o), { name, message: o.message, severity: o.severity, attributes: attrs(o.attr), now, traceId: o.traceId, spanId: o.spanId })
+        const out = { sent: 'event', service: o.service, name, severity, ts: new Date(now).toISOString(), traceId: o.traceId ?? null }
+        ctx.print(out, () => [fields(Object.entries(out)), chalk.dim(`Live now in \`houston tail event_name=${name}\`; in \`houston events\` in a minute or two.`)].join('\n'))
       }),
     )
 

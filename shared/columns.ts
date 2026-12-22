@@ -16,12 +16,12 @@ export const DOMAIN = 'attr.server.address'
 export const MAX_COLUMNS = 20
 
 export const DEFAULT_COLUMNS: Record<TableSignal, readonly string[]> = {
-  logs: ['ts', 'severity', 'service', 'http_method', 'http_route', 'http_status', 'body', ATTRS],
+  logs: ['ts', 'severity', 'service', 'http_method', 'http_route', 'http_status', 'event_name', 'body', ATTRS],
   spans: ['ts', 'service', 'name', 'http_method', 'http_route', DOMAIN, PATH, 'http_status', 'duration_ns', 'status', ATTRS],
 }
 
 /** Default columns that step aside when no row on screen has a value for them. */
-const HIDE_WHEN_EMPTY = new Set(['http_method', 'http_route', DOMAIN, PATH, 'http_status', ATTRS])
+const HIDE_WHEN_EMPTY = new Set(['http_method', 'http_route', DOMAIN, PATH, 'http_status', 'event_name', ATTRS])
 
 /** The canonical id for a column of the signal (`attr.http.route` → `http_route`), or null when it isn't one. */
 export function columnId(signal: TableSignal, id: unknown): string | null {
@@ -166,6 +166,7 @@ const LABELS: Record<string, string> = {
   http_route: 'Route',
   [DOMAIN]: 'Domain',
   [PATH]: 'Path',
+  event_name: 'Event',
   body: 'Message',
   name: 'Name',
   duration_ns: 'Duration',

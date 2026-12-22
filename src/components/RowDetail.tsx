@@ -1,8 +1,11 @@
 import { COLUMNS, JSON_COLUMNS, type Signal } from '../../shared/query/ast'
 import { formatDuration, formatTime, toMs } from '../../shared/format'
 import { traceHref } from '../../shared/query/url'
+import { eventsHref } from '../../shared/events'
+import { traceEvents } from '../../shared/trace-events'
 import { onLinkClick } from '../lib/router'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from './Detail'
+import { EventList } from './EventList'
 import { Severity, Status, type Row } from './Results'
 
 /** A log or span row: its columns, attributes and resource, with filter / exclude actions and a link to the trace. */
@@ -12,6 +15,8 @@ export function RowDetail({ row, signal, project, onFilter, onClose }: { row: Ro
     .filter((k) => row[k] !== null && row[k] !== undefined && row[k] !== '' && !json.has(k) && !(signal === 'logs' && k === 'body'))
     .map((k) => [k, row[k]] as [string, unknown])
   const traceId = typeof row.trace_id === 'string' && /^[0-9a-f]{32}$/.test(row.trace_id) ? row.trace_id : null
+  const event = signal === 'logs' && typeof row.event_name === 'string' && row.event_name ? row.event_name : null
+  const events = signal === 'spans' ? traceEvents([row], [], toMs(row.ts)) : []
   return (
     <Drawer
       label={signal === 'logs' ? 'Log details' : 'Span details'}
@@ -24,6 +29,14 @@ export function RowDetail({ row, signal, project, onFilter, onClose }: { row: Ro
         </span>
       }
     >
+      {event && (
+        <div className="flex items-baseline gap-2 border-b border-base-300 px-3 py-2">
+          <span className="min-w-0 font-mono text-[12px] font-semibold break-all">{event}</span>
+          <a className="link ms-auto flex-none text-[12px]" href={eventsHref({ project, name: event })} onClick={onLinkClick}>
+            All of these
+          </a>
+        </div>
+      )}
       {signal === 'logs' && row.body != null && (
         <div className="border-b border-base-300 px-3 py-2">
           <pre className="font-mono text-[12px] leading-snug break-words whitespace-pre-wrap">{String(row.body)}</pre>
@@ -47,9 +60,9 @@ export function RowDetail({ row, signal, project, onFilter, onClose }: { row: Ro
       <Section title="Resource">
         <KeyValues entries={objectEntries(row.resource)} field={attrField('res')} onFilter={onFilter} empty="No resource attributes." />
       </Section>
-      {signal === 'spans' && Array.isArray(row.events) && row.events.length > 0 && (
-        <Section title={`Events (${row.events.length})`}>
-          <pre className="overflow-x-auto px-3 font-mono text-[12px] leading-snug">{JSON.stringify(row.events, null, 2)}</pre>
+      {events.length > 0 && (
+        <Section title={`Events (${events.length})`}>
+          <EventList events={events} />
         </Section>
       )}
       <RawJson value={row} />

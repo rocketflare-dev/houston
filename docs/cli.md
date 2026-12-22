@@ -50,7 +50,7 @@ or by Google; either works.
 | `HOUSTON_PROJECT` | the project |
 | `HOUSTON_PROFILE` | the profile |
 | `HOUSTON_CONFIG` | the config file's path |
-| `HOUSTON_INGEST_KEY` | the ingest key for `houston send` |
+| `HOUSTON_INGEST_KEY` | the ingest key for `houston send` and `houston deploy` |
 
 ## Projects
 
@@ -69,13 +69,16 @@ houston agg error_ratio --signal spans --by service
 houston histogram --since 1h                                # stacked by severity (logs) or status (spans)
 houston facets http_route --signal spans --window 24h
 houston services --window 1h
+houston events                                               # every event name: count, errors, services, last seen
+houston events order.placed attr.plan=pro --since 7d         # one event's occurrences
+houston count event_name=order.placed --by attr.plan --since 7d
 houston trace <trace id> --ts <time of one of its rows>       # ± 1 h around it
 houston trace <trace id> --ts <root ts> --dur <root ms>      # a root span: 2 min before it to 5 min past its end
 houston trace-errors <id> <id> … --since 1h                  # --since/--from/--to: where their roots are
 ```
 
 `logs` and `spans` show the app's default columns (time, severity or name, service, method, route, status, and domain,
-path and duration for spans), hiding the HTTP ones when no row has them, plus the trace id for spans; the message or span name comes last
+path and duration for spans; the event name for logs), hiding the HTTP and event ones when no row has them, plus the trace id for spans; the message or span name comes last
 and is cut to the terminal. `--fields a,b,c` picks your own (and trims `--json` rows to them).
 
 Filters are arguments of the form `field<op>value`:
@@ -101,7 +104,7 @@ logs, name for spans), or use `--search`.
 `H` HTTP in, `→` HTTP out, `Q` queue, `C` cron, `R` RPC, `·` internal.
 
 Time: `--since 15m` (the default), or `--from` / `--to` as ISO times, epoch ms or durations ago (`--from 2h --to 1h`).
-At most 30 days. Each search prints its cost on stderr (`50 rows · 2.1 s · 1.9 MB scanned`): it's the data scanned, so
+`events` looks back 24 hours by default. At most 30 days. Each search prints its cost on stderr (`50 rows · 2.1 s · 1.9 MB scanned`): it's the data scanned, so
 narrow windows and filters are cheaper as well as faster.
 
 Search lags ingest by 1–2 minutes. `tail` doesn't.
@@ -200,12 +203,40 @@ houston channels create --name ops --email ops@example.com    # admin
 
 ```sh
 HOUSTON_INGEST_KEY=hs_… houston send logs "hello from the cli" --service my-svc --severity WARN --attr build=42
+houston send events order.placed --service my-svc --attr user.id=u1 --attr order.total=42.5
 houston send spans --service my-svc --name "GET /checkout" --duration 320ms --status error --http-status 503
 houston send metrics queue.depth 17 --service my-svc
 ```
 
 `send` posts one OTLP/JSON record to `/v1/*` with an ingest key (`houston keys create <name>` makes one; admins only).
 The record shows up in `houston tail` at once, which makes it a quick end-to-end check of a project and key.
+
+## Recording deploys
+
+```sh
+houston deploy --service shop-api --env production                     # deployment.finished, status succeeded
+houston deploy --service shop-api --env production --status failed     # the same event, at ERROR
+houston deploy --service shop-api --started                            # deployment.started, before it
+```
+
+`deploy` sends one event for the service that was deployed, with an ingest key (`HOUSTON_INGEST_KEY` or `--key`) and no
+sign-in; the server is `HOUSTON_URL`, `--url` or the profile's. `--service-version` sets `service.version`; in GitHub
+Actions it defaults to the commit, and the repository, ref, commit, workflow and run link are added from the
+environment (never who ran it). `--message` and `--attr k=v` add to it. `--json` prints
+`{ sent, name, service, version, env, status, ts }`. The GitHub Action that wraps it: `docs/sending-data.md` → Deploys.
+
+### The key, straight into GitHub
+
+```sh
+houston keys create shop-deploys --project shop --github                            # the current folder's repository
+houston keys create shop-deploys --project shop --github --repo acme/shop --github-env production
+```
+
+`--github` (admins) creates an ingest key and stores it as the Actions secret `HOUSTON_INGEST_KEY` (`--secret` renames
+it) with your signed-in [`gh`](https://cli.github.com). The key is never printed, nor passed as an argument. It checks
+the repository first and refuses to replace a secret that exists unless you pass `--force`; if the secret can't be set,
+the new key is revoked. `--json` prints `{ key: { id, name, … }, github: { repo, secret, environment, replaced } }`, without
+the key.
 
 ## Output and exit codes
 
@@ -253,7 +284,8 @@ The CLI is published to npm by GitHub Actions (`.github/workflows/publish-cli.ym
 
 1. Bump the version: `npm version patch` (or `minor`) in `cli/`, or `npm version patch --workspace cli` from the repo
    root, which also updates `package-lock.json`.
-2. Commit the bump.
+2. Set `CLI_VERSION` in `actions/deploy/deploy.sh` (a test checks it) and the tag in the examples of
+   `docs/sending-data.md` and `skills/houston/SKILL.md` to the new version. Commit the bump.
 3. Tag and push: `git tag -a cli-v0.1.5 -m "cli 0.1.5" && git push origin cli-v0.1.5` (the tag is `cli-v` + the new version).
 
 The workflow runs on `cli-v*` tags (or by hand, with `workflow_dispatch`) in the GitHub environment `npm`. It stops if

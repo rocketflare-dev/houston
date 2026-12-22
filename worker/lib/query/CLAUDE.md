@@ -20,6 +20,7 @@
   `compileTraceErrors` (≤ 200 trace ids; the window is the listed roots' span, earliest root ts to latest root end,
   + `TRACE_ERRORS_PAD_MS` 5 min: the ones with an ERROR span), `compileServices` (spans RED +
   log counts, two queries run together, ≤ 200 services).
+- `compileEvents` (`EVENTS_LIMIT` 200): per event name (logs with an `event_name`), count, errors, services, last seen.
 - `filterClauses` is exported for the matcher parity test.
 
 ## Semantics
@@ -43,7 +44,7 @@ route and Ask's hints), `worker/lib/ask/context.ts`. Routes (session, `?project=
 `POST /api/query`, `POST /api/query/histogram`, `GET /api/traces/:traceId?ts=[&dur=]` (`dur`: the root's ms, needs `ts`; bad → 400 `invalid_duration`),
 `POST /api/traces/errors` `{ traceIds, from, to }` (from/to: the roots' span), `GET /api/facets/:field?signal=&window=` (`worker/lib/facets.ts` `topValues`: D1 `facet_cache`, 5 min per project +
 signal + field + window; concurrent misses for one key in an isolate share one Basin run; a Basin error is the
-route's error and nothing is cached), `GET /api/services?window=` (≤ 7d), `GET|POST /api/saved-queries`, `PATCH|DELETE /api/saved-queries/:id`
+route's error and nothing is cached), `GET /api/services?window=` (≤ 7d), `GET /api/events?last=|from=&to=` (default 24 h, ≤ 30 d, else 400 `invalid_window`; kind `event_names`), `GET|POST /api/saved-queries`, `PATCH|DELETE /api/saved-queries/:id`
 (per project, shared by everyone).
 
 ## Basin client (`worker/lib/basin.ts`)

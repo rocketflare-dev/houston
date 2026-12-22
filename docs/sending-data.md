@@ -61,6 +61,71 @@ service:
     metrics: { receivers: [otlp], processors: [batch], exporters: [otlphttp/houston] }
 ```
 
+## Events
+
+An event is a named thing that happened: `order.placed`, `signup.completed`, `deployment.finished`. In OpenTelemetry it
+is a log record with an event name (`LogRecord.event_name`), so it goes to `/v1/logs` with everything else, carries the
+active trace and span ids, and is stored with the logs. The Events page lists every name; one event's page counts it
+over time, breaks it down by any attribute and counts its unique users. The trace waterfall marks it at its moment.
+
+```ts
+houston.event('order.placed', { 'user.id': user.id, 'order.total': 42.5, plan: 'pro' })   // the Workers and Node client
+```
+
+From another SDK, set the event name on a log record. Where the SDK can't, an `event.name` or `otel.event.name`
+attribute works too: houston moves it into the field (rows stored before that existed keep it as an attribute, so an
+`event_name` filter doesn't find them).
+
+- **Which signal?** Something with a duration is a span. A fact about the whole operation is an attribute on its span.
+  A moment you will count, chart or alert on is an event. A line to read while debugging is a plain log.
+- **Names** come from a fixed set, `noun.verb`. Never put an id or a value in one: those are attributes.
+- **Who**: send `user.id` and `session.id` and houston shows unique counts of them. Use opaque ids, not email addresses.
+- **Keep it small.** An event whose attributes are over 2,000 bytes of JSON is stored and shown, but filters and
+  breakdowns on its attributes don't see it.
+- **Span events** (`span.addEvent`, `recordException`) stay on their span: the waterfall shows them, the Events page
+  doesn't count them. OpenTelemetry is deprecating that API in favour of events as logs, so use those in new code.
+
+### Deploys
+
+`houston deploy` records a deploy as a `deployment.finished` event on the service that was deployed, with an ingest
+key and no sign-in:
+
+```sh
+HOUSTON_URL=https://<your-origin> HOUSTON_INGEST_KEY=hs_… houston deploy --service shop-api --env production --service-version v1.4.0
+```
+
+In GitHub Actions, put the action straight after the step that deploys:
+
+```yaml
+- id: deploy
+  run: npm run deploy                # the repo's own deploy step, given an id
+- uses: rocketflare-dev/houston/actions/deploy@cli-v0.4.0
+  if: always() && steps.deploy.outcome != 'skipped'   # records a failed deploy, but not a job that never got to it
+  with:
+    url: https://<your-origin>
+    key: ${{ secrets.HOUSTON_INGEST_KEY }}
+    service: shop-api                # the service.name its telemetry has
+    environment: production
+    status: ${{ steps.deploy.outcome }}
+```
+
+| Input | |
+| --- | --- |
+| `url`, `key`, `service` | required |
+| `environment` | `deployment.environment.name` |
+| `version` | `service.version`; the commit by default. Send what the service itself reports, so the two line up |
+| `status` | the deploy step's `outcome` or `job.status` (cancelled sends nothing), or `succeeded`, `failed`, `started` (a `deployment.started`) |
+| `attributes` | more attributes, one `key=value` per line |
+| `fail-on-error` | `true` fails the step when the event can't be sent; by default that is only a warning |
+
+It runs the CLI with `npx`, so the runner needs Node 22 or later (`actions/setup-node`). The event carries the
+repository, ref, commit, workflow and run link, and not who ran it.
+
+A repo that deploys several services needs one step per service. An admin creates the key and stores it as the
+repository's secret in one go, without seeing it: `houston keys create shop-deploys --project shop --github`
+([details](cli.md#the-key-straight-into-github)). The agent skill (`houston skill install`) knows these steps, so you
+can ask a coding agent to "record this repo's deploys in houston".
+
 ## Cloudflare Workers
 
 ### The Workers client (recommended)
@@ -168,7 +233,7 @@ batch at the end. Spans follow the same shape under `resourceSpans` / `scopeSpan
 ## First monitors
 
 Monitors live under Monitors > New monitor, or start from a query with "Create monitor" in the Explorer. Some to begin
-with (tune the thresholds to your traffic):
+with (tune the thresholds to your traffic; an event works like any log, filtered by `event_name`):
 
 | Monitor | Signal | Query | Condition |
 | --- | --- | --- | --- |

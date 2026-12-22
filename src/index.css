@@ -398,8 +398,31 @@ textarea::placeholder,
   background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--bar) var(--bar-hatch), transparent) 0 2px, transparent 2px 5px);
   pointer-events: none;
 }
+/* an event in a span, at its moment: a full-height line with a head, in ink (or the error tone), wide enough to hover */
+.wf-event {
+  position: absolute;
+  inset-block: 1px;
+  inline-size: 9px;
+  margin-inline-start: -4.5px;
+  --event: var(--color-base-content);
+  background:
+    conic-gradient(from -45deg at 50% 100%, var(--event) 90deg, transparent 0) 50% 0 / 9px 5px no-repeat,
+    linear-gradient(var(--event), var(--event)) 50% 0 / 1.5px 100% no-repeat;
+}
+.wf-event[data-error="true"] {
+  --event: var(--color-error);
+}
 .wf-row[data-dim="true"] {
   opacity: 0.35;
+}
+
+/* an event's page: its breakdown beside its latest rows */
+.event-split {
+  display: grid;
+  grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr);
+}
+.event-split > * + * {
+  border-inline-start: 1px solid var(--color-base-300);
 }
 
 /* the span type legend: one toggle per type present */

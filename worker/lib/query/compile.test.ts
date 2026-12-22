@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { querySchema, type QueryInput } from '../../../shared/query/ast'
 import { FIXTURES, type MatchFixture } from '../../../shared/query/match.fixtures'
 import { COLUMNS, JSON_COLUMNS } from '../../../shared/query/ast'
-import { filterClauses, compileFacet, compileHistogram, compileQuery, compileSeries, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS, TRACE_ROOT_PAD, TRACE_ROOT_MAX_MS } from './compile'
+import { filterClauses, compileEvents, compileFacet, compileHistogram, compileQuery, compileSeries, compileServices, compileTrace, CompileError, HARD_LIMIT, INGEST_MARGIN, pickBucket, TOP_SERIES, str, TRACE_LIMIT, TRACE_WINDOW_MS, compileTraceErrors, TRACE_ERRORS_MAX, TRACE_ERRORS_PAD_MS, TRACE_ROOT_PAD, TRACE_ROOT_MAX_MS } from './compile'
 
 const NOW = Date.parse('2026-11-28T12:00:00.000Z')
 const ctx = { projectId: 'p1', now: NOW, namespace: 'houston' }
@@ -400,6 +400,16 @@ describe('trace and services', () => {
     expect(s.spans).toContain('approx_percentile_cont("duration_ns", 0.95)')
     expect(s.logs).toContain('FROM "houston"."logs_v1"')
     for (const sql of [s.spans, s.logs]) expect(clauses(sql)[0]).toBe(`"project_id" = 'p1'`)
+  })
+
+  it('event names: named log records only, scoped and capped', () => {
+    const { sql } = compileEvents({ from: NOW - 3600_000, to: NOW }, ctx)
+    expect(sql).toContain('FROM "houston"."logs_v1"')
+    const c = clauses(sql)
+    expect(c[0]).toBe(`"project_id" = 'p1'`)
+    for (const bound of ['"ts" >= ', '"ts" < ', '"__ingest_ts" >= ']) expect(c.some((x) => x.startsWith(bound)), bound).toBe(true)
+    expect(c.at(-1)).toMatch(/^"event_name" IS NOT NULL/)
+    expect(sql).toMatch(/LIMIT 200$/)
   })
 
   it('facet: top values, nulls left out', () => {

@@ -1,6 +1,6 @@
 ---
 name: houston
-description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, find what's failing in production, look at a slow endpoint, follow a trace, tail live logs or spans, check a deploy, create or check monitors and alerts, chart metrics or compare numbers across projects, read or edit dashboards and notebooks, ask a notebook a question, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
+description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, find what's failing in production, look at a slow endpoint, follow a trace, tail live logs or spans, check a deploy, set up a repo or CI workflow to record its deploys in houston, send events, create or check monitors and alerts, chart metrics or compare numbers across projects, read or edit dashboards and notebooks, ask a notebook a question, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
 ---
 
 # houston CLI
@@ -86,7 +86,9 @@ houston tail [filters] --signal logs|spans --for 30s --count 50 --json   # live 
 houston ask "slow checkout requests in the last hour" --json            # proposes a query; add --run
 houston saved list|save|run|update|delete
 houston monitors list|get|create|edit|delete|mute|unmute|test|events|series
-houston send logs|spans|metrics …                           # one test record, with an ingest key
+houston events [name] [filters…] --since 24h --json          # event names with counts, or one event's occurrences
+houston send logs|events|spans|metrics …                    # one test record, with an ingest key
+houston deploy --service <svc> --env <env> [--status failed]  # record a deploy (CI; ingest key from the environment)
 houston cube meta --json                                    # the Logs, Spans, Metrics cubes: measures, dimensions
 houston cube query '<drizzle-cube JSON>' [--project <p>] [--no-cache] --json   # every project unless --project; cached 1 min–1 h by window
 houston cube sql|explain '<JSON>' --json                    # the SQL (with its bounds) / Basin's plan; runs nothing
@@ -143,6 +145,40 @@ durations in seconds, e.g. `http.server.request.duration`); `tokens` and `cost` 
 houston cube query '{"measures":["Metrics.valueAvg"],"dimensions":["Metrics.service"],"filters":[{"member":"Metrics.name","operator":"equals","values":["process.cpu.utilization"]}],"timeDimensions":[{"dimension":"Metrics.ts","granularity":"hour","dateRange":"today"}]}' --json
 houston cube query '{"measures":["Spans.p95DurationMs","Spans.errorRate"],"dimensions":["Spans.project","Spans.service"],"timeDimensions":[{"dimension":"Spans.ts","dateRange":"last 1 day"}]}' --json
 ```
+
+**What changed?** Deploys are events: `houston events deployment.finished service=<svc> --since 24h --json`, then compare
+errors before and after its `ts`. For product questions, `houston events --json` lists the names, then
+`houston count event_name=<name> --by attr.<key>` or `houston agg count_distinct:attr.user.id event_name=<name>`.
+
+**Set up a repo to record its deploys**
+1. Find what deploys it (`.github/workflows/`, or a deploy script) and each deployed service's `service.name`: look for
+   it in the repo's telemetry setup and check it against `houston services --window 24h --json`. They must match exactly,
+   or the deploys won't line up with the service's own data. Ask if you can't tell.
+2. The workflow needs an ingest key for the project as the secret `HOUSTON_INGEST_KEY` (`gh secret list` shows whether
+   it's there). Creating a key needs a houston admin and changes shared state, so ask first. Always use `--github`: it
+   makes the key and stores the secret through `gh` without showing the key to anyone:
+   ```sh
+   houston keys create <repo>-deploys --project <slug> --github --json   # --repo owner/name, --github-env production
+   ```
+3. Add the action straight after the step that deploys, one per service:
+   ```yaml
+   - id: deploy
+     run: npm run deploy                # the repo's own deploy step, given an id
+   - uses: rocketflare-dev/houston/actions/deploy@cli-v0.4.0
+     if: always() && steps.deploy.outcome != 'skipped'   # records a failed deploy, but not a job that never got to it
+     with:
+       url: https://<their houston server>
+       key: ${{ secrets.HOUSTON_INGEST_KEY }}
+       service: shop-api                # the service.name its telemetry has
+       environment: production
+       status: ${{ steps.deploy.outcome }}
+   ```
+   The runner needs Node 22 or later (`actions/setup-node`). `version` defaults to the commit: when the service reports
+   another `service.version`, pass that one. If houston can't be reached the step only warns.
+4. Outside GitHub Actions, run this after the deploy, with `HOUSTON_URL` and `HOUSTON_INGEST_KEY` from the CI's secrets:
+   `npx --yes @rocketflare/houston deploy --service <svc> --env production --service-version <version> --status succeeded`
+   (`--status failed` when it failed). Don't let its failure fail the deploy.
+5. After the next deploy, wait 2 minutes: `houston events deployment.finished service=<svc> --since 1h --json`.
 
 **Verify instrumentation**: send a marker, then see it arrive live:
 ```sh

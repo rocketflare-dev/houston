@@ -1,7 +1,7 @@
 # houston
 
 Workers-native observability: OTLP logs, traces and metrics in (`/v1/*`), stored as Iceberg tables on R2 via Basin,
-then searched (Explorer, Traces, Services), charted (Dashboards), tailed live, alerted on (Monitors) and asked about in
+then searched (Explorer, Traces, Events, Services), charted (Dashboards), tailed live, alerted on (Monitors) and asked about in
 plain words (Ask, notebooks), from the app or the `houston` CLI. One team per install: invite-only users, admins, projects shared by everyone. MIT.
 
 **This repo is public: no secrets, no personal or customer details** (code, comments, docs, tests, fixtures,
@@ -58,6 +58,7 @@ src/             the SPA: pages/, components/, lib/, store/, theme.css (CLAUDE.m
 cli/             the houston CLI (CLAUDE.md); skills/houston/SKILL.md is the agent skill it installs
 otel/            @rocketflare/houston-otel, the Workers and Node client: src/ (entries . hono pino sql genai fetch), test/
 basin/           stream schemas and pipeline SQL, one set per signal and version (CLAUDE.md)
+actions/         the GitHub Action that records a deploy (deploy/, runs `houston deploy`)
 scripts/         dev, setup and check scripts (CLAUDE.md); scripts/spike/ is the original Basin spike
 migrations/      D1 schema, numbered
 docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin measurements), ask-bench.md,
@@ -66,7 +67,7 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
 
 ## URL layout
 - SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`,
-  `/traces/:traceId`, `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
+  `/traces/:traceId`, `/events` (`?name=` one event), `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
   `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/cli` (confirms `houston login`: the user types the code),
   `/login`, `/auth/verify`. Settings (`/settings` opens `/settings/account`), with their own nav

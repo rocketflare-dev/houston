@@ -58,10 +58,16 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   (default) or Service, remembered in `store/waterfall.ts` (`hs:wf-color`). A legend of the types present (count,
   covered time) highlights one type on click, and the header shows the time per type. The span drawer leads with
   the type, then the SQL (`shared/sql-format.ts`, copy) and chips, the type's semconv attributes, the fields (ids and
-  scope behind Details) and the rest. The trace's logs (`trace_id` eq, ± 1 min) use the Explorer's columns plus a
+  scope behind Details) and the rest. Events (`shared/trace-events.ts`: span events
+  and named logs, `.wf-event` ticks at their moment, in the error tone for errors) show on the span's row and in its
+  drawer (`components/EventList.tsx`). The trace's logs (`trace_id` eq, ± 1 min) use the Explorer's columns plus a
   Span link that selects the span. `components/SpanType.tsx` has the icon, `SqlBlock` and `Chips`; the Traces and
   Explorer span tables show the icon in Name.
-- `Services.tsx` (`/services`, after Traces in the rail): `/api/services` per window (the top bar's relative range, as `?window=`, up to 7d); error rates and log errors link to
+- `Events.tsx` (`/events`, after Traces in the rail; `shared/events.ts`): the names in the range (`GET /api/events`) with
+  a chart by name; `?name=` is one event: a chart and table by `?by=` (its attributes, seen in the rows, then columns;
+  default service), its count, unique `user.id` / `session.id` and values of the field, and its latest rows. A value
+  or a drawer's filter opens the Explorer with the event's filter kept.
+- `Services.tsx` (`/services`, after Events in the rail): `/api/services` per window (the top bar's relative range, as `?window=`, up to 7d); error rates and log errors link to
   filtered Traces / Explorer.
 - `Tail.tsx` (`/tail`): `worker/lib/tail/CLAUDE.md`; client `lib/tail.ts` (`TailClient`, `useTail`) and `shared/tail.ts`.
   Newest on top; scrolling away or Pause holds new rows (≤ 5000) behind "N new · Jump to live"; the page keeps 1000;
@@ -88,7 +94,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   one, written into the URL (replace) so links stay shareable. Services follows a relative range (`?window=` sets it);
   an absolute one shows its default. Links that should keep the user's range (Tail → Explorer) carry none.
 - Results columns (Explorer, Traces and Tail; `shared/columns.ts`, `store/columns.ts` in localStorage `hs:columns` per signal,
-  `lib/columns.ts`): defaults add Method, Route, Status and a muted `key=value` Attributes summary (spans: Domain,
+  `lib/columns.ts`): defaults add Method, Route, Status, Event (logs) and a muted `key=value` Attributes summary (spans: Domain,
   `attr.server.address`, Path, `attr.url.path`, and duration too); empty defaults hide. `ColumnEditor` in the table head adds (columns, `attr.`/`res.` keys seen), reorders,
   removes, resets. `?cols=` wins for the view; remembered non-default columns are written into the URL (replace).
   Saved queries keep them (`columns`). Header edges drag (or ←/→) to resize, double-click to reset; widths stay in

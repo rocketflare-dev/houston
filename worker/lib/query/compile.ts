@@ -313,3 +313,20 @@ export function compileServices(range: { from: number; to: number }, ctx: Ctx): 
       `FROM ${table('logs', ctx.namespace)}\nWHERE ${lw}\nGROUP BY 1\nORDER BY 2 DESC\n${limit(SERVICES_LIMIT, SERVICES_LIMIT)}`,
   }
 }
+
+/** Most event names one catalogue lists. */
+export const EVENTS_LIMIT = 200
+
+/** Per event name (a log record with one is an event): count, errors, how many services sent it, when it was last seen. */
+export function compileEvents(range: { from: number; to: number }, ctx: Ctx): Compiled {
+  const { from, to } = range
+  const e = ident('event_name')
+  return {
+    from,
+    to,
+    sql:
+      `SELECT ${e} AS ${ident('name')}, COUNT(*) AS ${ident('count')}, SUM(CASE WHEN ${errorSql('logs')} THEN 1 ELSE 0 END) AS ${ident('errors')}, ` +
+      `approx_distinct(${ident('service')}) AS ${ident('services')}, MAX(${ident('ts')}) AS ${ident('last_seen')}\n` +
+      `FROM ${table('logs', ctx.namespace)}\nWHERE ${[...scope(ctx, from, to), `${e} IS NOT NULL`].join('\n  AND ')}\nGROUP BY 1\nORDER BY 2 DESC\n${limit(EVENTS_LIMIT, EVENTS_LIMIT)}`,
+  }
+}

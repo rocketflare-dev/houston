@@ -8,6 +8,7 @@ import { Placeholder } from './pages/Placeholder'
 import { Projects } from './pages/Projects'
 import { ProjectSettings } from './pages/ProjectSettings'
 import { Verify } from './pages/Verify'
+import { Events } from './pages/Events'
 import { Explorer } from './pages/Explorer'
 import { Home } from './pages/Home'
 import { Dashboards } from './pages/Dashboards'
@@ -49,6 +50,8 @@ function Page({ route }: { route: Route }) {
       return <Traces />
     case 'trace':
       return <Trace key={route.traceId} traceId={route.traceId} />
+    case 'events':
+      return <Events />
     case 'services':
       return <Services />
     case 'tail':

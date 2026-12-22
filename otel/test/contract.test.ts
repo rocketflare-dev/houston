@@ -82,6 +82,16 @@ describe('ingest contract', () => {
     expect(JSON.stringify([spans, logs])).not.toContain(SECRET)
   })
 
+  it('an event lands with its name, no body, and the span it happened in', async () => {
+    await houston.run(() => houston.span('checkout', () => houston.event('order.placed', { 'user.id': 'u1' })))
+    await Promise.all(t.pending.splice(0))
+    const [span] = rows(t.streams.SPANS)
+    const [event] = rows(t.streams.LOGS)
+    expect(exportErrors).toEqual([])
+    expect(event).toMatchObject({ event_name: 'order.placed', service: 'checkout', severity: 'INFO', trace_id: span.trace_id, span_id: span.span_id, attributes: { 'user.id': 'u1' } })
+    expect(event).not.toHaveProperty('body')
+  })
+
   it('a 5xx is an ERROR span with its exception event in the row', async () => {
     const app = new Hono()
     app.use('*', houstonMiddleware(houston, { logErrors: false }))

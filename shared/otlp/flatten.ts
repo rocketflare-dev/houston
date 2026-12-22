@@ -5,7 +5,7 @@ import type { Resource } from './gen/opentelemetry/proto/resource/v1/resource_pb
 import type { InstrumentationScope } from './gen/opentelemetry/proto/common/v1/common_pb.ts'
 import type { Requests } from './decode.ts'
 import type { Row } from './validate.ts'
-import { ATTRIBUTE_PROMOTED as AP, ENV_FALLBACK, RESOURCE_PROMOTED as RP } from './semconv.ts'
+import { ATTRIBUTE_PROMOTED as AP, ENV_FALLBACK, LOG_PROMOTED as LP, RESOURCE_PROMOTED as RP } from './semconv.ts'
 
 /** Log bodies longer than this (UTF-16 units) are cut; the full length goes in attributes['houston.body_length']. */
 export const BODY_MAX = 32_768
@@ -161,6 +161,13 @@ export function severityOf(n: number, text: string): { severity: string; severit
   return { severity: sn ? SEVERITIES[Math.floor((sn - 1) / 4)] : 'UNSPECIFIED', severity_number: sn }
 }
 
+/** The record's event name, else the first attribute that names one. Only a key whose value is the name leaves `a`. */
+function eventNameOf(field: string, a: Attrs): string | undefined {
+  const name = str(field) ?? LP.event_name.map((k) => str(a[k])).find((v) => v !== undefined)
+  if (name !== undefined) for (const k of LP.event_name) if (a[k] === name) delete a[k]
+  return name
+}
+
 export function flattenLogs(req: Requests['logs'], projectId: string, now = Date.now()): Row[] {
   const rows: Row[] = []
   const nowNs = BigInt(now) * 1_000_000n
@@ -177,6 +184,7 @@ export function flattenLogs(req: Requests['logs'], projectId: string, now = Date
           a['houston.body_length'] = body.length
           body = body.slice(0, BODY_MAX)
         }
+        const eventName = eventNameOf(l.eventName, a)
         const http = httpCols(a, res.env)
         rows.push(
           compact({
@@ -186,7 +194,7 @@ export function flattenLogs(req: Requests['logs'], projectId: string, now = Date
             ...severityOf(l.severityNumber, l.severityText),
             severity_text: str(l.severityText),
             body: body || undefined,
-            event_name: str(l.eventName),
+            event_name: eventName,
             trace_id: id(l.traceId, 16),
             span_id: id(l.spanId, 8),
             ...http,

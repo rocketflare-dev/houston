@@ -26,6 +26,8 @@ imports neither pino build). It speaks OTLP/HTTP JSON by hand over `fetch`, and 
 - `scripts/otel-dogfood.ts` (root) sends the whole thing to a running dev server (`npm run otel:dogfood`).
 
 ## Invariants
+- **Events are log records with a name** (`houston.event`): no body unless given a message, and never held to
+  `minSeverity`. `span.addEvent` / `recordException` still make span events.
 - **Never throws into the caller.** Export failures go to `onExportError`. Adapters and helpers swallow their own
   faults, and the wrapped call's result or error is what the caller sees.
 - **Off is free.** No endpoint or key, or `enabled: false` / `HOUSTON_ENABLED=false`, gives `disabledHouston`: no
