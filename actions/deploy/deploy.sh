@@ -3,7 +3,7 @@
 set -uo pipefail
 
 # cli/package.json's version (cli/src/commands/deploy.test.ts checks it)
-CLI_VERSION=0.4.0
+CLI_VERSION=0.5.0
 
 args=("--service=$INPUT_SERVICE")
 case "$INPUT_STATUS" in
