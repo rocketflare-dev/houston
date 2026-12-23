@@ -27,6 +27,7 @@ describe('GET /api/tail', () => {
   it('needs an existing project', async () => {
     const b = await signedIn(t, 'u1', 'a@example.com')
     expect((await b('/tail', { headers: UPGRADE })).status).toBe(400)
+    expect((await b('/tail?project=*', { headers: UPGRADE })).status).toBe(400)
     expect((await b('/tail?project=nope', { headers: UPGRADE })).status).toBe(404)
     expect(t.tail.upgrades).toEqual([])
   })

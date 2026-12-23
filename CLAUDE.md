@@ -79,7 +79,8 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `/projects/:slug` and `/monitors/channels` redirect there (`shared/settings.ts`). Query pages keep their state in the
   query string (`shared/query/CLAUDE.md`).
 - `/api/*`: public `/api/auth/*`; everything else needs a session cookie or a CLI token (Bearer); `/api/admin/*` 404s
-  for non-admins; query, monitor, issue and tail routes take `?project=<id|slug>`; `/api/cube/*` takes an optional
+  for non-admins; query, monitor, issue and tail routes take `?project=<id|slug>`, and the issue and monitor
+  lists also `?project=*` (every project); `/api/overview` is every project's health; `/api/cube/*` takes an optional
   `X-Houston-Project` header instead (none = every project); `POST /api/cube/agent/chat` is the notebook agent (SSE).
   Route map: `worker/CLAUDE.md`.
 - `/v1/logs|traces|metrics`: OTLP/HTTP with a project API key.

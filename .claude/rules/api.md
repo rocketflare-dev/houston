@@ -29,8 +29,12 @@ reports the gap as soon as you save a file under `worker/`; `npm test` fails on 
 - Ingest (`/v1/*`) is outside all of this: project API key (`projectForKey`), no session, no CSRF check.
 
 ## Project scope
-Query, monitor, issue and tail routes take `?project=<id or slug>`, resolved by middleware in the router file with
-`getProject` and set as `c.get('projectId')`: missing `400 project_required`, unknown `404 project_not_found`. Never
+Query, monitor, issue and tail routes take `?project=<id or slug>`, resolved by the shared `requireProject`
+(`worker/lib/project-scope.ts`) and set as `c.get('projectId')`: missing `400 project_required`, unknown
+`404 project_not_found`. `?project=*` (`ALL_PROJECTS`, `shared/project-scope.ts`) is every project, on `GET /api/issues`
+and `GET /api/monitors` only: their handlers use `projectsOf` and come before the router's `use('*', requireProject)`,
+which answers `*` with `400 project_required`. Items in those lists carry `project` (id, name, slug). `GET /api/overview`
+takes no project. Never
 take a project id from a body. Projects are shared by every signed-in user; only settings and keys are admin only.
 The exception is `/api/cube/*` (`worker/cube.ts`): drizzle-cube's client appends paths to one base URL, so scope travels
 in the optional `X-Houston-Project` header (id or slug; unknown `404 project_not_found`) and means that project only;

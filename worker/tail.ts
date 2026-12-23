@@ -4,7 +4,7 @@
 // a Bearer one can't come from a page (browsers can't set the header on a WebSocket).
 import { Hono } from 'hono'
 import type { AppEnv } from './auth/session'
-import { getProject } from './lib/projects'
+import { projectOf } from './lib/project-scope'
 
 /** x-tail-session for a CLI token: the object rechecks these against cli_tokens rather than sessions. */
 export const TOKEN_SESSION_PREFIX = 'tok:'
@@ -17,9 +17,8 @@ export const foreignOrigin = (origin: string | undefined, requestUrl: string) =>
 tail.get('/', async (c) => {
   const auth = c.get('auth')
   if (auth.via === 'session' && foreignOrigin(c.req.header('origin'), c.req.url)) return c.json({ error: 'forbidden' }, 403)
-  const ref = c.req.query('project')
-  const p = ref ? await getProject(c.env.DB, ref) : null
-  if (!p) return c.json({ error: ref ? 'project_not_found' : 'project_required' }, ref ? 404 : 400)
+  const p = await projectOf(c)
+  if (p instanceof Response) return p
   if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)
   // the object checks the session (or token) again on its alarm, so a sign-out, a revoke or a disabled user ends the tail
   const headers = new Headers(c.req.raw.headers)

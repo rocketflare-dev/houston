@@ -12,6 +12,9 @@ export const ROUTE_COMMANDS: Record<string, string> = {
   'GET /api/cli-tokens': 'tokens list',
   'DELETE /api/cli-tokens/:id': 'tokens revoke',
 
+  // every project at a glance
+  'GET /api/overview': 'overview',
+
   // projects and keys
   'GET /api/projects': 'projects list',
   'GET /api/admin/projects': 'projects list',

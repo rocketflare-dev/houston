@@ -5,6 +5,8 @@ import chalk from 'chalk'
 import type { Command } from 'commander'
 import { COMPARISON_LABEL, COMPARISONS, DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, INTERVALS, RENOTIFY, WINDOWS, type MonitorSpecInput } from '../../../shared/monitors.ts'
 import { specOf } from '../../../shared/monitor-draft.ts'
+import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
+import type { ProjectRef } from '../../../shared/types.ts'
 import { durationMs } from '../../../shared/query/ast.ts'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../../shared/query/responses.ts'
 import { CliSyntaxError, formatFilter, parseAgg, parseFieldList, parseFilters } from '../../../shared/query/cli-filters.ts'
@@ -21,6 +23,7 @@ type Monitor = Spec & {
   mutedUntil: number | null
   status: { state: string; since: number; lastValue: number | null; lastEvalAt: number | null; nextEvalAt: number; errors: number; lastError: string | null }
 }
+type ListedMonitor = Monitor & { project: ProjectRef }
 type Group = { key: string; state: string; since: number; value: number | null; open: boolean }
 
 type SpecOpts = {
@@ -103,10 +106,10 @@ async function specFrom(args: string[], o: SpecOpts, base?: Partial<Spec>): Prom
   return s
 }
 
-export const condition = (m: Partial<Spec>) =>
+export const condition = (m: Pick<Partial<Spec>, 'agg' | 'op' | 'threshold' | 'groupBy' | 'windowMs'>) =>
   `${m.agg?.fn}${m.agg?.field ? `(${m.agg.field})` : ''} ${COMPARISON_LABEL[m.op ?? 'gt']} ${m.threshold}${m.groupBy ? ` per ${m.groupBy}` : ''} over ${span(m.windowMs ?? 0)}`
 
-const muted = (m: Monitor) => (m.mutedUntil && m.mutedUntil > Date.now() ? (m.mutedUntil >= MUTE_FOREVER ? 'muted' : `muted until ${day(m.mutedUntil)}`) : '')
+export const muted = (m: Pick<Monitor, 'mutedUntil'>) => (m.mutedUntil && m.mutedUntil > Date.now() ? (m.mutedUntil >= MUTE_FOREVER ? 'muted' : `muted until ${day(m.mutedUntil)}`) : '')
 
 const specOptions = (c: Command) =>
   c
@@ -169,11 +172,13 @@ export function registerMonitors(program: Command) {
   const mon = program.command('monitors').description('alerts on a query: list, create, edit, mute, test')
   const q = (ctx: Ctx) => ({ project: ctx.project() })
 
-  mon.command('list').description('list the project’s monitors').action(
-    act(async (ctx) => {
-      const r = await ctx.api().request<{ monitors: Monitor[] }>('GET', '/api/monitors', { query: q(ctx) })
+  mon.command('list').description('list the project’s monitors').option('--all-projects', 'every project, not one').action(
+    act(async (ctx, o: { allProjects?: boolean }) => {
+      const project = ctx.projects(o.allProjects)
+      const r = await ctx.api().request<{ monitors: ListedMonitor[] }>('GET', '/api/monitors', { query: { project } })
       ctx.print(r, () => table(r.monitors, [
         { header: 'ID', value: (m) => m.id },
+        ...(project === ALL_PROJECTS ? [{ header: 'PROJECT', value: (m: ListedMonitor) => m.project.slug }] : []),
         { header: 'NAME', value: (m) => m.name, max: 36 },
         { header: 'STATE', value: (m) => (m.enabled === false ? 'disabled' : m.status.state), style: (t, m) => (m.enabled === false ? chalk.dim(t) : stateStyle(m.status.state)(t)) },
         { header: 'LAST', value: (m) => aggValue(m.agg.fn, m.agg.field, m.status.lastValue), right: true },

@@ -1,13 +1,14 @@
 // Monitors API (session required; any signed-in user may create, edit, mute and delete, like saved queries) and the
 // channel list for the picker. Channel writes are admin only (worker/admin.ts mounts `channelAdmin`): channels hold
-// webhook secrets and decide who gets mailed. `?project=<id|slug>` on every monitor route.
+// webhook secrets and decide who gets mailed. `?project=<id|slug>` on every monitor route;
+// the list also takes `*`, every project.
 import { Hono, type Context } from 'hono'
 import type { AppEnv } from './auth'
 import { monitorSpecSchema, type MonitorSpec } from '../shared/monitors'
 import { BasinError, ERROR_STATUS } from './lib/basin'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../shared/query/responses'
 import { CompileError } from './lib/query/compile'
-import { getProject } from './lib/projects'
+import { projectsOf, requireProject, type ProjectEnv } from './lib/project-scope'
 import { adminView, channelConfig, channelInputSchema, publicView } from './lib/monitors/channels'
 import { deliver, testMessage } from './lib/monitors/notify'
 import { dryRun, series as monitorSeries, SERIES_HOURS } from './lib/monitors/measure'
@@ -30,8 +31,6 @@ import {
 } from './lib/monitors/store'
 import { appOrigin } from './lib/auth-utils'
 
-type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
-
 /** Muted with no end. */
 export const MUTE_FOREVER = 8_640_000_000_000_000
 const MAX_MUTE_MS = 30 * 86400_000
@@ -40,7 +39,7 @@ const issues = (e: { issues: { path: PropertyKey[]; message: string }[] }) => e.
 const body = <T,>(c: Context) => c.req.json<T>().catch(() => ({}) as T)
 
 /** The spec from a body, or a 400. `preview`: name and channels optional. */
-async function parseSpec(c: Context<Vars>, raw: unknown, preview = false): Promise<{ ok: true; spec: MonitorSpec } | { ok: false; res: Response }> {
+async function parseSpec(c: Context<ProjectEnv>, raw: unknown, preview = false): Promise<{ ok: true; spec: MonitorSpec } | { ok: false; res: Response }> {
   const input = preview && raw && typeof raw === 'object' ? { name: 'preview', ...raw, channelIds: [] } : raw
   const p = monitorSpecSchema.safeParse(input)
   if (!p.success) return { ok: false, res: c.json({ error: 'invalid_monitor', issues: issues(p.error) }, 400) }
@@ -51,15 +50,15 @@ async function parseSpec(c: Context<Vars>, raw: unknown, preview = false): Promi
   return { ok: true, spec: p.data }
 }
 
-export const monitors = new Hono<Vars>()
+export const monitors = new Hono<ProjectEnv>()
 
-monitors.use('*', async (c, next) => {
-  const ref = c.req.query('project')
-  const p = ref ? await getProject(c.env.DB, ref) : null
-  if (!p) return c.json({ error: ref ? 'project_not_found' : 'project_required' }, ref ? 404 : 400)
-  c.set('projectId', p.id)
-  await next()
+// before requireProject: it takes `*` too
+monitors.get('/', async (c) => {
+  const projects = await projectsOf(c)
+  return projects instanceof Response ? projects : c.json({ monitors: await listMonitors(c.env.DB, projects) })
 })
+
+monitors.use('*', requireProject)
 
 monitors.onError((e, c) => {
   if (e instanceof BasinError) return c.json({ error: e.kind, message: e.message }, ERROR_STATUS[e.kind])
@@ -68,11 +67,9 @@ monitors.onError((e, c) => {
   return c.json({ error: 'internal' }, 500)
 })
 
-const found = async (c: Context<Vars>): Promise<Monitor | null> => getMonitor(c.env.DB, c.get('projectId'), c.req.param('id')!)
+const found = async (c: Context<ProjectEnv>): Promise<Monitor | null> => getMonitor(c.env.DB, c.get('projectId'), c.req.param('id')!)
 const notFound = (c: Context) => c.json({ error: 'not_found' }, 404)
 const waitUntil = (c: Context) => (p: Promise<unknown>) => c.executionCtx.waitUntil(p)
-
-monitors.get('/', async (c) => c.json({ monitors: await listMonitors(c.env.DB, c.get('projectId')) }))
 
 monitors.post('/', async (c) => {
   const p = await parseSpec(c, await body(c))
@@ -151,7 +148,7 @@ monitors.get('/:id/series', async (c) => {
 })
 
 /** The chart: ?hours= or the body's hours, one of SERIES_HOURS (default 3). */
-async function series(c: Context<Vars>, m: MonitorSpec, hoursRaw: unknown) {
+async function series(c: Context<ProjectEnv>, m: MonitorSpec, hoursRaw: unknown) {
   const hours = Number(hoursRaw ?? 3)
   if (!SERIES_HOURS.includes(hours)) return c.json({ error: 'invalid_hours' }, 400)
   return c.json((await monitorSeries(c.env, c.get('projectId'), m, hours, Date.now(), waitUntil(c))) satisfies MonitorSeriesResponse)

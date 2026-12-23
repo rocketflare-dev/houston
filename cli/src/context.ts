@@ -1,6 +1,7 @@
 // What every command gets: the resolved profile, an API client, the project, and output that honours --json.
 import chalk from 'chalk'
 import type { Command } from 'commander'
+import { ALL_PROJECTS } from '../../shared/project-scope.ts'
 import { client, type Client } from './api.ts'
 import { configPath, loadConfig, resolve, saveConfig, type ConfigFile, type Env, type Resolved } from './config.ts'
 import { CliError, EXIT } from './errors.ts'
@@ -21,6 +22,8 @@ export type Ctx = {
   anon(url?: string): Client
   /** The project, from --project, HOUSTON_PROJECT or the profile, or an error. */
   project(): string
+  /** For a list that takes --all-projects: `*` with it, else project(). */
+  projects(all?: boolean): string
   /** stdout: the raw value under --json, else the human rendering. */
   print(raw: unknown, human: () => string): void
   /** stderr: progress and notes, never under --json's stdout. */
@@ -46,6 +49,10 @@ export async function makeCtx(g: Globals, env: Env = process.env): Promise<Ctx> 
     project() {
       if (!cfg.project) throw new CliError('This command needs a project.', { exitCode: EXIT.invalid, hint: 'Pass --project <slug>, set HOUSTON_PROJECT, or run `houston projects use <slug>`.' })
       return cfg.project
+    },
+    projects(all) {
+      if (all && g.project) throw new CliError('--project or --all-projects, not both.', { exitCode: EXIT.invalid })
+      return all ? ALL_PROJECTS : ctx.project()
     },
     print(raw, human) {
       process.stdout.write((g.json ? json(raw) : human()) + '\n')

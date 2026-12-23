@@ -178,7 +178,7 @@ const withCurrent = (all: string[], current: string | undefined) => (current && 
 
 /** Shows the environment the server applied; a link without one gets its default (production, when there is any). */
 function EnvFilter({ filters, data, onChange }: { filters: IssueFilters; data: IssuesResponse | undefined; onChange(env: string): void }) {
-  const applied = filters.env ?? data?.filters.env
+  const applied = filters.env ?? data?.filters.env ?? undefined
   const named = withCurrent((data?.envs ?? []).filter((e) => e !== null), applied === ANY_ENV ? undefined : applied)
   return (
     <label className="text-muted flex items-center gap-2 text-[12px]">

@@ -47,6 +47,7 @@ Profiles hold one server each: `houston --profile staging login --url …`, `hou
 ```sh
 houston projects use <slug>       # saved in the profile
 houston logs --project <slug>     # or per command
+houston overview                  # every project: monitors firing, new and regressed issues
 ```
 
 ## Search

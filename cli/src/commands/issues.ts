@@ -3,7 +3,8 @@
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import { formatCount } from '../../../shared/format.ts'
-import { ANY_ENV, hourCount, type Issue, type IssueAlerts, type IssueAlertsResponse, type IssuePatchResponse, type IssueResponse, type IssuesResponse, type IssueStatus } from '../../../shared/issues/api.ts'
+import { ANY_ENV, hourCount, type Issue, type IssueAlerts, type IssueAlertsResponse, type IssueListItem, type IssuePatchResponse, type IssueResponse, type IssuesResponse, type IssueStatus } from '../../../shared/issues/api.ts'
+import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
 import { CliSyntaxError, parseTimeRange } from '../../../shared/query/cli-filters.ts'
 import { act, type Ctx } from '../context.ts'
 import { CliError, EXIT } from '../errors.ts'
@@ -12,7 +13,7 @@ import { day, fields, inert, stateStyle, table, when } from '../output.ts'
 const enc = encodeURIComponent
 
 type WindowOpts = { since?: string; from?: string; to?: string }
-type ListOpts = WindowOpts & { status?: string; service?: string; env?: string; limit?: string; url?: boolean }
+type ListOpts = WindowOpts & { status?: string; service?: string; env?: string; limit?: string; url?: boolean; allProjects?: boolean }
 type AlertOpts = { channel?: string[] | false; logs?: boolean; env?: string; allEnvs?: boolean }
 
 /** The window as the API and the app's links take it: 24 h unless it is stated. */
@@ -37,11 +38,14 @@ export const issueFlags = (i: Issue & { isNew?: boolean }) =>
   [i.isNew && 'new', i.regressed && 'regressed', i.stillOccurring && `still occurring in ${i.version ?? '(no version)'}`].filter(Boolean).join(', ')
 
 const envName = (env: string | null) => env ?? '(none)'
-const url = (ctx: Ctx, path: string, query: Record<string, string>) => `${ctx.cfg.url}${path}?${new URLSearchParams({ project: ctx.project(), ...query })}`
+const appliedEnv = (env: string | null) => (env === null ? 'each project’s default' : env === ANY_ENV ? 'every one' : env || '(none)')
+const url = (ctx: Ctx, path: string, query: Record<string, string>, project = ctx.project()) => `${ctx.cfg.url}${path}?${new URLSearchParams({ project, ...query })}`
 
-export function listText(r: IssuesResponse): string {
+/** `every`: of every project, so each row says which. */
+export function listText(r: IssuesResponse, every = false): string {
   return table(r.issues, [
     { header: 'ID', value: (i) => i.id },
+    ...(every ? [{ header: 'PROJECT', value: (i: IssueListItem) => i.project.slug }] : []),
     { header: 'COUNT', value: (i) => formatCount(i.count), right: true },
     { header: 'LAST SEEN', value: (i) => day(i.lastSeen) },
     { header: 'FIRST SEEN', value: (i) => day(i.firstSeen) },
@@ -107,17 +111,20 @@ export function registerIssues(program: Command) {
     .option('--service <name>', 'one service')
     .option('--env <env>', `one environment; '${ANY_ENV}' for every one, '' for issues sent without one (default production, if the project has it)`)
     .option('--limit <n>', 'at most (≤ 200)', '50')
+    .option('--all-projects', 'every project, not one')
     .option('--url', 'print the app’s link instead')
     .action(
       act(async (ctx, o: ListOpts) => {
+        const project = ctx.projects(o.allProjects)
+        const every = project === ALL_PROJECTS
         const query = { ...windowQuery(o), status: o.status ?? 'open', ...(o.service !== undefined && { service: o.service }), ...(o.env !== undefined && { env: o.env }) }
-        if (o.url) return void process.stdout.write(url(ctx, '/issues', query) + '\n')
-        const r = await ctx.api().request<IssuesResponse>('GET', '/api/issues', { query: { project: ctx.project(), ...query, limit: o.limit } })
-        ctx.print(r, () => listText(r))
+        if (o.url) return void process.stdout.write(url(ctx, '/issues', query, project) + '\n')
+        const r = await ctx.api().request<IssuesResponse>('GET', '/api/issues', { query: { project, ...query, limit: o.limit } })
+        ctx.print(r, () => listText(r, every))
         if (ctx.json) return
         const f = r.filters
-        ctx.note(`${r.issues.length} issue${r.issues.length === 1 ? '' : 's'}${r.truncated ? ' (more matched: raise --limit)' : ''} · status ${f.status} · env ${f.env === ANY_ENV ? 'every one' : f.env || '(none)'}`)
-        if (r.capacity.full) ctx.note(`The project is full (${r.capacity.max} issues): known ones keep updating, new errors are not recorded.`)
+        ctx.note(`${r.issues.length} issue${r.issues.length === 1 ? '' : 's'}${r.truncated ? ' (more matched: raise --limit)' : ''} · status ${f.status} · env ${appliedEnv(f.env)}`)
+        if (r.capacity.full) ctx.note(`${every ? `Full projects: ${r.capacity.fullProjects.join(', ')}` : 'The project is full'} (${r.capacity.max} issues${every ? ' each' : ''}): known ones keep updating, new errors are not recorded.`)
         if (!r.recording) ctx.note('Issues are turned off on this server (ISSUES=off): nothing new is recorded.')
       }),
     )

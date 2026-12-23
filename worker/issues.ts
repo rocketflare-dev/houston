@@ -1,26 +1,17 @@
 // Issues API (session required; any signed-in user triages and sets alerts, as with monitors). `?project=<id|slug>` on
-// every route. Issues are written by ingest (worker/lib/issues/record.ts), never here.
-import { Hono, type Context, type MiddlewareHandler } from 'hono'
-import type { AppEnv } from './auth'
+// every route; the list also takes `*`, every project. Issues are written by ingest (worker/lib/issues/record.ts), never here.
+import { Hono, type Context } from 'hono'
 import { ISSUE_STATUSES, issueAlertsSchema, issuePatchSchema, LIST_LIMIT, LIST_LIMIT_MAX, NAME_STORED_MAX, type IssueAlertsResponse, type IssuePatchResponse, type IssueResponse, type IssuesResponse, type IssueStatus } from '../shared/issues/api'
+import { ALL_PROJECTS } from '../shared/project-scope'
 import { resolveRange } from '../shared/query/ast'
 import { rangeFromSearch } from '../shared/query/range'
 import { issuesOn } from './lib/issues/record'
 import { getIssueAlerts, issueDetail, listIssues, setIssueAlerts, setIssueStatus } from './lib/issues/store'
 import { unknownChannels } from './lib/monitors/store'
-import { getProject } from './lib/projects'
-
-type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
+import { projectsOf, requireProject, type ProjectEnv } from './lib/project-scope'
 
 const ISSUE_ID_RE = /^[0-9a-f]{32}$/
 
-const project: MiddlewareHandler<Vars> = async (c, next) => {
-  const ref = c.req.query('project')
-  const p = ref ? await getProject(c.env.DB, ref) : null
-  if (!p) return c.json({ error: ref ? 'project_not_found' : 'project_required' }, ref ? 404 : 400)
-  c.set('projectId', p.id)
-  await next()
-}
 const onError = (e: Error, c: Context) => {
   console.error('issues', e)
   return c.json({ error: 'internal' }, 500)
@@ -35,13 +26,14 @@ function windowOf(c: Context) {
   return range && resolveRange(range, Date.now())
 }
 
-export const issues = new Hono<Vars>()
-issues.use('*', project)
+export const issues = new Hono<ProjectEnv>()
 issues.onError(onError)
 
 // ?status= (open; resolved, ignored, all) &service= &env= (a name, * for every one, empty for none; production when the
-// project has it) &limit= and the window: the issues seen in it, latest first
+// project has it) &limit= and the window: the issues seen in it, latest first. Before requireProject: it takes `*` too
 issues.get('/', async (c) => {
+  const projects = await projectsOf(c)
+  if (projects instanceof Response) return projects
   const { status = 'open', service, env, limit = String(LIST_LIMIT) } = c.req.query()
   if (status !== 'all' && !(ISSUE_STATUSES as readonly string[]).includes(status)) return c.json({ error: 'invalid_status', message: `status is one of ${ISSUE_STATUSES.join(', ')} or all.` }, 400)
   if (service !== undefined && (!service || service.length > NAME_STORED_MAX)) return c.json({ error: 'invalid_service' }, 400)
@@ -49,9 +41,11 @@ issues.get('/', async (c) => {
   if (!/^\d{1,4}$/.test(limit) || Number(limit) < 1 || Number(limit) > LIST_LIMIT_MAX) return c.json({ error: 'invalid_limit', message: `limit is 1 to ${LIST_LIMIT_MAX}.` }, 400)
   const w = windowOf(c)
   if (!w) return c.json({ error: 'invalid_window' }, 400)
-  const r = await listIssues(c.env.DB, c.get('projectId'), { status: status as IssueStatus | 'all', service, env, limit: Number(limit), ...w })
+  const r = await listIssues(c.env.DB, projects, { status: status as IssueStatus | 'all', service, env, limit: Number(limit), ...w }, c.req.query('project') === ALL_PROJECTS)
   return c.json({ ...r, recording: issuesOn(c.env) } satisfies IssuesResponse)
 })
+
+issues.use('*', requireProject)
 
 issues.get('/:id', async (c) => {
   const w = windowOf(c)
@@ -70,8 +64,8 @@ issues.patch('/:id', async (c) => {
   return issue ? c.json({ issue } satisfies IssuePatchResponse) : notFound(c)
 })
 
-export const issueAlerts = new Hono<Vars>()
-issueAlerts.use('*', project)
+export const issueAlerts = new Hono<ProjectEnv>()
+issueAlerts.use('*', requireProject)
 issueAlerts.onError(onError)
 
 issueAlerts.get('/', async (c) => c.json({ alerts: await getIssueAlerts(c.env.DB, c.get('projectId')) } satisfies IssueAlertsResponse))

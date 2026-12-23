@@ -90,6 +90,7 @@ houston agg p95:duration_ns --signal spans --by http_route --since 1h   # p95 la
 houston trace 4bf92f3577b34da6a3ce929d0e0e4736                  # one trace's waterfall
 houston tail service=api                                        # live, as rows arrive
 houston ask "slowest checkout requests in the last hour"        # plain words to a query
+houston overview                                                # what needs attention, in every project
 houston issues list                                             # open errors, grouped
 houston monitors list
 houston cube query @cpu.json                                    # metrics and rollups, every project
