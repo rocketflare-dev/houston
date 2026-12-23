@@ -5,6 +5,10 @@ import { api, ApiError, errorText } from '../lib/api'
 import type { AdminChannel } from '../lib/monitors'
 import { useAsync } from '../lib/useAsync'
 
+/** What sends to a channel: "2 monitors and the issue alerts of 1 project", or ''. */
+const usedBy = (c: AdminChannel) =>
+  [c.monitors && `${c.monitors} monitor${c.monitors === 1 ? '' : 's'}`, c.issueProjects && `the issue alerts of ${c.issueProjects} project${c.issueProjects === 1 ? '' : 's'}`].filter(Boolean).join(' and ')
+
 type Form = { id?: string; name: string; kind: 'email' | 'slack'; to: string; url: string; hint?: string }
 const blank: Form = { name: '', kind: 'email', to: '', url: '' }
 
@@ -15,8 +19,8 @@ const channelError = (e: unknown) => {
   return errorText(e)
 }
 
-/** `/settings/channels` (admins): where monitors send alerts. Channels are shared by every project; monitors pick
- *  the ones they notify. */
+/** `/settings/channels` (admins): where monitors and issue alerts are sent. Channels are shared by every project;
+ *  each monitor, and each project for its issues, picks the ones it notifies. */
 export function Channels() {
   const list = useAsync('admin-channels', (signal) => api<{ channels: AdminChannel[] }>('/admin/channels', { signal }))
   const [form, setForm] = useState<Form | null>(null)
@@ -50,7 +54,7 @@ export function Channels() {
   }
 
   async function remove(c: AdminChannel) {
-    if (!confirm(`Delete the channel “${c.name}”?${c.monitors ? ` ${c.monitors} monitor${c.monitors > 1 ? 's' : ''} will stop notifying it.` : ''}`)) return
+    if (!confirm(`Delete the channel “${c.name}”?${usedBy(c) && ` It is used by ${usedBy(c)}, which will no longer notify it.`}`)) return
     try {
       await api(`/admin/channels/${c.id}`, { method: 'DELETE' })
       list.reload()
@@ -67,7 +71,7 @@ export function Channels() {
         </button>
       </PageHeader>
       <div className="flex flex-col gap-3 p-4">
-        <p className="text-muted">Channels are shared by every project. Monitors pick the channels they notify.</p>
+        <p className="text-muted">Channels are shared by every project. Each monitor picks the channels it notifies, and each project the ones for its issue alerts (on the Issues page).</p>
         {status && (
           <p className="panel px-3 py-2" role="status">
             {status}
@@ -144,8 +148,8 @@ export function Channels() {
                     Kind
                   </th>
                   <th scope="col">Sends to</th>
-                  <th scope="col" className="w-24 text-end">
-                    Monitors
+                  <th scope="col" className="w-64">
+                    Used by
                   </th>
                   <th scope="col" className="w-48">
                     <span className="sr-only">Actions</span>
@@ -158,7 +162,7 @@ export function Channels() {
                     <td>{c.name}</td>
                     <td>{c.config.kind === 'email' ? 'Email' : 'Slack'}</td>
                     <td className="max-w-[32rem] truncate font-mono text-[12px]">{c.config.kind === 'email' ? c.config.to.join(', ') : c.config.hint}</td>
-                    <td className="text-end font-mono">{c.monitors}</td>
+                    <td className={usedBy(c) ? '' : 'text-muted'}>{usedBy(c) || 'nothing'}</td>
                     <td className="whitespace-nowrap text-end">
                       <button type="button" className="btn btn-ghost btn-xs" onClick={() => test(c)}>
                         Send test

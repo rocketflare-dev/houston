@@ -82,6 +82,13 @@ export const ROUTE_COMMANDS: Record<string, string> = {
   'GET /api/monitors/:id/events': 'monitors events',
   'GET /api/monitors/:id/series': 'monitors series',
 
+  // issues
+  'GET /api/issues': 'issues list',
+  'GET /api/issues/:id': 'issues get',
+  'PATCH /api/issues/:id': 'issues resolve', // and issues reopen, issues ignore
+  'GET /api/issue-alerts': 'issues alerts',
+  'PUT /api/issue-alerts': 'issues alerts',
+
   // channels
   'GET /api/channels': 'channels list',
   'GET /api/admin/channels': 'channels list',

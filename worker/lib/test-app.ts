@@ -1,6 +1,7 @@
 // Test-only: the real Hono app on the node:sqlite D1 stand-in, with a cookie jar per "browser".
 import worker, { app } from '../index'
 import { d1, migratedDb, type Sqlite } from './test-d1'
+import { resetIssues, timer } from './issues/record'
 import { randomToken, sha256Hex } from './auth-utils'
 
 /** A stand-in Basin stream binding: keeps what was sent; `fail` makes the next sends throw. */
@@ -42,7 +43,10 @@ export const fakeTail = (): FakeTail => {
 
 export type TestEnv = { sqlite: Sqlite; env: Env; pending: Promise<unknown>[]; streams: { LOGS: FakeStream; SPANS: FakeStream; METRICS: FakeStream }; tail: FakeTail }
 
+/** A fresh isolate on an empty database. Issues are flushed without the wait (set `timer.sleep` to hold them). */
 export function testEnv(vars: Partial<Env> = {}): TestEnv {
+  resetIssues()
+  timer.sleep = async () => {}
   const sqlite = migratedDb()
   const streams = { LOGS: fakeStream(), SPANS: fakeStream(), METRICS: fakeStream() }
   const tail = fakeTail()

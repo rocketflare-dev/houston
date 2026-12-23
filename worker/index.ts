@@ -9,6 +9,8 @@ import { cube } from './cube'
 import { dashboards, notebooks } from './dashboards'
 import { tail } from './tail'
 import { channelList, monitors } from './monitors'
+import { issueAlerts, issues } from './issues'
+import { runIssues } from './lib/issues/run'
 import { runMonitors } from './lib/monitors/run'
 import { withSecurityHeaders } from './lib/security-headers'
 
@@ -40,6 +42,8 @@ app.route('/admin', admin) // 404 unless users.is_admin
 app.route('/tail', tail) // WebSocket upgrade, proxied to the project's Tail object
 app.route('/monitors', monitors) // ?project= on every route
 app.route('/channels', channelList) // the picker; writes are /admin/channels
+app.route('/issues', issues) // ?project= on every route
+app.route('/issue-alerts', issueAlerts)
 app.route('/cube', cube) // drizzle-cube's REST surface; scope from X-Houston-Project, else every project
 app.route('/dashboards', dashboards) // shared by everyone; scope in the body, ?project= / ?scope= filter the list
 app.route('/notebooks', notebooks)
@@ -51,8 +55,10 @@ export default {
   // OTLP ingest (/v1/*) is its own app: key auth, no session, no CSRF check. Both get the CSP and security headers
   // (static assets get theirs from public/_headers).
   fetch: async (req, env, ctx) => withSecurityHeaders(await (new URL(req.url).pathname.startsWith('/v1/') ? ingest.fetch(req, env, ctx) : app.fetch(req, env, ctx))),
-  // every minute (wrangler.jsonc): evaluates the monitors that are due
+  // every minute (wrangler.jsonc): evaluates the monitors that are due, and announces and prunes issues. Apart, so that
+  // neither can stop the other
   async scheduled(_controller, env, ctx) {
     ctx.waitUntil(runMonitors(env, (p) => ctx.waitUntil(p)).catch((e) => console.error('monitors run', e)))
+    ctx.waitUntil(runIssues(env))
   },
 } satisfies ExportedHandler<Env>

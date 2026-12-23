@@ -3,7 +3,7 @@
 `houston` lets you work with [houston](https://github.com/rocketflare-dev/houston), Workers-native observability for OTLP logs, traces and
 metrics, from a terminal, a script or a coding agent. It can search logs and spans, aggregate, follow traces, tail
 live, ask in plain words, query metrics and rollups across projects, ask a notebook, and manage dashboards, notebooks,
-saved queries, monitors and channels. Admins can also manage projects, keys and
+saved queries, issues, monitors and channels. Admins can also manage projects, keys and
 users. Every houston API route has a command.
 
 ## Install
@@ -86,7 +86,7 @@ search prints the data it scanned on stderr, and narrow windows are cheaper as w
 
 `--url` on any search prints the link that opens the same query in the app, instead of running it.
 
-## Tail, ask, monitors
+## Tail, ask, issues, monitors
 
 ```sh
 houston tail service=api 'severity=ERROR,FATAL'               # live, until Ctrl-C
@@ -97,6 +97,9 @@ houston ask "errors in payments" --run
 
 houston saved save "5xx" spans 'http_status>=500' --since 1h
 houston saved run 5xx
+houston issues list                                           # errors grouped: count, first and last seen
+houston issues get <id>                                       # message, stack, versions, sample traces
+houston issues resolve <id>
 houston monitors list
 houston monitors test --signal spans 'kind=SERVER' --agg error_ratio --by service --threshold 0.02
 houston monitors create --name "Server errors" --signal spans 'kind=SERVER' --agg error_ratio --by service \

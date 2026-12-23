@@ -28,7 +28,20 @@ For other wrangler commands against production pass `--config wrangler.productio
 ## D1
 `npx wrangler d1 create houston` and put the id in `deploy.jsonc` (`d1_databases[0].database_id`), then
 `npm run db:migrate:remote`. Run it again after pulling new files in `migrations/` (0011–0013 add cross-project query
-stats, dashboards, notebooks and notebook question logging); deploy after migrating, never before.
+stats, dashboards, notebooks and notebook question logging, 0014 and 0015 issues); deploy after migrating, never before.
+
+### Issues in D1
+Errors in the logs and traces that arrive are grouped into issues, kept in D1 with the latest message and stack trace of
+each. An error that keeps happening costs about 5 row writes per 10 seconds and Worker isolate however often it
+happens, and these limits hold whatever is sent: 20 issues per write, 60 writes a minute per project (`ISSUES_LIMIT`,
+below), and 5,000 issues per project, after which known issues keep updating and new ones are skipped (the
+Issues page, API and CLI say so). `ISSUES` set to `"off"` in `deploy.jsonc`'s `vars` stops all issue writes; logs and traces are stored as before.
+
+Once an hour the cron deletes hourly counts older than 30 days, and issues, and the versions they were seen in, that
+haven't been seen for 90. An issue that never stops takes about 75 KB of counts, and a full project's 5,000 issues up to
+50 MB of text. The worst case, 5,000 issues that all happen every hour for a month, is about 380 MB of counts in one
+project (a D1 database holds 10 GB), and pruning keeps up with 20 such projects at once. Issue alerts read one row
+a minute per project when there is nothing to send.
 
 ## KV
 `npx wrangler kv namespace create houston-cache` and put the id in `deploy.jsonc` (`kv_namespaces[0].id`, binding
@@ -38,12 +51,13 @@ per step), or `CUBE_CACHE_TTL_S` seconds for every window when that is set. An
 install upgraded from before dashboards needs this namespace before its next deploy.
 
 ## Rate limits
-Two Workers Rate Limiting bindings in `wrangler.jsonc` (`ratelimits`), nothing to create: `AUTH_LIMIT` allows 10 sign-in
+Three Workers Rate Limiting bindings in `wrangler.jsonc` (`ratelimits`), nothing to create: `AUTH_LIMIT` allows 10 sign-in
 starts a minute per client IP (`houston login` and the emailed-link request; past it, 429 `rate_limited`), and
-`INGEST_LIMIT` 1,000 OTLP requests a minute per API key (429 with `Retry-After: 60`, which exporters retry). Counts are
-per Cloudflare location. Their `namespace_id`s (`1001`, `1002`) only need to be unique in the account: if another
-Worker there uses them, give `deploy.jsonc` a `ratelimits` list of its own (it replaces the whole list; keep both
-names). Without a binding there is no limit and the Worker logs a warning.
+`INGEST_LIMIT` 1,000 OTLP requests a minute per API key (429 with `Retry-After: 60`, which exporters retry).
+`ISSUES_LIMIT` allows 60 writes of issues a minute per project; past it they are dropped and logged, and the telemetry
+is stored all the same. Counts are per Cloudflare location. Their `namespace_id`s (`1001`, `1002`, `1003`) only need to be unique in the account: if another
+Worker there uses them, give `deploy.jsonc` a `ratelimits` list of its own (it replaces the whole list; keep every
+name; an install that already has such a list must add `ISSUES_LIMIT` to it). Without a binding there is no limit and the Worker logs a warning.
 
 ## Security headers
 Every response carries a strict Content-Security-Policy (no inline scripts, nothing loaded from another origin; images
@@ -119,7 +133,7 @@ first monitors.
 ## Vars and secrets
 - Vars (defaults in `wrangler.jsonc`, production values in `deploy.jsonc`): `APP_URL` (your public origin),
   `EMAIL_FROM`, `ADMIN_EMAIL` (the first admin; it works once per database), `INGEST_MODE` (`fire-and-forget`, the
-  default, or `await`), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with the catalog) and `BASIN_NAMESPACE` (default
+  default, or `await`), `ISSUES` (`on`, the default, or `off`: no grouping of errors into issues), `CF_ACCOUNT_ID`, `BASIN_BUCKET` (the bucket with the catalog) and `BASIN_NAMESPACE` (default
   `houston`) for queries, `AI_MODEL` (the Workers AI `@cf/` model that turns "Describe what you want to see" into a
   query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding, no other keys), `NOTEBOOK_MODEL` (the
   Workers AI model that answers notebook questions with charts; it needs multi-turn tool calling, see

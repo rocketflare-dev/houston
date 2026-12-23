@@ -28,6 +28,8 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   ...['success', 'warning', 'error'].map((c) => [`--color-${c}`, '--color-base-200', TEXT] as [string, string, number]),
   // severity in result rows: hovered and selected too
   ...['info', 'warning', 'error'].flatMap((c) => ['--surface-hover', '--surface-active'].map((bg) => [`--color-${c}`, bg, TEXT] as [string, string, number])),
+  // a resolved issue in the list, hovered
+  ['--color-success', '--surface-hover', TEXT],
   // service colours and the error bar in the waterfall, on hovered and selected rows
   ...[1, 2, 3, 4, 5, 'error'].flatMap((n) => ['--surface-hover', '--surface-active'].map((bg) => [typeof n === 'number' ? `--series-${n}` : '--color-error', bg, UI] as [string, string, number])),
   // the SQL block in the span drawer: keywords and params on the inset surface

@@ -2,7 +2,7 @@
 // post to the channel): it is write-only, and reads get a masked hint.
 import { z } from 'zod'
 import { isValidEmail, normalizeEmail } from '../auth-utils'
-import type { Channel, ChannelConfig } from './store'
+import type { Channel, ChannelConfig, ChannelUse } from './store'
 
 export const MAX_ADDRESSES = 20
 /** Incoming webhooks only: no other hosts, so a channel can't be pointed at an arbitrary URL. */
@@ -27,9 +27,9 @@ export function channelConfig(input: z.infer<typeof channelInputSchema>['config'
 }
 
 /** For admins (the channel editor): addresses in full, the webhook as a hint. */
-export function adminView(c: Channel & { monitors?: number }) {
+export function adminView(c: Channel & Partial<ChannelUse>) {
   const config = c.config.kind === 'email' ? { kind: 'email' as const, to: c.config.to } : { kind: 'slack' as const, hint: webhookHint(c.config.url) }
-  return { id: c.id, name: c.name, config, monitors: c.monitors ?? 0, createdAt: c.createdAt, updatedAt: c.updatedAt }
+  return { id: c.id, name: c.name, config, monitors: c.monitors ?? 0, issueProjects: c.issueProjects ?? 0, createdAt: c.createdAt, updatedAt: c.updatedAt }
 }
 
 /** For everyone (the channel picker): name and kind, and how many addresses. */

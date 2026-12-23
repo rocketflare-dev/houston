@@ -1,4 +1,4 @@
-// Alert messages (email and Slack) and sending them. Formatting is pure; a message carries the monitor's name, state,
+// Alert messages (email and Slack) and sending them; issue alerts (../issues/notify.ts) use the same frame and sender. Formatting is pure; a message carries the monitor's name, state,
 // value against threshold, window and links, never a secret (no webhook URLs, no keys).
 import { conditionText, explorerPath, formatValue, COMPARISON_LABEL, type MonitorSpec, type NoticeKind, type Transition } from '../../../shared/monitors'
 import { sendEmail, type Email } from '../../email'
@@ -27,9 +27,21 @@ const hm = (ms: number) => {
 /** `2026-11-28 11:55–12:00 UTC` */
 export const windowText = (w: { from: number; to: number }) => `${new Date(w.from).toISOString().slice(0, 10)} ${hm(w.from)}–${hm(w.to)} UTC`
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
+export const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 /** Slack mrkdwn: only these three are special. */
-const slackEsc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export const slackEsc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+export const LINK_STYLE = 'color:#2e6fb0'
+export const MUTED_STYLE = 'font-size:12px;color:#4c6984'
+
+/** An alert email: a title, a muted line under it, then `rows` (whole `<tr>`s). All of it is HTML, already escaped. */
+export const emailFrame = (title: string, sub: string, rows: string) => `<!doctype html>
+<html lang="en"><body style="margin:0;padding:24px;background:#f2fafe;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#17304a">
+<table role="presentation" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #d3e6f2;border-radius:4px;padding:20px">
+<tr><td style="font-size:15px;font-weight:600;padding-bottom:4px">${title}</td></tr>
+<tr><td style="${MUTED_STYLE};padding-bottom:12px">${sub}</td></tr>
+${rows}
+</table></body></html>`
 
 /** One message for the notices of one evaluation (one per group that changed). */
 export function formatNotices(ctx: NoticeCtx, notices: Transition[]): Message {
@@ -61,15 +73,13 @@ export function formatNotices(ctx: NoticeCtx, notices: Transition[]): Message {
   const rows = sorted
     .map((t) => `<tr><td style="padding:2px 12px 2px 0;font-weight:600">${esc(HEAD[t.notice!])}</td>${m.groupBy ? `<td style="padding:2px 12px 2px 0;font-family:monospace">${esc(t.group === '' ? '(none)' : t.group)}</td>` : ''}<td style="padding:2px 0;font-family:monospace">${esc(val(t.value))}</td></tr>`)
     .join('')
-  const html = `<!doctype html>
-<html lang="en"><body style="margin:0;padding:24px;background:#f2fafe;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#17304a">
-<table role="presentation" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #d3e6f2;border-radius:4px;padding:20px">
-<tr><td style="font-size:15px;font-weight:600;padding-bottom:4px">${esc(m.name)}</td></tr>
-<tr><td style="font-size:12px;color:#4c6984;padding-bottom:12px">${esc(ctx.project.name)} · ${esc(condition)}</td></tr>
-<tr><td style="padding-bottom:12px"><table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px">${rows}</table></td></tr>
-<tr><td style="font-size:12px;color:#4c6984;padding-bottom:16px">Threshold ${esc(limit)} · window ${esc(windowText(ctx.window))}</td></tr>
-<tr><td style="font-size:13px"><a href="${esc(explorer(one ? sorted[0].group : undefined))}" style="color:#2e6fb0">Open in Explorer</a> · <a href="${esc(monitorUrl)}" style="color:#2e6fb0">Monitor</a></td></tr>
-</table></body></html>`
+  const html = emailFrame(
+    esc(m.name),
+    `${esc(ctx.project.name)} · ${esc(condition)}`,
+    `<tr><td style="padding-bottom:12px"><table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px">${rows}</table></td></tr>
+<tr><td style="${MUTED_STYLE};padding-bottom:16px">Threshold ${esc(limit)} · window ${esc(windowText(ctx.window))}</td></tr>
+<tr><td style="font-size:13px"><a href="${esc(explorer(one ? sorted[0].group : undefined))}" style="${LINK_STYLE}">Open in Explorer</a> · <a href="${esc(monitorUrl)}" style="${LINK_STYLE}">Monitor</a></td></tr>`,
+  )
 
   const slackLines = sorted.slice(0, 20).map((t) => `*${HEAD[t.notice!]}*${m.groupBy ? ` \`${slackEsc(t.group === '' ? '(none)' : t.group)}\`` : ''} ${slackEsc(val(t.value))}`)
   if (sorted.length > 20) slackLines.push(`…and ${sorted.length - 20} more`)
@@ -91,7 +101,7 @@ export function formatNotices(ctx: NoticeCtx, notices: Transition[]): Message {
 /** What a channel's "send test" sends. */
 export function testMessage(channel: Pick<Channel, 'name'>, origin: string): Message {
   const subject = `Test from houston: ${channel.name}`
-  const text = `This is a test notification for the channel "${channel.name}". Monitors that use it will alert here.\n\n${origin}/monitors\n`
+  const text = `This is a test notification for the channel "${channel.name}". Monitors and issue alerts that use it will be sent here.\n\n${origin}/monitors\n`
   const html = `<!doctype html><html lang="en"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#17304a;padding:24px"><p>${esc(text.split('\n')[0])}</p><p><a href="${esc(origin)}/monitors" style="color:#2e6fb0">Monitors</a></p></body></html>`
   return { subject, text, html, slack: { text: subject, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `${slackEsc(text.split('\n')[0])} <${origin}/monitors|Monitors>` } }] } }
 }
@@ -99,13 +109,13 @@ export function testMessage(channel: Pick<Channel, 'name'>, origin: string): Mes
 export const SLACK_TIMEOUT_MS = 10_000
 
 /** Sends to one channel. Throws on failure. Without a Resend key, dev logs the email (like sign-in links) and
- * production fails: nothing was sent. */
-export async function deliver(env: Env, channel: Channel, msg: Message): Promise<'sent' | 'logged'> {
+ * production fails: nothing was sent. `what` names the message in that log. */
+export async function deliver(env: Env, channel: Channel, msg: Message, what = 'monitor'): Promise<'sent' | 'logged'> {
   if (channel.config.kind === 'email') {
     const email: Email = { to: channel.config.to, subject: msg.subject, html: msg.html, text: msg.text }
     if (!env.RESEND_API_KEY) {
       if (!isDevMode(env.APP_URL)) throw new Error('email_disabled: RESEND_API_KEY is not set, nothing was sent')
-      console.log(`[dev] monitor email to ${channel.config.to.join(', ')}: ${msg.subject}\n${msg.text}`)
+      console.log(`[dev] ${what} email to ${channel.config.to.join(', ')}: ${msg.subject}\n${msg.text}`)
       return 'logged'
     }
     await sendEmail(env, email)

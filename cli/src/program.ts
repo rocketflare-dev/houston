@@ -5,6 +5,7 @@ import { registerAuth } from './commands/auth.ts'
 import { registerCube } from './commands/cube.ts'
 import { registerDashboards } from './commands/dashboards.ts'
 import { registerDeploy } from './commands/deploy.ts'
+import { registerIssues } from './commands/issues.ts'
 import { registerMonitors } from './commands/monitors.ts'
 import { registerSearch } from './commands/search.ts'
 import { registerSend } from './commands/send.ts'
@@ -33,6 +34,7 @@ Exit:    0 ok · 1 error · 2 not signed in · 3 not found · 4 invalid input ·
   registerAdmin(program)
   registerSearch(program)
   registerTail(program)
+  registerIssues(program)
   registerMonitors(program)
   registerCube(program)
   registerDashboards(program)

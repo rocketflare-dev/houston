@@ -91,3 +91,17 @@ export function zoomRange(x0: number, x1: number, width: number, from: number, t
   const b = Math.ceil(at(Math.max(x0, x1)) / 1000) * 1000
   return { from: a, to: Math.max(b, a + 1000) }
 }
+
+/** Bars of a sparkline `width` × `height` px, one per value; empty ones are left out, any other is at least 1 px. */
+export function sparkBars(values: readonly number[], width: number, height: number, maxBar = 8): { x: number; y: number; w: number; h: number }[] {
+  const max = Math.max(0, ...values)
+  const slot = Math.min(maxBar, width / Math.max(1, values.length))
+  const w = Math.max(1, slot - (slot > 3 ? 1 : 0))
+  // right-aligned: now is where the bars end
+  const left = width - slot * values.length
+  return values.flatMap((v, i) => {
+    if (!(v > 0)) return []
+    const h = Math.max(1, Math.round((v / max) * height))
+    return [{ x: left + i * slot, y: height - h, w, h }]
+  })
+}

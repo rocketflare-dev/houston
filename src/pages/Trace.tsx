@@ -11,6 +11,7 @@ import { traceEvents, type TraceEvent } from '../../shared/trace-events'
 import { barBox, layoutWaterfall, visibleRows, type WaterfallRow } from '../../shared/waterfall'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from '../components/Detail'
 import { EventList } from '../components/EventList'
+import { IssueLink, useIssueIdentity } from '../components/IssueParts'
 import { ResultsTable, Service, shownColumns, spanTarget, type Column, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
 import { PageHeader, useRefreshControl } from '../components/PageChrome'
@@ -472,6 +473,7 @@ function SpanDetail({ row, traceStart, project, onFilter, onLogFilter, onClose, 
   const attrs = (s.attributes && typeof s.attributes === 'object' ? s.attributes : {}) as Record<string, unknown>
   const query = cat === 'db' && typeof attrs['db.query.text'] === 'string' ? attrs['db.query.text'] : null
   const chips = spanChips(s, cat)
+  const issue = useIssueIdentity('spans', s, project)
   return (
     <Drawer
       label="Span details"
@@ -499,6 +501,12 @@ function SpanDetail({ row, traceStart, project, onFilter, onLogFilter, onClose, 
         {logs > 0 && <span className="text-muted">{logs} log{logs === 1 ? '' : 's'} from this span</span>}
       </div>
       {s.status === 'ERROR' && s.status_message != null && <p className="tone-error border-b border-base-300 px-3 py-2 font-mono text-[12px] break-words">{String(s.status_message)}</p>}
+      {issue && (
+        <div className="flex min-h-10 items-center gap-2 border-b border-base-300 px-3 py-2">
+          <IssueLink identity={issue} project={project} />
+          <span className="text-muted text-[12px]">Every time this error happened</span>
+        </div>
+      )}
       {(query || chips.length > 0) && (
         <div className="border-b border-base-300">
           {query && <SqlBlock text={query} />}

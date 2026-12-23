@@ -1,7 +1,7 @@
 # houston
 
 Workers-native observability: OTLP logs, traces and metrics in (`/v1/*`), stored as Iceberg tables on R2 via Basin,
-then searched (Explorer, Traces, Events, Services), charted (Dashboards), tailed live, alerted on (Monitors) and asked about in
+then searched (Explorer, Traces, Events, Services), charted (Dashboards), tailed live, alerted on (Monitors), grouped into issues (errors) and asked about in
 plain words (Ask, notebooks), from the app or the `houston` CLI. One team per install: invite-only users, admins, projects shared by everyone. MIT.
 
 **This repo is public: no secrets, no personal or customer details** (code, comments, docs, tests, fixtures,
@@ -14,10 +14,10 @@ products the design draws on.**
   (`worker/ingest.ts`, its own Hono app), and the React 19 SPA (`src/`, `index.html`) for every other path (assets
   `not_found_handling: single-page-application`, `run_worker_first: ["/api/*", "/v1/*"]`).
 - D1 (SQLite) with plain prepared statements, no ORM. Basin streams (`LOGS`, `SPANS`, `METRICS`) write Iceberg tables
-  in R2 (`DATA`); queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
+  in R2 (`DATA`); errors are also grouped into issues in D1 at ingest (`worker/lib/issues/`). Queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
   the semantic layer under `/api/cube` (`worker/lib/cube/`: Logs, Spans, Metrics cubes; results cached in the `CACHE`
   KV namespace). The `TAIL` Durable Object (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask and
-  notebooks. Cron `* * * * *` runs the monitors.
+  notebooks. Cron `* * * * *` runs the monitors, issue alerts and the pruning.
 - drizzle-cube's React UI (with recharts) draws the dashboard and notebook pages only, in a lazy chunk; every other
   chart is hand-rolled SVG.
 - Tailwind v4 + daisyUI 5 (themes in `src/theme.css`), zustand (`src/store/`), a hand-rolled router. Vite 8 +
@@ -52,8 +52,9 @@ products the design draws on.**
 ```
 worker/          Hono routes (index.ts mounts them), ingest, the Tail object; worker/CLAUDE.md has the route map
   auth/          sessions, magic links, Google, CLI device login, dev login (CLAUDE.md)
-  lib/           pure-ish logic and D1 access, with tests; query/ cube/ tail/ monitors/ ask/ each have a CLAUDE.md
-shared/          pure TS for Worker, SPA and CLI: otlp/ (ingest pipeline), query/ (AST, URL state, matcher), helpers
+  lib/           pure-ish logic and D1 access, with tests; query/ cube/ tail/ monitors/ issues/ ask/ each have a CLAUDE.md
+shared/          pure TS for Worker, SPA and CLI: otlp/ (ingest pipeline), query/ (AST, URL state, matcher),
+                 issues/ (error grouping, issue types), helpers
 src/             the SPA: pages/, components/, lib/, store/, theme.css (CLAUDE.md)
 cli/             the houston CLI (CLAUDE.md); skills/houston/SKILL.md is the agent skill it installs
 otel/            @rocketflare/houston-otel, the Workers and Node client: src/ (entries . hono pino sql genai fetch), test/
@@ -67,7 +68,8 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
 
 ## URL layout
 - SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`,
-  `/traces/:traceId`, `/events` (`?name=` one event), `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
+  `/traces/:traceId`, `/events` (`?name=` one event),
+  `/issues` (`?status=&service=&env=`), `/issues/:id` (32 hex characters), `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
   `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/cli` (confirms `houston login`: the user types the code),
   `/login`, `/auth/verify`. Settings (`/settings` opens `/settings/account`), with their own nav
@@ -77,7 +79,7 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `/projects/:slug` and `/monitors/channels` redirect there (`shared/settings.ts`). Query pages keep their state in the
   query string (`shared/query/CLAUDE.md`).
 - `/api/*`: public `/api/auth/*`; everything else needs a session cookie or a CLI token (Bearer); `/api/admin/*` 404s
-  for non-admins; query, monitor and tail routes take `?project=<id|slug>`; `/api/cube/*` takes an optional
+  for non-admins; query, monitor, issue and tail routes take `?project=<id|slug>`; `/api/cube/*` takes an optional
   `X-Houston-Project` header instead (none = every project); `POST /api/cube/agent/chat` is the notebook agent (SSE).
   Route map: `worker/CLAUDE.md`.
 - `/v1/logs|traces|metrics`: OTLP/HTTP with a project API key.
@@ -86,7 +88,8 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
 Times are epoch ms. Users and sign-in: `users`, `sessions`, `magic_links`, `app_state`, `cli_logins`, `cli_tokens`.
 Projects: `projects`, `api_keys` (ingest keys), `ingest_stats`. Query: `query_stats`, `facet_cache`, `saved_queries`.
 Tail: `tail_state`. Dashboards and notebooks: `dashboards`, `notebooks`. Monitors: `channels`, `monitors`,
-`monitor_channels`, `monitor_state`, `monitor_groups`, `alert_events`. Ask and notebook questions: `ask_calls` (`kind`).
+`monitor_channels`, `monitor_state`, `monitor_groups`, `alert_events`. Issues: `issues`, `issue_versions`,
+`issue_buckets`, `issue_samples`, `issue_alerts`, `issue_channels`. Ask and notebook questions: `ask_calls` (`kind`).
 Telemetry itself lives in Basin, one shared table per signal (`logs_v1`, `spans_v1`, `metrics_v1`), every row carrying
 `project_id`.
 
@@ -129,7 +132,7 @@ dev streams, deploy), `database.md` (D1, tables), `query.md` (Basin SQL, cost), 
 state), `code-quality.md`.
 
 Folder guides (`CLAUDE.md` in each): `worker/`, `worker/auth/`, `worker/lib/query/`, `worker/lib/cube/`,
-`worker/lib/tail/`, `worker/lib/monitors/`, `worker/lib/ask/`, `shared/otlp/`, `shared/query/`, `src/`, `cli/`, `basin/`,
+`worker/lib/tail/`, `worker/lib/monitors/`, `worker/lib/issues/`, `worker/lib/ask/`, `shared/otlp/`, `shared/query/`, `src/`, `cli/`, `basin/`,
 `scripts/`.
 
 Human docs: `README.md`, `CONTRIBUTING.md`, `docs/self-host.md` (production and real dev data), `docs/sending-data.md`,

@@ -15,7 +15,7 @@ export type Monitor = MonitorSpec & { id: string; projectId: string; mutedUntil:
 export type MonitorGroup = { key: string; state: GroupStateName; since: number; value: number | null; open: boolean; notifiedAt: number | null; seenAt: number }
 export type AlertEvent = { id: number; group: string | null; at: number; from: string | null; to: string; value: number | null; threshold: number; windowFrom: number; windowTo: number; notice: string | null; error: string | null }
 export type ChannelOption = { id: string; name: string; kind: 'email' | 'slack'; summary: string }
-export type AdminChannel = { id: string; name: string; config: { kind: 'email'; to: string[] } | { kind: 'slack'; hint: string }; monitors: number; createdAt: number; updatedAt: number }
+export type AdminChannel = { id: string; name: string; config: { kind: 'email'; to: string[] } | { kind: 'slack'; hint: string }; monitors: number; issueProjects: number; createdAt: number; updatedAt: number }
 export type { MonitorSpecInput }
 export { specOf } from '../../shared/monitor-draft'
 
