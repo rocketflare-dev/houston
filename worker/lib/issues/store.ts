@@ -162,6 +162,24 @@ const perProject = async <T>(db: D1Database, projects: readonly ProjectRef[], st
 const merged = <R extends { last_seen: number }>(projects: readonly ProjectRef[], rows: R[][]) =>
   projects.flatMap((project, i) => rows[i].map((r) => ({ ...r, project }))).sort((a, b) => b.last_seen - a.last_seen)
 
+/** Issues on a page with their occurrences in a window: hourly buckets by primary key, so `rows` × hours at most. */
+async function withCounts(db: D1Database, rows: readonly (IssueRow & { project: ProjectRef })[], w: { from: number; to: number }): Promise<{ items: IssueListItem[]; series: IssuesResponse['series'] }> {
+  const series = issueSeries(w.from, w.to)
+  const items = new Map(rows.map((r): [string, IssueListItem] => [r.id, { ...toIssue(r), project: r.project, count: 0, isNew: r.first_seen >= w.from, spark: new Array<number>(series.points).fill(0) }]))
+  if (items.size) {
+    const { results } = await db
+      .prepare('SELECT issue_id, hour, logs, spans FROM issue_buckets WHERE issue_id IN (SELECT value FROM json_each(?)) AND hour >= ? AND hour < ?')
+      .bind(JSON.stringify([...items.keys()]), series.from, w.to)
+      .all<IssueBucket & { issue_id: string }>()
+    for (const b of results) {
+      const i = items.get(b.issue_id)!
+      i.count += hourCount(b)
+      i.spark[Math.floor((b.hour - series.from) / series.stepMs)] += hourCount(b)
+    }
+  }
+  return { items: [...items.values()], series }
+}
+
 /**
  * The issues of one or more projects seen in a window, latest first, with their counts. The filters' values come from an
  * index alone. The page is read per project, so that each reads `limit` rows in the index's order and none are sorted.
@@ -180,23 +198,9 @@ export async function listIssues(db: D1Database, projects: readonly ProjectRef[]
       return db.prepare(`SELECT ${COLUMNS} FROM issues i WHERE ${where} ORDER BY i.last_seen DESC LIMIT ?`).bind(...args, f.limit + 1)
     }),
   )
-  const shown = rows.slice(0, f.limit)
-
-  const series = issueSeries(f.from, f.to)
-  const items = new Map(shown.map((r): [string, IssueListItem] => [r.id, { ...toIssue(r), project: r.project, count: 0, isNew: r.first_seen >= f.from, spark: new Array<number>(series.points).fill(0) }]))
-  if (items.size) {
-    const { results } = await db
-      .prepare('SELECT issue_id, hour, logs, spans FROM issue_buckets WHERE issue_id IN (SELECT value FROM json_each(?)) AND hour >= ? AND hour < ?')
-      .bind(JSON.stringify([...items.keys()]), series.from, f.to)
-      .all<IssueBucket & { issue_id: string }>()
-    for (const b of results) {
-      const i = items.get(b.issue_id)!
-      i.count += hourCount(b)
-      i.spark[Math.floor((b.hour - series.from) / series.stepMs)] += hourCount(b)
-    }
-  }
+  const { items, series } = await withCounts(db, rows.slice(0, f.limit), f)
   return {
-    issues: [...items.values()],
+    issues: items,
     truncated: rows.length > f.limit,
     window: { from: f.from, to: f.to },
     series,
@@ -211,14 +215,14 @@ const NEW_OR_REGRESSED = '(i.first_seen >= ? OR i.regressed_at IS NOT NULL)'
 
 /**
  * Every project's open issues in a window: how many its list shows by default, and of those the latest `limit` that are
- * new or regressed (`more` counts the rest).
+ * new or regressed, with their occurrences (`more` counts the rest).
  */
 export async function issueOverview(
   db: D1Database,
   projects: readonly ProjectRef[],
   w: { from: number; to: number },
   limit: number,
-): Promise<{ counts: Map<string, OverviewIssueCounts>; attention: OverviewIssue[]; more: number }> {
+): Promise<{ counts: Map<string, OverviewIssueCounts>; attention: OverviewIssue[]; more: number; series: IssuesResponse['series'] }> {
   const byProject = await issueGroups(db, projects)
   const open = (p: ProjectRef) => shownWhere(p.id, { status: 'open', ...w }, byProject.get(p.id)!)
   const [counts, rows] = await Promise.all([
@@ -236,11 +240,12 @@ export async function issueOverview(
       return db.prepare(`SELECT ${COLUMNS} FROM issues i WHERE ${where} AND ${NEW_OR_REGRESSED} ORDER BY i.last_seen DESC LIMIT ?`).bind(...args, w.from, limit)
     }),
   ])
-  const shown = merged(projects, rows).slice(0, limit)
+  const { items, series } = await withCounts(db, merged(projects, rows).slice(0, limit), w)
   return {
     counts: new Map(projects.map((p, i) => [p.id, { open: counts[i][0].open, new: counts[i][0].new, regressed: counts[i][0].regressed }])),
-    attention: shown.map((r) => ({ ...toIssue(r), project: r.project, isNew: r.first_seen >= w.from })),
-    more: Math.max(0, counts.reduce((n, [c]) => n + c.attention, 0) - shown.length),
+    attention: items,
+    more: Math.max(0, counts.reduce((n, [c]) => n + c.attention, 0) - items.length),
+    series,
   }
 }
 

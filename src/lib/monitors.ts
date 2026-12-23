@@ -22,6 +22,8 @@ export type AdminChannel = { id: string; name: string; config: { kind: 'email'; 
 export type { MonitorSpecInput }
 export { specOf } from '../../shared/monitor-draft'
 
+export { monitorHref, monitorsHref } from '../../shared/monitors'
+
 /** Muted now (muted_until in the future). */
 export const isMuted = (m: Pick<Monitor, 'mutedUntil'>, now = Date.now()) => m.mutedUntil !== null && m.mutedUntil > now
 /** Muted with no end (the API's MUTE_FOREVER is far beyond this). */

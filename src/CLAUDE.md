@@ -6,11 +6,22 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 `.claude/rules/ui.md`. Pure helpers it uses live in `shared/` with tests.
 
 ## Pages (`pages/`)
-- `Home.tsx` (`/`): link cards, dense: Explore (Explorer, Traces, Events, Issues, Services, Live tail), Dashboards (Houston overview,
-  then the 5 latest), Monitors (firing in the current project). `components/HomeAsk.tsx` ("Houston, do we have a
-  problem?", the large box on top) creates a cross-project notebook named after the question (`nameFromQuestion`) and
-  opens `/notebooks/:id?ask=<question>`; a Notebooks card lists the latest. An old
-  Explorer link (`/?project=…&f=…`) is redirected to `/explorer` by `App.tsx` (`legacyExplorerRedirect`).
+- `Home.tsx` (`/`): is anything wrong, in any project? Always every project over the last 24 h, whatever the switcher
+  holds (`useProjectLock`, `useTimeLock`), refreshed every 60 s with the old answers left in place (`useSettled`). Parts in
+  `components/home/`, logic in `shared/home.ts` (pure, tested):
+  - `StatusBand`: the answer (`homeStatus`: `ok`, `problem` or `unknown`, with its words; the band's colour is that tone)
+    and `components/HomeAsk.tsx`, which creates a cross-project notebook named after the question (`nameFromQuestion`) and
+    opens `/notebooks/:id?ask=<question>`. The questions it suggests (`homeQuestions`) only fill the field, and hold
+    project and monitor names, never telemetry.
+  - `ProjectCards`: a slim strip per project, trouble first. `projectState` is the one rule for what counts as a problem
+    (the band adds the cards' up) and `projectLink` where the card leads: to the reason for its colour. The whole card
+    is that one link (`.stretch-link`, as on the rows below).
+  - `Attention`: monitors firing or in error, then new and regressed issues with their hourly counts. `Recent`: deploys,
+    grouped by service (`groupDeploys`), dashboards, notebooks.
+  - Data: `GET /api/overview` (D1) for the answer, the cards' states and the list; traffic, its hourly bars and deploys are
+    one `POST /api/cube/load?last=24h` each (Basin, cached for 5 min by the server). They fail apart: without Basin only
+    those parts are missing, with one note saying why.
+  An old Explorer link (`/?project=…&f=…`) is redirected to `/explorer` by `App.tsx` (`legacyExplorerRedirect`).
 - `Dashboards.tsx` (`/dashboards`) and `components/CubeItemList.tsx` (shared with notebooks): Default (houston's own),
   Mine, Others (with owner); scope filter All / This project / Cross-project (`?scope=`); New (name + scope). With All projects selected, This project
   is off and New starts as cross-project.
@@ -122,7 +133,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `<PageBar>` (portals; `below` for full-width strips such as the Explorer's Ask and filter rows), `<PageHeader>`
   (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Events, Issues, Services, dashboards,
   notebooks; off while a dashboard is edited), `useRefreshControl(run, autoSeconds?)`, `useProjectLock` (dashboards and
-  notebooks: the switcher shows the item's scope, read-only), `useItemProject` (one issue or monitor: its project and the
+  notebooks: the switcher shows the item's scope, read-only; Home: all projects), `useTimeLock` (Home: a fixed range, read-only), `useItemProject` (one issue or monitor: its project and the
   scope its list goes back to). Controls a page doesn't turn on stay in place, disabled with the reason.
 - The project (`shared/project-scope.ts`, `decideProject`, pure and tested): `App.tsx` lists the pages that look at one
   (`PROJECT_PAGES`) as `list` (Issues, Monitors, Dashboards, Notebooks: one or `*`), `one` (Explorer, Traces, a trace,
@@ -134,7 +145,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   Pages read the result from `lib/project.ts`: `useProjectScope` (a slug or `*`, list pages) or `useProjectParam` (a slug,
   never `*`); null means no project yet.
 - `lib/explorer.ts`: `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,
-  `errorText`. `lib/useAsync.ts`, `lib/facets.ts`, `lib/monitors.ts`, `lib/theme.ts`.
+  `errorText`. `lib/useAsync.ts` (`useSettled`: the last answer while the next one loads), `lib/facets.ts`, `lib/monitors.ts`, `lib/theme.ts`.
 - `States.tsx`: `Loading`, `Empty`, `ErrorState` (Basin `not_configured` gets its own wording, once per page).
 - `AskBar.tsx`: Ask (`worker/lib/ask/CLAUDE.md`). `LogoMark.tsx`: the tracking dish (`size` prop; ink in
   `currentColor`, dish and signal in the `--logo-*` tokens), the same art as `public/logo.svg` and `public/favicon.svg`.

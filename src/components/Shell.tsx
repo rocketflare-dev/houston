@@ -66,7 +66,7 @@ const every = (s: number) => (s % 60 ? `${s}s` : `${s / 60}m`)
 /** Row 1, right: project, time range, refresh. Always all three, in the same place; off ones say why. */
 function GlobalControls({ route }: { route: Route }) {
   const { projects, current, setCurrent } = useSession()
-  const { project, time, timeOff: off, refresh, auto, set } = useChrome()
+  const { project, time, timeOff: off, timeLock, refresh, auto, set } = useChrome()
   const remembered = useTimeRange((s) => s.range)
   useAutoRefresh()
   return (
@@ -88,7 +88,7 @@ function GlobalControls({ route }: { route: Route }) {
           </select>
         )}
       </label>
-      {time ? <TimeRangePicker value={time.value} onChange={time.onChange} /> : <TimeRangePicker value={remembered} onChange={() => {}} disabled={off ?? timeOff(route)} />}
+      {time ? <TimeRangePicker value={time.value} onChange={time.onChange} /> : <TimeRangePicker value={timeLock?.value ?? remembered} onChange={() => {}} disabled={timeLock?.title ?? off ?? timeOff(route)} />}
       <div className="join">
         <button type="button" className="btn btn-sm join-item" onClick={() => refresh?.run()} disabled={!refresh} title={refresh ? 'Run this page’s queries again' : 'Nothing to refresh here'}>
           Refresh

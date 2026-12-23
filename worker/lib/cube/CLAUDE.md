@@ -139,5 +139,5 @@ names only its project; every granularity auto mode picks truncates `ts` and sta
 delete, paged deletePattern), `agent.test.ts` (context, window note, config), `workers-ai-provider.test.ts` (events, parse errors, ids, messages,
 notes, a full turn through `handleAgentChat` with the project bound in its SQL), `../notebook-routes.test.ts` (auth,
 scope header, window, bounded SQL, `ask_calls` row, model errors, the model choice, rate limit), `../cube-routes.test.ts` (routes with `fakeBasin`: auth, header scope, window, gap filling on the header's window, empty
-projects, Basin errors, `query_stats` incl. NULL for cross-project, KV and memory cache hits with one Basin call and one
+projects, Home's three queries (`shared/home.ts`), Basin errors, `query_stats` incl. NULL for cross-project, KV and memory cache hits with one Basin call and one
 stats row, no-cache, a stable key 10 s apart, the TTL per window length and the override, batch, sql, dry-run, explain).

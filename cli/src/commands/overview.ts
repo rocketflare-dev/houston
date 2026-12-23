@@ -36,6 +36,7 @@ export function overviewText(r: OverviewResponse): string {
             { header: 'ISSUE', value: (i) => i.id },
             { header: 'PROJECT', value: (i) => i.project.slug },
             { header: 'FLAGS', value: issueFlags, style: (t) => chalk.red(t) },
+            { header: 'COUNT', value: (i) => formatCount(i.count), right: true },
             { header: 'LAST SEEN', value: (i) => day(i.lastSeen) },
             { header: 'SERVICE', value: (i) => i.service, max: 30 },
             { header: 'TITLE', value: (i) => i.title },

@@ -7,7 +7,7 @@ import { Popover } from '../components/Popover'
 import { PageHeader, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, errorText, withProject } from '../lib/api'
-import { isMuted, mutedForever, type Monitor, type ProjectMonitor } from '../lib/monitors'
+import { isMuted, monitorHref, monitorsHref, mutedForever, type Monitor, type ProjectMonitor } from '../lib/monitors'
 import { useProjectScope } from '../lib/project'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
@@ -21,11 +21,6 @@ export function useTick(ms: number) {
   }, [ms])
   return n
 }
-
-export const monitorHref = (m: Pick<Monitor, 'id'>, project: string | null) => `/monitors/${m.id}?project=${encodeURIComponent(project ?? '')}`
-
-/** The list, of one project or of all of them. */
-export const monitorsHref = (scope: string | null) => `/monitors?project=${encodeURIComponent(scope ?? '')}`
 
 export function NoMonitor({ list }: { list: string | null }) {
   return (

@@ -65,7 +65,7 @@ houston monitors list --all-projects
 ```
 
 `overview` looks at the last 24 hours. It lists the enabled monitors that are firing or in error (longest first, muted ones
-marked) and the open issues that are new or regressed (the latest 10, and how many more), then a row per project: open,
+marked) and the open issues that are new or regressed (the latest 10, with their estimated count over the day, and how many more), then a row per project: open,
 new and regressed issues, monitors, and the rows received since midnight UTC. Issues are counted as `issues list` shows them:
 in `production` when the project has it, else in every environment. It costs no scan.
 

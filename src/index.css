@@ -615,9 +615,324 @@ textarea::placeholder,
   outline: none;
 }
 
-/* Home's link rows */
+/* Home: the status band, edge to edge, its colour following the answer: the answer, and the ask box (below it when narrow) */
+.home-band {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: center;
+  gap: 0.875rem 2.5rem;
+  padding: 0.875rem 1.25rem;
+  border-block-end: 1px solid var(--band-border);
+  background: var(--band-surface);
+  color: var(--band-text);
+}
+.home-band[data-tone="ok"] {
+  --band-surface: var(--band-ok-surface);
+  --band-border: var(--band-ok-border);
+  --band-text: var(--band-ok-text);
+  --band-text-muted: var(--band-ok-text-muted);
+  --band-error: var(--band-ok-error);
+  --band-field: var(--band-ok-field);
+  --band-control: var(--band-ok-control);
+  --band-chip: var(--band-ok-chip);
+  --band-accent: var(--band-ok-accent);
+  --band-accent-text: var(--band-ok-accent-text);
+}
+.home-band[data-tone="problem"] {
+  --band-surface: var(--band-problem-surface);
+  --band-border: var(--band-problem-border);
+  --band-text: var(--band-problem-text);
+  --band-text-muted: var(--band-problem-text-muted);
+  --band-error: var(--band-problem-error);
+  --band-field: var(--band-problem-field);
+  --band-control: var(--band-problem-control);
+  --band-chip: var(--band-problem-chip);
+  --band-accent: var(--band-problem-accent);
+  --band-accent-text: var(--band-problem-accent-text);
+}
+.home-band[data-tone="unknown"] {
+  --band-surface: var(--band-unknown-surface);
+  --band-border: var(--band-unknown-border);
+  --band-text: var(--band-unknown-text);
+  --band-text-muted: var(--band-unknown-text-muted);
+  --band-error: var(--band-unknown-error);
+  --band-field: var(--band-unknown-field);
+  --band-control: var(--band-unknown-control);
+  --band-chip: var(--band-unknown-chip);
+  --band-accent: var(--band-unknown-accent);
+  --band-accent-text: var(--band-unknown-accent-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-band,
+  .ask-field,
+  .ask-chip { transition: background-color 250ms, border-color 250ms; }
+}
+.home-band :focus-visible {
+  outline-color: var(--band-accent);
+}
+.home-question { color: var(--band-text-muted); }
+.home-answer {
+  display: flex;
+  gap: 0.625rem;
+  font-size: clamp(18px, 1.1rem + 0.35vw, 24px);
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.home-mark {
+  color: var(--band-accent);
+  margin-block-start: 0.1em;
+  inline-size: 1.15em;
+  block-size: 1.15em;
+}
+.ask-error { color: var(--band-error); }
+
+/* the ask box: one field, its submit inside the right end */
+.ask-field {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  block-size: 44px;
+  padding-inline: 0.875rem 5px;
+  border: 1px solid var(--band-control);
+  border-radius: var(--radius-control);
+  background: var(--band-field);
+  cursor: text;
+}
+.ask-field:focus-within {
+  border-color: var(--band-accent);
+  outline: 2px solid var(--band-accent);
+  outline-offset: 1px;
+}
+/* the button has a ring of its own */
+.ask-field:has(button:focus-visible) {
+  outline: none;
+}
+.ask-prompt {
+  color: var(--band-accent);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+}
+.ask-field input {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 100%;
+  background: transparent;
+  color: var(--band-text);
+  font-size: 15px;
+}
+.ask-field input:focus-visible {
+  outline: none;
+}
+.ask-field input::placeholder {
+  color: var(--band-text-muted);
+}
+.ask-field kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--band-control);
+  border-radius: var(--radius-control);
+  color: var(--band-text-muted);
+  font-size: 11px;
+}
+.ask-field:focus-within kbd {
+  display: none;
+}
+.ask-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: var(--radius-control);
+  color: var(--band-text-muted);
+}
+.ask-send[data-ready="true"] {
+  background: var(--band-accent);
+  color: var(--band-accent-text);
+  cursor: pointer;
+}
+/* one line of them: those that would wrap are cut off, and made inert by the component */
+.ask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  block-size: 24px;
+  overflow: clip;
+  overflow-clip-margin: 3px;
+}
+.ask-chip {
+  max-inline-size: 100%;
+  overflow: clip;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--band-chip);
+  color: var(--band-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ask-chip:hover {
+  border-color: var(--band-control);
+  color: var(--band-text);
+}
+
+/* a link whose hit area is the whole card or row (which is positioned): hover and focus show there too */
+.stretch-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.stretch-link:focus-visible { outline: none; }
+.stretch-link:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* Home's project cards: slim strips in one grid over the whole width, all of one height. A strip lays itself out by its
+   own width: two lines when narrow, one when wide. Its tracks are fixed, so the figures line up from card to card */
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.5rem;
+}
+.project-card {
+  position: relative;
+  container-type: inline-size;
+  border-inline-start: 3px solid var(--border-control);
+}
+/* the state is also in words on the card */
+.project-card[data-tone="problem"] { border-inline-start-color: var(--color-error); }
+.project-card[data-tone="ok"] { border-inline-start-color: var(--color-success); }
+/* the chart stands on the text's baseline */
+.project-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  align-items: baseline;
+  gap: 3px 0.5rem;
+  block-size: 56px;
+  padding-inline: 0.625rem;
+}
+.project-head {
+  display: flex;
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.project-figures {
+  display: grid;
+  grid-template-columns: 3.75rem 3.75rem 4.25rem;
+  column-gap: 0.375rem;
+}
+.project-chart { block-size: 18px; }
+.project-open,
+.project-long,
+.sign-rest { display: none; }
+@container (inline-size >= 24rem) {
+  .project-long { display: inline; }
+  .project-figures { grid-template-columns: 6.25rem 5.5rem 4.75rem; }
+}
+@container (inline-size >= 36rem) {
+  .project-body {
+    grid-template-columns: clamp(12rem, 30cqi, 20rem) auto minmax(0, 1fr);
+    column-gap: 1rem;
+    block-size: 42px;
+  }
+  .project-head {
+    grid-column: auto;
+    justify-content: start;
+  }
+  .project-chart { block-size: 20px; }
+}
+@container (inline-size >= 46rem) {
+  .project-open { display: flex; }
+  .project-figures { grid-template-columns: 6.25rem 5.5rem 4.75rem 4rem; }
+}
+/* room for every sign, not just the worst and how many more */
+@container (inline-size >= 64rem) {
+  .sign-rest { display: inline; }
+  .sign-count { display: none; }
+}
+.hour-bars {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.hour-bars .ok { fill: color-mix(in oklab, var(--series-1) var(--hour-fill), var(--color-base-100)); }
+.hour-bars .failed { fill: var(--color-error); }
+.hour-bars .chart-grid { vector-effect: non-scaling-stroke; }
+
+/* Home's lower half: what needs attention beside the latest work, which goes under it when there is no room */
+.home-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.home-split > * { min-inline-size: 0; }
+.home-split > :first-child { flex: 2 1 36rem; }
+.home-split > :last-child { flex: 1 1 20rem; }
+
+/* one grid down the list, so the state column is as wide as its widest badge */
+.attention-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 0.75rem;
+}
+.attention-row {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+}
+.attention-row + .attention-row { border-block-start: 1px solid var(--color-base-300); }
+.project-card:hover,
+.attention-row:hover,
 .home-row:hover {
   background: var(--surface-hover);
+}
+/* occurrences, count and time in columns down the list */
+.attention-figures {
+  display: grid;
+  grid-template-columns: 96px 3.25rem 4.25rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+.attention-figures > .reading { grid-column: 1 / 3; }
+@container (inline-size < 30rem) {
+  .attention-list { grid-template-columns: auto minmax(0, 1fr); }
+  .attention-figures { grid-column: 2; justify-content: start; }
+  .attention-figures > .reading { text-align: start; }
+}
+/* the dot of something firing now; still when motion is reduced */
+.live-dot {
+  flex: none;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-dot { animation: tail-pulse 1.6s ease-in-out infinite; }
+}
+
+/* deploys: a line joins those of one service, never two services */
+.deploy-group > li {
+  position: relative;
+}
+.deploy-group > li + li::before {
+  content: "";
+  position: absolute;
+  inset-block: calc(-50% + 8px) calc(50% + 8px);
+  inset-inline-start: calc(0.75rem + 7.5px);
+  border-inline-start: 1px solid var(--border-control);
 }
 
 /* dashboards: recharts' default greys (#666 ticks, #ccc grid) on houston's tokens, so axes read on the blue surfaces */

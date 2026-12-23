@@ -107,7 +107,7 @@ Every search command takes `--url`, which prints the browser link for the same q
 ## Recipes
 
 **Is anything wrong, in any project?** `houston overview --json`: `attention` has the monitors firing or in error and the
-new or regressed issues, each with its `project`; pass that `project.slug` as `--project` to look into one.
+new or regressed issues (`count` over the 24 h), each with its `project`; pass that `project.slug` as `--project` to look into one.
 
 **What's failing in production right now?**
 Start with the issues: errors already grouped, with `isNew` and `regressed`. They cost no scan, and default to

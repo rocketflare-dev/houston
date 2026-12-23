@@ -92,6 +92,23 @@ describe('GET /api/overview', () => {
     expect(moreIssues).toBe(ATTENTION_ISSUES)
   })
 
+  it('counts the listed issues’ occurrences by the hour', async () => {
+    issue('new', { first: 5 * HOUR })
+    issue('b', { p: 'p2', regressed: HOUR })
+    const start = NOW - (NOW % HOUR)
+    const add = t.sqlite.prepare('INSERT INTO issue_buckets (issue_id, hour, logs, spans) VALUES (?, ?, ?, ?)')
+    add.run('new', start, 3, 5)
+    add.run('new', start - 2 * HOUR, 4, 0)
+    add.run('new', start - 30 * HOUR, 100, 0)
+    const { series, attention } = await overview()
+    expect(series).toEqual({ from: start - DAY, stepMs: HOUR, points: 25 })
+    const one = attention.issues.find((i) => i.id === 'new')!
+    expect(one.count).toBe(9)
+    expect(one.spark).toHaveLength(25)
+    expect(one.spark.slice(-3)).toEqual([4, 0, 5])
+    expect(attention.issues.find((i) => i.id === 'b')).toMatchObject({ count: 0, spark: Array(25).fill(0) })
+  })
+
   it('lists enabled monitors that fire or fail, the longest first, muted ones marked', async () => {
     monitor('ok')
     monitor('no data', { state: 'no_data' })

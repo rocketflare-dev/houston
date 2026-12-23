@@ -9,12 +9,12 @@ import { MonitorChart, StateBadge } from '../components/MonitorParts'
 import { PageHeader, useItemProject } from '../components/PageChrome'
 import { ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText, withProject } from '../lib/api'
-import { type ChannelOption, type Monitor } from '../lib/monitors'
+import { monitorsHref, type ChannelOption, type Monitor } from '../lib/monitors'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../shared/query/responses'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useSession } from '../store/session'
-import { monitorsHref, NoMonitor } from './Monitors'
+import { NoMonitor } from './Monitors'
 
 const HOURS = [1, 3, 6, 24]
 

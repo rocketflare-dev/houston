@@ -41,15 +41,16 @@ Every route and its CLI command: `cli/src/routes.ts`.
 `GET /api/monitors` (`projectsOf`; registered before `requireProject`); anywhere else it is 400 `project_required`.
 
 ## Overview (`overview.ts`, `lib/overview.ts`, types in `shared/overview.ts`)
-`GET /api/overview` → `{ window, recording, projects, attention: { monitors, issues, moreIssues } }`: every project over
+`GET /api/overview` → `{ window, series, recording, projects, attention: { monitors, issues, moreIssues } }`: every project over
 the last 24 h, no parameters, D1 only (it costs no scan).
 - `projects[]` (by name): `issues` `{ open, new, regressed }`, counted with the issue list's own rule (`shownWhere`), so
   they match what `GET /api/issues?project=<slug>` lists; `regressed` is the issue's flag (open again after being
   resolved), whenever it reopened; `monitors` `{ total, firing, error }` (total includes disabled ones, the others are enabled ones); `received`
   `{ accepted, rejected, failed }`, the rows of the current UTC day (`ingest_stats`), not of the last 24 h.
 - `attention.monitors`: enabled and `firing` or `error`, longest first; muted ones too, with `mutedUntil` (null once a
-  mute is over). `attention.issues`: the open issues above that are new or regressed, latest seen first, at most 10;
-  `moreIssues` counts the rest.
+  mute is over). `attention.issues`: the open issues above that are new or regressed, latest seen first, at most 10,
+  each a list item as in `GET /api/issues`: `count` and `spark` are its occurrences over the day, per step of `series`
+  `{ from, stepMs, points }`; `moreIssues` counts the rest.
 
 ## Projects and keys (`projects.ts`, `lib/projects.ts`, `lib/api-keys.ts`)
 Projects are shared by every signed-in user; `GET /api/projects` returns id, name and slug only (the switcher). A

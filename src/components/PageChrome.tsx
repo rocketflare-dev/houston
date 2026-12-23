@@ -1,6 +1,7 @@
 // How a page fills the Shell's header (store/chrome.ts). Row 1, on every page: <PageTitle> on the left; on the right
-// the project switcher (useProjectLock pins it), the time picker (useTimeControl turns it on) and Refresh
-// (useRefreshControl). Row 2: <PageBar>, the page's own filters and actions; absent when no page renders one.
+// the project switcher (useProjectLock pins it), the time picker (useTimeControl turns it on,
+// useTimeLock pins it) and Refresh (useRefreshControl). Row 2: <PageBar>, the page's own filters and actions; absent
+// when no page renders one.
 // A page never places the project or time controls itself.
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -55,6 +56,16 @@ export function useTimeControl(value: TimeRange | null, onChange: (r: TimeRange)
     set({ time: key ? { value: JSON.parse(key) as TimeRange, onChange: (r) => fn.current(r) } : null, timeOff: key ? null : (off ?? null) })
   }, [key, off, set])
   useEffect(() => () => set({ time: null, timeOff: null }), [set])
+}
+
+/** A page with a window of its own: the time picker shows it, off, with the reason. */
+export function useTimeLock(range: TimeRange, title: string) {
+  const set = useChrome((s) => s.set)
+  const key = JSON.stringify(range)
+  useEffect(() => {
+    set({ timeLock: { value: JSON.parse(key) as TimeRange, title } })
+  }, [key, title, set])
+  useEffect(() => () => set({ timeLock: null }), [set])
 }
 
 /** Turn Refresh on for this page; `autoSeconds` adds auto-refresh at that interval. */

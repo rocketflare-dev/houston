@@ -105,3 +105,13 @@ export function sparkBars(values: readonly number[], width: number, height: numb
     return [{ x: left + i * slot, y: height - h, w, h }]
   })
 }
+
+/** Whole px heights of requests by the hour in a chart `height` px tall: any request shows (1 px), and any failure (2 px). */
+export function hourBars(hours: readonly { requests: number; errors: number }[], height: number): { total: number; failed: number }[] {
+  const max = Math.max(0, ...hours.map((h) => h.requests))
+  return hours.map(({ requests, errors }) => {
+    if (!(requests > 0)) return { total: 0, failed: 0 }
+    const failed = errors > 0 ? Math.max(2, Math.round((errors / max) * height)) : 0
+    return { total: Math.max(1, failed, Math.round((requests / max) * height)), failed }
+  })
+}

@@ -5,11 +5,11 @@ import { MonitorChart, StateBadge } from '../components/MonitorParts'
 import { PageHeader, useItemProject, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText, withProject } from '../lib/api'
-import { isMuted, specOf, type AlertEvent, type ChannelOption, type Monitor as MonitorT, type MonitorGroup } from '../lib/monitors'
+import { isMuted, monitorsHref, specOf, type AlertEvent, type ChannelOption, type Monitor as MonitorT, type MonitorGroup } from '../lib/monitors'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../shared/query/responses'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
-import { monitorsHref, MuteButton, NoMonitor, useTick } from './Monitors'
+import { MuteButton, NoMonitor, useTick } from './Monitors'
 
 const HOURS = [1, 3, 6, 24]
 const NOTICE: Record<string, string> = { firing: 'alert sent', resolved: 'resolved notice sent', no_data: 'no-data notice sent', renotify: 'reminder sent' }

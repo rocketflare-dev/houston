@@ -29,3 +29,13 @@ export function useAsync<T>(key: string | null, fn: (signal: AbortSignal) => Pro
   const reload = useCallback(() => setNonce((n) => n + 1), [])
   return { data: state.data, error: state.error, loading: state.loading, reload }
 }
+
+/**
+ * The last answer (data or error) of `a`, still there while the next one loads: on a page that refreshes itself, neither
+ * a list nor an error note blinks. null until the first answer.
+ */
+export function useSettled<T>(a: Async<T>): Pick<Async<T>, 'data' | 'error'> | null {
+  const last = useRef<Pick<Async<T>, 'data' | 'error'> | null>(null)
+  if (!a.loading) last.current = { data: a.data, error: a.error }
+  return last.current
+}

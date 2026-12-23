@@ -109,7 +109,7 @@ select `message` or `stack`, which are the last columns so that SQLite needn't r
 larger of logs and spans.
 
 `issueOverview` (`GET /api/overview`) is the same services query, then per project a count and the latest new or regressed
-ones; it reads every open issue seen in the 24 h. `shownWhere` is the one rule for which issues a project shows, the
+ones (their counts and sparks by primary key, `withCounts`, as in the list); it reads every open issue seen in the 24 h. `shownWhere` is the one rule for which issues a project shows, the
 default environment included: the list and these counts both use it.
 
 ## API (session; `?project=` on each, `*` on the list only; any signed-in user)

@@ -29,6 +29,7 @@ export async function overviewOf(db: D1Database, w: { from: number; to: number }
   const attention = monitors.filter(needsAttention)
   return {
     window: w,
+    series: issues.series,
     projects: projects.map((p) => {
       const firing = attention.filter((m) => m.project.id === p.id && m.status.state === 'firing').length
       const error = attention.filter((m) => m.project.id === p.id && m.status.state === 'error').length

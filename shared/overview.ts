@@ -1,6 +1,6 @@
 // `GET /api/overview` (worker/overview.ts): is anything wrong, in any project? As the Worker sends it; the SPA and the
 // CLI read it too.
-import type { Issue } from './issues/api.ts'
+import type { IssueListItem, IssuesResponse } from './issues/api.ts'
 import type { MonitorSpec, MonitorStateName } from './monitors.ts'
 import type { ProjectRef } from './types.ts'
 
@@ -33,11 +33,13 @@ export type OverviewMonitor = Pick<MonitorSpec, 'name' | 'agg' | 'op' | 'thresho
   mutedUntil: number | null
 }
 
-/** An open issue that is new or regressed. */
-export type OverviewIssue = Issue & { project: ProjectRef; isNew: boolean }
+/** An open issue that is new or regressed, with its occurrences in the window (`spark`: per `series.stepMs`). */
+export type OverviewIssue = IssueListItem
 
 export type OverviewResponse = {
   window: { from: number; to: number }
+  /** the hours the issues' `spark` counts in */
+  series: IssuesResponse['series']
   /** false when ISSUES is off: nothing new is recorded */
   recording: boolean
   /** by name */
