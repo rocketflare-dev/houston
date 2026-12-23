@@ -176,7 +176,7 @@ errors before and after its `ts`. For product questions, `houston events --json`
    ```yaml
    - id: deploy
      run: npm run deploy                # the repo's own deploy step, given an id
-   - uses: rocketflare-dev/houston/actions/deploy@cli-v0.5.0
+   - uses: rocketflare-dev/houston/actions/deploy@cli-v0.6.0
      if: always() && steps.deploy.outcome != 'skipped'   # records a failed deploy, but not a job that never got to it
      with:
        url: https://<their houston server>
