@@ -130,6 +130,12 @@ export const GROUP_STATES = ['ok', 'firing', 'resolved', 'no_data'] as const
 export type GroupStateName = (typeof GROUP_STATES)[number]
 export type MonitorStateName = GroupStateName | 'error'
 
+/** The order of a list of every project's monitors: the firing ones first (a disabled one isn't), else as they came. */
+export function firingFirst<M extends { enabled: boolean; status: { state: MonitorStateName } }>(monitors: readonly M[]): M[] {
+  const firing = (m: M) => Number(m.enabled && m.status.state === 'firing')
+  return [...monitors].sort((a, b) => firing(b) - firing(a))
+}
+
 export type GroupState = {
   state: GroupStateName
   since: number

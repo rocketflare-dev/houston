@@ -1,11 +1,12 @@
 // The list page for dashboards and notebooks: houston's own (Default) first, then Mine and Others (with the creator),
-// a scope filter (All / This project / Cross-project; "This project" follows the switcher) and New (name + scope).
+// a scope filter (All / This project / Cross-project; "This project" follows the switcher, and is off with every project selected) and New (name + scope).
 import { useState } from 'react'
 import { ownerLabel, type CubeItemSummary } from '../../shared/cube-items'
 import { formatAgo, formatTime } from '../../shared/format'
+import { ALL_PROJECTS } from '../../shared/project-scope'
 import { api, errorText } from '../lib/api'
 import { createItem, itemHref, type ItemKind, type Lists } from '../lib/dashboards'
-import { useProjectParam } from '../lib/explorer'
+import { useProjectScope } from '../lib/project'
 import { navigate, onLinkClick, useSearch } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useSession } from '../store/session'
@@ -90,15 +91,15 @@ function Section({ title, count, children }: { title: string; count?: number; ch
   )
 }
 
-/** "New": a name and a scope (default the current project; or every project), then opens the new item. */
-function NewItem({ kind, project }: { kind: ItemKind; project: string | null }) {
+/** "New": a name and a scope (default the switcher's: a project, or every one), then opens the new item. */
+function NewItem({ kind, project, all }: { kind: ItemKind; project: string | null; all: boolean }) {
   const { projects } = useSession()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [scope, setScope] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
   const current = projects.find((p) => p.slug === project)
-  const chosen = scope || current?.id || ''
+  const chosen = scope || (all ? 'cross' : (current?.id ?? ''))
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
@@ -149,10 +150,12 @@ function NewItem({ kind, project }: { kind: ItemKind; project: string | null }) 
 }
 
 export function CubeItemList({ kind }: { kind: ItemKind }) {
-  const project = useProjectParam()
+  const selected = useProjectScope()
+  const every = selected === ALL_PROJECTS
+  const project = every ? null : selected
   const search = useSearch()
   const raw = new URLSearchParams(search).get('scope')
-  const scope: Scope = raw === 'project' || raw === 'cross' ? raw : 'all'
+  const scope: Scope = (raw === 'project' && !every) || raw === 'cross' ? raw : 'all'
   const setScope = (s: Scope) => {
     const p = new URLSearchParams(location.search)
     if (s === 'all') p.delete('scope')
@@ -171,12 +174,12 @@ export function CubeItemList({ kind }: { kind: ItemKind }) {
       <PageHeader title={title}>
         <div className="join" role="group" aria-label="Scope">
           {SCOPES.map((s) => (
-            <button key={s.id} type="button" className="btn btn-sm join-item" aria-pressed={scope === s.id} onClick={() => setScope(s.id)}>
+            <button key={s.id} type="button" className="btn btn-sm join-item" aria-pressed={scope === s.id} disabled={s.id === 'project' && every} title={s.id === 'project' && every ? 'All projects is selected: pick one at the top to see its own' : undefined} onClick={() => setScope(s.id)}>
               {s.label}
             </button>
           ))}
         </div>
-        <NewItem kind={kind} project={project} />
+        <NewItem kind={kind} project={project} all={every} />
       </PageHeader>
       <div className="text-muted flex min-h-7 flex-none items-center border-b border-base-300 bg-base-200 px-3 text-[12px]">
         {scope === 'project'

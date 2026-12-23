@@ -1,34 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { parseState, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../shared/query/url'
 import { resolveRange, type TimeRange } from '../../shared/query/ast'
 import { pickRange, rangeFromSearch, withRange } from '../../shared/query/range'
+import { useProjectParam } from './project'
 import { navigate, useSearch } from './router'
-import { useSession } from '../store/session'
 import { useTimeRange } from '../store/range'
-
-/**
- * Keeps `?project=` in the URL and the switcher in step: a link with a project opens that project; switching
- * project rewrites the URL (replace, so back doesn't flip projects). Returns the project slug to query.
- */
-export function useProjectParam(): string | null {
-  const search = useSearch()
-  const { current, projects, setCurrent } = useSession()
-  const fromUrl = new URLSearchParams(search).get('project')
-  const prev = useRef(current)
-  useEffect(() => {
-    // null → a slug is the project list arriving, not a switch
-    const switched = prev.current !== null && prev.current !== current
-    prev.current = current
-    if (!current || !projects.length) return
-    if (!switched && fromUrl && fromUrl !== current && projects.some((p) => p.slug === fromUrl)) return setCurrent(fromUrl)
-    if (fromUrl !== current) {
-      const p = new URLSearchParams(location.search)
-      p.set('project', current)
-      navigate(location.pathname + '?' + p.toString(), true)
-    }
-  }, [current, fromUrl, projects, setCurrent])
-  return current
-}
 
 /**
  * The page's time range: the URL's when it has one (remembered app-wide), else the remembered one, written into the

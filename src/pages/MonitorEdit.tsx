@@ -6,15 +6,15 @@ import { chartSpec as chartSpecOf, draftFromSearch, draftFromSpec, draftToSpec, 
 import { AggControls } from '../components/AggControls'
 import { FilterBar } from '../components/FilterBar'
 import { MonitorChart, StateBadge } from '../components/MonitorParts'
-import { PageHeader } from '../components/PageChrome'
-import { Empty, ErrorState, Loading } from '../components/States'
+import { PageHeader, useItemProject } from '../components/PageChrome'
+import { ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText, withProject } from '../lib/api'
-import { useProjectParam } from '../lib/explorer'
 import { type ChannelOption, type Monitor } from '../lib/monitors'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../shared/query/responses'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useSession } from '../store/session'
+import { monitorsHref, NoMonitor } from './Monitors'
 
 const HOURS = [1, 3, 6, 24]
 
@@ -31,21 +31,22 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 export function MonitorEdit({ id }: { id?: string }) {
-  const project = useProjectParam()
+  const { project, list } = useItemProject('monitor')
   const existing = useAsync(id && project ? JSON.stringify([project, id]) : null, (signal) => api<{ monitor: Monitor }>(withProject(`/monitors/${id}`, project!), { signal }))
-  if (!id) return <Editor key="new" project={project} initial={draftFromSearch(location.search)} />
+  if (!id) return <Editor key="new" project={project} list={list} initial={draftFromSearch(location.search)} />
   if (existing.error)
     return (
       <>
         <PageHeader title="Edit monitor" />
-        {existing.error instanceof ApiError && existing.error.status === 404 ? <Empty>No such monitor in this project.</Empty> : <ErrorState error={existing.error} onRetry={existing.reload} />}
+        {existing.error instanceof ApiError && existing.error.status === 404 ? <NoMonitor list={list} /> : <ErrorState error={existing.error} onRetry={existing.reload} />}
       </>
     )
   if (!existing.data) return <PageHeader title="Edit monitor" />
-  return <Editor key={id} project={project} monitor={existing.data.monitor} initial={draftFromSpec(existing.data.monitor)} />
+  return <Editor key={id} project={project} list={list} monitor={existing.data.monitor} initial={draftFromSpec(existing.data.monitor)} />
 }
 
-function Editor({ project, monitor, initial }: { project: string | null; monitor?: Monitor; initial: Draft }) {
+/** `list`: the project its list goes back to, or all of them. */
+function Editor({ project, list, monitor, initial }: { project: string | null; list: string | null; monitor?: Monitor; initial: Draft }) {
   const [d, setD] = useState<Draft>(initial)
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }))
   const [hours, setHours] = useState(3)
@@ -99,7 +100,7 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
     }
   }
 
-  const back = monitor ? `/monitors/${monitor.id}?project=${encodeURIComponent(project ?? '')}` : `/monitors?project=${encodeURIComponent(project ?? '')}`
+  const back = monitor ? `/monitors/${monitor.id}?project=${encodeURIComponent(project ?? '')}` : monitorsHref(list)
   const threshold = spec.threshold
   return (
     // not one big <form>: the FilterBar has its own search form inside, and forms can't nest
@@ -107,7 +108,7 @@ function Editor({ project, monitor, initial }: { project: string | null; monitor
       <PageHeader
         title={
           <>
-            <a href={`/monitors?project=${encodeURIComponent(project ?? '')}`} onClick={onLinkClick} className="text-muted link link-hover">
+            <a href={monitorsHref(list)} onClick={onLinkClick} className="text-muted link link-hover">
               Monitors
             </a>{' '}
             / {monitor ? monitor.name : 'New monitor'}

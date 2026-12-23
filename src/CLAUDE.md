@@ -12,7 +12,8 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   opens `/notebooks/:id?ask=<question>`; a Notebooks card lists the latest. An old
   Explorer link (`/?project=…&f=…`) is redirected to `/explorer` by `App.tsx` (`legacyExplorerRedirect`).
 - `Dashboards.tsx` (`/dashboards`) and `components/CubeItemList.tsx` (shared with notebooks): Default (houston's own),
-  Mine, Others (with owner); scope filter All / This project / Cross-project (`?scope=`); New (name + scope).
+  Mine, Others (with owner); scope filter All / This project / Cross-project (`?scope=`); New (name + scope). With All projects selected, This project
+  is off and New starts as cross-project.
 - `Dashboard.tsx` (`/dashboards/:id`, or `/dashboards/overview`): title Dashboards / name; the canvas is
   `components/DashboardCanvas.tsx` in a lazy chunk (drizzle-cube, recharts, react-grid-layout and its CSS stay out of
   the main bundle). It composes drizzle-cube's pieces (`DashboardProvider`, `DashboardFilterBar`,
@@ -76,13 +77,17 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   failure stays in that section), Resolve / Ignore / Reopen. `components/IssueParts.tsx`: status, tags, sparkline, and
   "View issue" in `RowDetail` and the span drawer: the id is worked out in the browser (`issueIdentity`, with the project's
   id, not its slug), so the issue may not exist and the page's not-found state says why.
+  With All projects selected, the list has a Project column (narrows to that project), links with the row's own slug,
+  an "Each project's default" environment (no `env` in the URL; `filters.env` null) and no alert settings (they are per
+  project).
 - `Services.tsx` (`/services`, after Issues in the rail): `/api/services` per window (the top bar's relative range, as `?window=`, up to 7d); error rates and log errors link to
   filtered Traces / Explorer.
 - `Tail.tsx` (`/tail`): `worker/lib/tail/CLAUDE.md`; client `lib/tail.ts` (`TailClient`, `useTail`) and `shared/tail.ts`.
   Newest on top; scrolling away or Pause holds new rows (≤ 5000) behind "N new · Jump to live"; the page keeps 1000;
   status line with connection state, reconnect countdown (1 s doubling to 30 s, jittered), rate, dropped. A reconnect's
   replay is de-duplicated against rows on the page. "Open in Explorer" goes back.
-- `Monitors.tsx`, `Monitor.tsx`, `MonitorEdit.tsx`, `Channels.tsx`: list (state, condition, last value, checked, mute),
+- `Monitors.tsx`, `Monitor.tsx`, `MonitorEdit.tsx`, `Channels.tsx`: list (state, condition, last value, checked, mute;
+  with All projects selected a Project column, and firing first: `firingFirst`),
   detail (value chart with threshold and recovery as dashed lines, per-group table, events), editor (the Explorer's
   FilterBar and AggControls with one "per" field, condition, live preview and Test now, channel picker; its Notify
   section links admins to `/settings/channels`), channels (`/settings/channels`, admins: add, edit, test, delete; what uses each: monitors, projects' issue alerts). `/monitors/new` takes the Explorer's query string. The form's state and its conversions (query string
@@ -111,15 +116,24 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 - `HistogramPanel` shades the last `SEARCH_LAG_MS` (`shared/freshness.ts`, 2 min) when the window reaches it: band,
   dashed edge, muted buckets, a note pointing to Tail.
 - `components/Shell.tsx`: the rail (nav, `ThemeSwitch`, account) and the header, two rows fixed above the scrolling
-  page. Row 1, the same on every page: the title (left), then the project switcher (`useSession`, localStorage
+  page. Row 1, the same on every page: the title (left), then the project switcher (All projects, then each; `useSession`, localStorage
   `hs:project`), the time picker and Refresh (+ Auto where the page offers it). Row 2: the page's toolbar, absent when
   the page has none. `components/PageChrome.tsx` is how a page fills them (state in `store/chrome.ts`): `<PageTitle>`,
   `<PageBar>` (portals; `below` for full-width strips such as the Explorer's Ask and filter rows), `<PageHeader>`
   (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Events, Issues, Services, dashboards,
   notebooks; off while a dashboard is edited), `useRefreshControl(run, autoSeconds?)`, `useProjectLock` (dashboards and
-  notebooks: the switcher shows the item's scope, read-only). Controls a page doesn't turn on stay in place, disabled with the reason.
-- `lib/explorer.ts`: `useProjectParam` (keeps `?project=` and the switcher in step: a link opens its project, switching
-  rewrites the URL), `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,
+  notebooks: the switcher shows the item's scope, read-only), `useItemProject` (one issue or monitor: its project and the
+  scope its list goes back to). Controls a page doesn't turn on stay in place, disabled with the reason.
+- The project (`shared/project-scope.ts`, `decideProject`, pure and tested): `App.tsx` lists the pages that look at one
+  (`PROJECT_PAGES`) as `list` (Issues, Monitors, Dashboards, Notebooks: one or `*`), `one` (Explorer, Traces, a trace,
+  Events, Services, Tail, New monitor) or `item` (an issue, a monitor, its editor), and wraps them in
+  `components/ProjectScope.tsx`. It keeps `?project=` and the switcher in step (a link opens its project, switching
+  rewrites the URL with replace) and, with All projects selected, shows `PickProject` instead of a `one` page. An item
+  opened with All selected keeps it: the switcher shows the item's project, read-only, and its breadcrumb goes back to
+  `?project=*`. An item whose URL names no project asks for it too, and puts the answer in the URL only.
+  Pages read the result from `lib/project.ts`: `useProjectScope` (a slug or `*`, list pages) or `useProjectParam` (a slug,
+  never `*`); null means no project yet.
+- `lib/explorer.ts`: `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,
   `errorText`. `lib/useAsync.ts`, `lib/facets.ts`, `lib/monitors.ts`, `lib/theme.ts`.
 - `States.tsx`: `Loading`, `Empty`, `ErrorState` (Basin `not_configured` gets its own wording, once per page).
 - `AskBar.tsx`: Ask (`worker/lib/ask/CLAUDE.md`). `LogoMark.tsx`: the tracking dish (`size` prop; ink in
@@ -129,6 +143,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 - The CSP (`public/_headers`, `worker/lib/security-headers.ts`) allows no inline script and nothing from another
   origin: scripts are files (the theme bootstrap is `public/theme-init.js`), images same-origin or `data:`. `npm run
   dev` doesn't apply `_headers` (Vite needs its inline preamble); check the CSP with `npx vite preview` after a build.
-- Every query API call needs `withProject()`; a missing project is a 400, not an empty result.
+- Every query API call needs `withProject()`; a missing project is a 400, not an empty result, and so is `*`
+  anywhere but the issue and monitor lists.
 - Metrics are charted only on dashboards (the cubes); the query pages are logs and spans.
 - No component tests: move logic worth testing into `shared/`.

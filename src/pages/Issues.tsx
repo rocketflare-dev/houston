@@ -3,6 +3,7 @@ import { assignSeries } from '../../shared/colors'
 import { formatAgo, formatCount, formatTime } from '../../shared/format'
 import { ANY_ENV, LIST_LIMIT_MAX, type IssuesResponse } from '../../shared/issues/api'
 import { envLabel, issueFilters, issueHref, issuesHref, issuesSearch, type IssueFilters } from '../../shared/issues/view'
+import { ALL_PROJECTS } from '../../shared/project-scope'
 import type { TimeRange } from '../../shared/query/ast'
 import { withRange } from '../../shared/query/range'
 import { IssueAlerts } from '../components/IssueAlerts'
@@ -12,9 +13,11 @@ import { Service } from '../components/Results'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { rangeLabel } from '../components/TimeRangePicker'
 import { api, withProject } from '../lib/api'
-import { useGlobalRange, useProjectParam } from '../lib/explorer'
+import { useGlobalRange } from '../lib/explorer'
+import { useProjectScope } from '../lib/project'
 import { navigate, onLinkClick, useSearch } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
+import { useSession } from '../store/session'
 
 const STATUSES: { id: IssueFilters['status']; label: string }[] = [
   { id: 'open', label: 'Open' },
@@ -23,14 +26,16 @@ const STATUSES: { id: IssueFilters['status']; label: string }[] = [
   { id: 'all', label: 'All' },
 ]
 
-/** Issues (errors grouped as they arrive) seen in the range, latest first. Filters live in the URL. */
+/** Issues (errors grouped as they arrive) seen in the range, latest first, of one project or of every one. Filters live in the URL. */
 export function Issues() {
-  const project = useProjectParam()
+  const project = useProjectScope()
   // keyed: one project's list never shows under another's name
   return <IssueList key={project} project={project} />
 }
 
 function IssueList({ project }: { project: string | null }) {
+  const all = project === ALL_PROJECTS
+  const projects = useSession((s) => s.projects)
   const search = useSearch()
   const range = useGlobalRange()
   const filters = issueFilters(search)
@@ -65,8 +70,8 @@ function IssueList({ project }: { project: string | null }) {
             ))}
           </select>
         </label>
-        <EnvFilter filters={filters} data={data} onChange={(env) => set({ env })} />
-        {project && (
+        <EnvFilter filters={filters} data={data} all={all} onChange={(env) => set({ env })} />
+        {project && !all && (
           <div className="ms-auto">
             <IssueAlerts project={project} envs={(data?.envs ?? []).filter((e) => e !== null)} recording={data?.recording ?? true} />
           </div>
@@ -79,7 +84,13 @@ function IssueList({ project }: { project: string | null }) {
       )}
       {data?.capacity.full && (
         <Notice>
-          This project is full: it holds {data.capacity.issues.toLocaleString('en')} issues, the most it can. Known issues keep updating, but new errors are not recorded as issues. Logs and traces are stored as usual.
+          {all ? (
+            <>
+              Full, with {data.capacity.max.toLocaleString('en')} issues (the most a project can hold): {data.capacity.fullProjects.map((slug) => projects.find((p) => p.slug === slug)?.name ?? slug).join(', ')}.
+            </>
+          ) : (
+            <>This project is full: it holds {data.capacity.issues.toLocaleString('en')} issues, the most it can.</>
+          )} Known issues keep updating, but new errors are not recorded as issues. Logs and traces are stored as usual.
         </Notice>
       )}
       {data?.truncated && <Notice>More issues match than the {issues.length} seen last, shown here. Narrow the filters or the time range to see the others.</Notice>}
@@ -91,7 +102,8 @@ function IssueList({ project }: { project: string | null }) {
               {issues.length}
               {data.truncated && '+'}
             </span>{' '}
-            {data.filters.status === 'all' ? '' : data.filters.status} issue{issues.length === 1 ? '' : 's'} · {data.filters.service ?? 'all services'} · {data.filters.env === ANY_ENV ? 'every environment' : data.filters.env || 'no environment'}
+            {data.filters.status === 'all' ? '' : data.filters.status} issue{issues.length === 1 ? '' : 's'} · {data.filters.service ?? 'all services'} · {data.filters.env === null ? 'each project’s default environment' : data.filters.env === ANY_ENV ? 'every environment' : data.filters.env || 'no environment'}
+            {all && ' · all projects'}
           </span>
         )}
         <span className="ms-auto">Counts are estimates, kept by the hour.</span>
@@ -102,12 +114,13 @@ function IssueList({ project }: { project: string | null }) {
         ) : !data ? (
           list.loading ? <Loading /> : <Empty>Pick a project.</Empty>
         ) : !issues.length ? (
-          data.capacity.issues ? <NoMatch data={data} filters={filters} range={range} project={project} /> : <NoIssues recording={data.recording} />
+          data.capacity.issues ? <NoMatch data={data} filters={filters} range={range} project={project} /> : <NoIssues recording={data.recording} all={all} />
         ) : (
           <table className="table-dense" aria-label="Issues">
             <thead>
               <tr>
                 <th scope="col">Issue</th>
+                {all && <th scope="col">Project</th>}
                 {data.filters.status === 'all' && <th scope="col">Status</th>}
                 <th scope="col">Service</th>
                 <th scope="col">Env</th>
@@ -124,7 +137,7 @@ function IssueList({ project }: { project: string | null }) {
                 <tr key={i.id}>
                   <td className="w-full max-w-0 min-w-72">
                     <div className="flex min-w-0 items-center gap-2">
-                      <a className="link link-hover truncate font-medium" href={issueHref(i.id, { project, range })} onClick={onLinkClick} title={i.title}>
+                      <a className="link link-hover truncate font-medium" href={issueHref(i.id, { project: i.project.slug, range })} onClick={onLinkClick} title={i.title}>
                         {i.title}
                       </a>
                       <IssueTags issue={i} />
@@ -133,6 +146,13 @@ function IssueList({ project }: { project: string | null }) {
                       {i.culprit ?? (i.kind === 'log' ? 'error log' : 'no stack frame of your own code')}
                     </div>
                   </td>
+                  {all && (
+                    <td className="max-w-40 truncate">
+                      <a className="link link-hover" href={issuesHref({ project: i.project.slug, filters, range })} onClick={onLinkClick} title={`Only ${i.project.name}`}>
+                        {i.project.name}
+                      </a>
+                    </td>
+                  )}
                   {data.filters.status === 'all' && (
                     <td>
                       <IssueStatusBadge status={i.status} />
@@ -176,22 +196,27 @@ const Notice = ({ children }: { children: ReactNode }) => (
 /** A link's value stays pickable when the project has no issue with it. */
 const withCurrent = (all: string[], current: string | undefined) => (current && !all.includes(current) ? [current, ...all] : all)
 
-/** Shows the environment the server applied; a link without one gets its default (production, when there is any). */
-function EnvFilter({ filters, data, onChange }: { filters: IssueFilters; data: IssuesResponse | undefined; onChange(env: string): void }) {
-  const applied = filters.env ?? data?.filters.env ?? undefined
+/** An option's value: any text is an environment's name, the empty one included, so undefined needs its own. */
+const envValue = (env: string | undefined) => (env === undefined ? '' : `=${env}`)
+
+/** Shows the environment the server applied; a link without one gets its default (production, when there is any), which
+ *  with every project (`all`) differs by project, so it is a choice of its own: no `env` in the URL. */
+function EnvFilter({ filters, data, all, onChange }: { filters: IssueFilters; data: IssuesResponse | undefined; all: boolean; onChange(env: string | undefined): void }) {
+  const applied = all ? filters.env : (filters.env ?? data?.filters.env ?? undefined)
   const named = withCurrent((data?.envs ?? []).filter((e) => e !== null), applied === ANY_ENV ? undefined : applied)
   return (
     <label className="text-muted flex items-center gap-2 text-[12px]">
       Environment
-      <select className="select select-sm w-auto max-w-56" value={applied ?? ''} disabled={applied === undefined} onChange={(e) => onChange(e.target.value)}>
-        {applied === undefined && <option value="">…</option>}
-        <option value={ANY_ENV}>Every environment</option>
+      <select className="select select-sm w-auto max-w-56" value={envValue(applied)} disabled={applied === undefined && !all} onChange={(e) => onChange(e.target.value ? e.target.value.slice(1) : undefined)}>
+        {applied === undefined && !all && <option value="">…</option>}
+        {all && <option value="">Each project’s default</option>}
+        <option value={envValue(ANY_ENV)}>Every environment</option>
         {named.map((e) => (
-          <option key={e} value={e}>
+          <option key={e} value={envValue(e)}>
             {e}
           </option>
         ))}
-        {applied !== undefined && (applied === '' || data?.envs.includes(null)) && <option value="">(none)</option>}
+        {(all || applied !== undefined) && (applied === '' || data?.envs.includes(null)) && <option value={envValue('')}>(none)</option>}
       </select>
     </label>
   )
@@ -210,7 +235,7 @@ function NoMatch({ data, filters, range, project }: { data: IssuesResponse; filt
     <Empty>
       <p>
         No {f.status === 'all' ? '' : `${f.status} `}issue{f.service && <> in {f.service}</>}
-        {f.env !== ANY_ENV && (f.env ? <> in the environment {f.env}</> : ' without an environment')} was seen in this time range ({rangeLabel(range).toLowerCase()}). The project has {data.capacity.issues.toLocaleString('en')} in all.
+        {f.env === null ? ' in any project’s default environment' : f.env !== ANY_ENV && (f.env ? <> in the environment {f.env}</> : ' without an environment')} was seen in this time range ({rangeLabel(range).toLowerCase()}). {project === ALL_PROJECTS ? 'All projects together have' : 'The project has'} {data.capacity.issues.toLocaleString('en')} in all.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {!('last' in range && range.last === week.last) && link('Look at the last 7 days', issuesHref({ project, filters, range: week }))}
@@ -220,11 +245,12 @@ function NoMatch({ data, filters, range, project }: { data: IssuesResponse; filt
   )
 }
 
-function NoIssues({ recording }: { recording: boolean }) {
-  if (!recording) return <Empty>No issues were recorded in this project.</Empty>
+function NoIssues({ recording, all }: { recording: boolean; all: boolean }) {
+  const where = all ? 'any project' : 'this project'
+  if (!recording) return <Empty>No issues were recorded in {where}.</Empty>
   return (
     <Empty>
-      <p>No issues recorded in this project yet. An error becomes one when it arrives as an exception on a failed span, or as an ERROR or FATAL log:</p>
+      <p>No issues recorded in {where} yet. An error becomes one when it arrives as an exception on a failed span, or as an ERROR or FATAL log:</p>
       <pre className="panel mt-3 inline-block max-w-full overflow-x-auto px-3 py-2 text-start font-mono text-[12px]">
         {`span.recordException(err)
 span.setStatus({ code: SpanStatusCode.ERROR })

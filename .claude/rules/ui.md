@@ -45,17 +45,23 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
 - `src/lib/router.ts`: `parse(path)` → a `Route` union, `navigate(path, replace?)`, `onLinkClick` on every in-app
   `<a href>` (plain left clicks only, so modified clicks open tabs), `useRoute()`, `useSearch()`. A new page is a
   `Route` case, a `parse` rule and a case in `App.tsx`; admin-only pages go in `ADMIN_ONLY`.
-- zustand stores in `src/store/`: `session` (user, projects, current project in localStorage `hs:project`) and `theme`.
+- zustand stores in `src/store/`: `session` (user, projects, the switcher's selection in localStorage `hs:project`: a
+  slug or `*`, every project) and `theme`.
   Keep server data out of stores: pages fetch with `useAsync(key, fn)` (`src/lib/useAsync.ts`, aborts on key change).
 - Query state lives in the URL, not in component state: `shared/query/url.ts` reads and writes it, so a search is
-  shareable and back/forward replays it. `useProjectParam` keeps `?project=` and the switcher in step; every API call
-  for a query route goes through `withProject()` (`src/lib/api.ts`).
+  shareable and back/forward replays it. Every API call for a query route goes through `withProject()`
+  (`src/lib/api.ts`).
+- A page that looks at a project is listed in `PROJECT_PAGES` (`App.tsx`) as `list`, `one` or `item`, which keeps
+  `?project=` and the switcher in step around it (`src/CLAUDE.md`). It reads its project with `useProjectParam` (never
+  `*`), or `useProjectScope` on a list that supports every project; never `useSession().current`. In a list of every
+  project, links and actions use the row's own slug, never `*`.
 
 ## Page chrome
 - The Shell owns the header (`src/CLAUDE.md` → `components/Shell.tsx`): row 1 is the same on every page (title;
   project, time range, Refresh), row 2 is the page's toolbar. A new page uses `<PageTitle>` and `<PageBar>` (or
   `<PageHeader>`) from `components/PageChrome.tsx` and the `useTimeControl` / `useRefreshControl` / `useProjectLock`
-  hooks; it never renders its own header bar and never places the project switcher or a time picker itself.
+  hooks (`useItemProject` on one issue's or monitor's page); it never renders its own header bar and
+  never places the project switcher or a time picker itself.
 - Controls that don't apply stay where they are, disabled with a `title` saying why; nothing moves between pages.
 - The rail's nav is grouped (`NAV` in `Shell.tsx`): Home on its own, then Analysis (Dashboards, Notebooks),
   Observability (Explorer, Traces, Events, Issues, Services, Tail, Monitors), then Admin (Settings, for everyone: the heading balances

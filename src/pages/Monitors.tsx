@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import { conditionText, formatValue } from '../../shared/monitors'
+import { conditionText, firingFirst, formatValue } from '../../shared/monitors'
 import { formatAgo, formatTime } from '../../shared/format'
+import { ALL_PROJECTS } from '../../shared/project-scope'
 import { StateBadge } from '../components/MonitorParts'
 import { Popover } from '../components/Popover'
 import { PageHeader, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, errorText, withProject } from '../lib/api'
-import { useProjectParam } from '../lib/explorer'
-import { isMuted, mutedForever, type Monitor } from '../lib/monitors'
+import { isMuted, mutedForever, type Monitor, type ProjectMonitor } from '../lib/monitors'
+import { useProjectScope } from '../lib/project'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 
@@ -23,18 +24,45 @@ export function useTick(ms: number) {
 
 export const monitorHref = (m: Pick<Monitor, 'id'>, project: string | null) => `/monitors/${m.id}?project=${encodeURIComponent(project ?? '')}`
 
+/** The list, of one project or of all of them. */
+export const monitorsHref = (scope: string | null) => `/monitors?project=${encodeURIComponent(scope ?? '')}`
+
+export function NoMonitor({ list }: { list: string | null }) {
+  return (
+    <Empty>
+      No such monitor in this project.
+      {list === ALL_PROJECTS && (
+        <>
+          {' '}
+          <a className="link" href={monitorsHref(list)} onClick={onLinkClick}>
+            Monitors of all projects
+          </a>
+        </>
+      )}
+    </Empty>
+  )
+}
+
+/** Monitors of one project, by name, or of every one, firing first. */
 export function Monitors() {
-  const project = useProjectParam()
+  const project = useProjectScope()
+  // keyed: one project's list never shows under another's name
+  return <MonitorList key={project} project={project} />
+}
+
+function MonitorList({ project }: { project: string | null }) {
+  const all = project === ALL_PROJECTS
   const tick = useTick(30_000)
-  const list = useAsync(project ? `monitors|${project}|${tick}` : null, (signal) => api<{ monitors: Monitor[] }>(withProject('/monitors', project!), { signal }))
+  const list = useAsync(project ? `monitors|${project}|${tick}` : null, (signal) => api<{ monitors: ProjectMonitor[] }>(withProject('/monitors', project!), { signal }))
   useRefreshControl(list.reload)
-  const monitors = list.data?.monitors ?? []
+  const listed = list.data?.monitors ?? []
+  const monitors = all ? firingFirst(listed) : listed
   const firing = monitors.filter((m) => m.enabled && m.status.state === 'firing').length
 
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Monitors">
-        <a className="btn btn-sm btn-primary" href={`/monitors/new${project ? `?project=${encodeURIComponent(project)}` : ''}`} onClick={onLinkClick}>
+        <a className="btn btn-sm btn-primary" href={`/monitors/new${project && !all ? `?project=${encodeURIComponent(project)}` : ''}`} onClick={onLinkClick}>
           New monitor
         </a>
       </PageHeader>
@@ -42,6 +70,7 @@ export function Monitors() {
         <div className="text-muted flex min-h-7 flex-none flex-wrap items-center gap-x-3 gap-y-0.5 py-1 border-b border-base-300 bg-base-200 px-3 text-[12px]">
           <span>
             <span className="text-base-content font-mono">{monitors.length}</span> monitor{monitors.length === 1 ? '' : 's'}
+            {all && ' in all projects'}
           </span>
           {firing > 0 && <span className="tone-error">{firing} firing</span>}
           <span className="ms-auto">Checked every minute or so; each check covers a window ending 3 minutes ago.</span>
@@ -54,8 +83,8 @@ export function Monitors() {
           list.loading ? <Loading /> : <Empty>Pick a project.</Empty>
         ) : !monitors.length ? (
           <Empty>
-            No monitors in this project yet. Create one here, or from a query in the{' '}
-            <a className="link" href={`/explorer?project=${encodeURIComponent(project ?? '')}`} onClick={onLinkClick}>
+            No monitors in {all ? 'any' : 'this'} project yet. Create one here, or from a query in the{' '}
+            <a className="link" href={all ? '/explorer' : `/explorer?project=${encodeURIComponent(project ?? '')}`} onClick={onLinkClick}>
               Explorer
             </a>{' '}
             (Create monitor).
@@ -68,6 +97,7 @@ export function Monitors() {
                   State
                 </th>
                 <th scope="col">Name</th>
+                {all && <th scope="col">Project</th>}
                 <th scope="col">Condition</th>
                 <th scope="col" className="w-28 text-end">
                   Last value
@@ -80,22 +110,29 @@ export function Monitors() {
             </thead>
             <tbody>
               {monitors.map((m) => (
-                <tr key={m.id} className="row-select" tabIndex={0} onClick={() => navigate(monitorHref(m, project))} onKeyDown={(e) => e.key === 'Enter' && navigate(monitorHref(m, project))}>
+                <tr key={m.id} className="row-select" tabIndex={0} onClick={() => navigate(monitorHref(m, m.project.slug))} onKeyDown={(e) => e.key === 'Enter' && navigate(monitorHref(m, m.project.slug))}>
                   <td>
                     <StateBadge state={m.status.state} evaluated={m.status.lastEvalAt !== null} enabled={m.enabled} />
                   </td>
                   <td className="max-w-80 truncate">
-                    <a href={monitorHref(m, project)} onClick={(e) => (e.stopPropagation(), onLinkClick(e))} className="link link-hover">
+                    <a href={monitorHref(m, m.project.slug)} onClick={(e) => (e.stopPropagation(), onLinkClick(e))} className="link link-hover">
                       {m.name}
                     </a>
                   </td>
+                  {all && (
+                    <td className="max-w-40 truncate">
+                      <a href={monitorsHref(m.project.slug)} onClick={(e) => (e.stopPropagation(), onLinkClick(e))} className="link link-hover" title={`Only ${m.project.name}`}>
+                        {m.project.name}
+                      </a>
+                    </td>
+                  )}
                   <td className="text-muted max-w-96 truncate font-mono text-[12px]">{conditionText(m)}</td>
                   <td className="text-end font-mono">{formatValue(m.agg, m.status.lastValue)}</td>
                   <td className="font-mono text-[12px]" title={m.status.lastEvalAt ? formatTime(m.status.lastEvalAt, { date: true }) : undefined}>
                     {m.status.lastEvalAt ? formatAgo(m.status.lastEvalAt) : '–'}
                   </td>
                   <td className="text-end" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                    <MuteButton monitor={m} project={project} onChange={list.reload} />
+                    <MuteButton monitor={m} project={m.project.slug} onChange={list.reload} />
                   </td>
                 </tr>
               ))}

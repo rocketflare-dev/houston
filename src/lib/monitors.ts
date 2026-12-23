@@ -1,3 +1,4 @@
+import type { ProjectRef } from '../../shared/types'
 import type { GroupStateName, MonitorSpec, MonitorSpecInput, MonitorStateName } from '../../shared/monitors'
 
 export type MonitorStatus = {
@@ -12,6 +13,8 @@ export type MonitorStatus = {
   lastError: string | null
 }
 export type Monitor = MonitorSpec & { id: string; projectId: string; mutedUntil: number | null; createdAt: number; updatedAt: number; status: MonitorStatus }
+/** In a list: with its project, as `?project=*` lists every one's. */
+export type ProjectMonitor = Monitor & { project: ProjectRef }
 export type MonitorGroup = { key: string; state: GroupStateName; since: number; value: number | null; open: boolean; notifiedAt: number | null; seenAt: number }
 export type AlertEvent = { id: number; group: string | null; at: number; from: string | null; to: string; value: number | null; threshold: number; windowFrom: number; windowTo: number; notice: string | null; error: string | null }
 export type ChannelOption = { id: string; name: string; kind: 'email' | 'slack'; summary: string }

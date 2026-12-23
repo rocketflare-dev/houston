@@ -3,12 +3,13 @@
 // Existing list routes only. Old Explorer links (/?<state>) are redirected before this renders (App.tsx).
 import type { ReactNode } from 'react'
 import { formatAgo } from '../../shared/format'
+import { ALL_PROJECTS } from '../../shared/project-scope'
 import { PageHeader } from '../components/PageChrome'
 import { ScopeBadge } from '../components/CubeItemList'
 import { HomeAsk } from '../components/HomeAsk'
 import { api, errorText, withProject } from '../lib/api'
 import { itemHref, type Lists } from '../lib/dashboards'
-import type { Monitor } from '../lib/monitors'
+import type { ProjectMonitor } from '../lib/monitors'
 import { onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useSession } from '../store/session'
@@ -92,10 +93,10 @@ function Notebooks() {
 
 function Monitors() {
   const { current, projects } = useSession()
-  const r = useAsync(current ? `home|monitors|${current}` : null, (signal) => api<{ monitors: Monitor[] }>(withProject('/monitors', current!), { signal }))
+  const r = useAsync(current ? `home|monitors|${current}` : null, (signal) => api<{ monitors: ProjectMonitor[] }>(withProject('/monitors', current!), { signal }))
   const list = r.data?.monitors ?? []
   const firing = list.filter((m) => m.enabled && m.status.state === 'firing')
-  const name = projects.find((p) => p.slug === current)?.name ?? current
+  const name = current === ALL_PROJECTS ? 'all projects' : projects.find((p) => p.slug === current)?.name ?? current
   const href = `/monitors?project=${encodeURIComponent(current ?? '')}`
   return (
     <Card title="Monitors" action={current && <a href={href} onClick={onLinkClick} className="link link-hover text-[12px]">All monitors</a>}>
@@ -113,7 +114,7 @@ function Monitors() {
             note={`${list.length} monitor${list.length === 1 ? '' : 's'} in ${name}`}
           />
           {firing.slice(0, RECENT).map((m) => (
-            <Row key={m.id} href={`/monitors/${m.id}?project=${encodeURIComponent(current)}`} label={m.name} extra={<span className="tone-error text-[12px]">firing</span>} />
+            <Row key={m.id} href={`/monitors/${m.id}?project=${encodeURIComponent(m.project.slug)}`} label={m.name} extra={<span className="tone-error text-[12px]">firing</span>} />
           ))}
         </>
       )}

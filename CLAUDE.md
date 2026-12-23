@@ -72,7 +72,8 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `/issues` (`?status=&service=&env=`), `/issues/:id` (32 hex characters), `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
   `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/cli` (confirms `houston login`: the user types the code),
-  `/login`, `/auth/verify`. Settings (`/settings` opens `/settings/account`), with their own nav
+  `/login`, `/auth/verify`. `?project=<slug>` selects that project; `?project=*` is every project on `/issues`, `/monitors`,
+  `/dashboards` and `/notebooks`, and the other project pages ask for one (`shared/project-scope.ts`). Settings (`/settings` opens `/settings/account`), with their own nav
   (`components/SettingsLayout.tsx`): `/settings/account` (your CLI sessions); admin only (others are sent to
   `/settings/account`): `/settings/users`, `/settings/projects`, `/settings/projects/:slug` (settings and keys),
   `/settings/channels` (notification channels). The old `/account`, `/admin`, `/admin/users`, `/projects`,

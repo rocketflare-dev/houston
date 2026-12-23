@@ -1,4 +1,5 @@
 import { useCallback, useEffect, type ReactNode } from 'react'
+import { ALL_PROJECTS } from '../../shared/project-scope'
 import { navigate, onLinkClick, type Route } from '../lib/router'
 import { useSession } from '../store/session'
 import { useChrome } from '../store/chrome'
@@ -77,8 +78,8 @@ function GlobalControls({ route }: { route: Route }) {
             {project.label}
           </span>
         ) : (
-          <select className="select select-sm w-44" value={current ?? ''} onChange={(e) => setCurrent(e.target.value)} disabled={!projects.length}>
-            {!projects.length && <option value="">No projects</option>}
+          <select className="select select-sm w-44" value={projects.length ? (current ?? '') : ''} onChange={(e) => setCurrent(e.target.value)} disabled={!projects.length}>
+            {projects.length ? <option value={ALL_PROJECTS}>All projects</option> : <option value="">No projects</option>}
             {projects.map((p) => (
               <option key={p.id} value={p.slug}>
                 {p.name}
