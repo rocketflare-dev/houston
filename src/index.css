@@ -425,6 +425,20 @@ textarea::placeholder,
   border-inline-start: 1px solid var(--color-base-300);
 }
 
+/* an issue's page: its text beside samples, versions and deploys, which wrap under it when there is no room */
+.issue-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+.issue-split > :first-child {
+  flex: 999 1 28rem;
+}
+.issue-split > :last-child {
+  flex: 1 1 24rem;
+  box-shadow: -1px 0 0 var(--color-base-300);
+}
+
 /* the span type legend: one toggle per type present */
 .type-legend button[aria-pressed="true"] {
   background: var(--surface-active);

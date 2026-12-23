@@ -2,7 +2,7 @@
 
 `houston` does from a terminal what the app does in a browser: search logs and spans, aggregate, chart, follow traces,
 tail live, run `ask`, query the cubes (metrics, rollups across projects), manage dashboards and notebooks and ask a
-notebook, manage saved queries, monitors and channels, and (for admins) projects, keys and users. Every API
+notebook, triage issues, manage saved queries, monitors and channels, and (for admins) projects, keys and users. Every API
 route has a command; the rule is enforced by a test (see "For contributors" below).
 
 ## Install
@@ -184,6 +184,38 @@ error ends with exit 5.
 
 Dashboards and notebooks are shared: everyone can open, edit and delete any of them; the owner only splits the list
 into Mine and Others. A project one shows that project only; a cross-project one covers all of them.
+
+## Issues
+
+```sh
+houston issues list                                          # open, seen in the last 24 h, in production
+houston issues list --status all --env '*' --since 7d
+houston issues get <id>                                      # latest message and stack, versions, counts, sample traces
+houston issues resolve <id>
+houston issues ignore <id>                                   # for good; still counted
+houston issues reopen <id>
+houston issues alerts                                        # the project's alert settings
+houston issues alerts --channel <id> --env production        # only the flags given change
+houston issues alerts --no-channel                           # off
+```
+
+An issue is an error grouped over its occurrences ([what makes one](sending-data.md#errors)), kept apart by service and
+environment. Counts are estimates.
+
+- `list` shows the issues seen in the window (`--since`, or `--from` / `--to`; at most 30 days), latest first.
+  `--status` is `open` (default), `resolved`, `ignored` or `all`; `--limit` 50 by default, at most 200. Without `--env` it shows
+  `production` when the project has it, else every environment; `--env '*'` is every one and `--env ''` the issues sent
+  without one. The line on stderr says what was applied, and whether the project is full (5,000 issues: new ones are
+  not recorded) or issues are off on the server.
+- Flags: `new` (first seen in the window), `regressed` (open again after it was resolved) and `still occurring in
+  <version>` (resolved, seen since in a version it was known in).
+- A resolved issue reopens by itself when it is seen in a version it wasn't seen in before, or without a version.
+- `alerts` sets the channels (`--channel <id...>`, `--no-channel`), whether new error logs without an exception count
+  too (`--logs`, `--no-logs`; exceptions only by default) and the environment (`--env`, `--all-envs`). Without channels
+  alerts are off. What is sent, and when: [sending-data.md](sending-data.md#alerts-on-issues). Channel ids:
+  `houston channels list`; `--details` (admins) says how many monitors and projects' issue alerts use each.
+- Counts are kept for 30 days, issues until they haven't been seen for 90.
+- `list` and `get` take `--url`.
 
 ## Saved queries, monitors and channels
 

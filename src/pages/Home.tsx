@@ -19,6 +19,7 @@ const EXPLORE = [
   { href: '/explorer', label: 'Explorer', note: 'Search logs and spans, aggregate, save queries' },
   { href: '/traces', label: 'Traces', note: 'Requests end to end, slowest and failing first' },
   { href: '/events', label: 'Events', note: 'Orders, sign-ups, deploys: what happened, how often, for whom' },
+  { href: '/issues', label: 'Issues', note: 'Errors grouped: which are new, which came back, which are fixed' },
   { href: '/services', label: 'Services', note: 'Rate, errors and latency per service' },
   { href: '/tail', label: 'Live tail', note: 'Logs and spans as they arrive' },
 ]

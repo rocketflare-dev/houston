@@ -7,7 +7,7 @@ paths:
 # API Patterns
 
 `worker/index.ts` builds `app` (`new Hono<AppEnv>().basePath('/api')`), mounts the route files and exports the Worker
-(`fetch` sends `/v1/*` to the separate `ingest` app, everything else to `app`; `scheduled` runs the monitors) and the
+(`fetch` sends `/v1/*` to the separate `ingest` app, everything else to `app`; `scheduled` runs the monitors, and issue alerts and pruning) and the
 `Tail` class. Route map and mount order: `worker/CLAUDE.md`.
 
 ## Every route ships with its CLI command
@@ -29,7 +29,7 @@ reports the gap as soon as you save a file under `worker/`; `npm test` fails on 
 - Ingest (`/v1/*`) is outside all of this: project API key (`projectForKey`), no session, no CSRF check.
 
 ## Project scope
-Query, monitor and tail routes take `?project=<id or slug>`, resolved by middleware in the router file with
+Query, monitor, issue and tail routes take `?project=<id or slug>`, resolved by middleware in the router file with
 `getProject` and set as `c.get('projectId')`: missing `400 project_required`, unknown `404 project_not_found`. Never
 take a project id from a body. Projects are shared by every signed-in user; only settings and keys are admin only.
 The exception is `/api/cube/*` (`worker/cube.ts`): drizzle-cube's client appends paths to one base URL, so scope travels
@@ -50,7 +50,7 @@ Dashboards and notebooks (`worker/dashboards.ts`) are not project routes: their 
 - Success bodies are named objects (`{ projects }`, `{ rows, meta }`, `{ monitor }`), `201` on create.
 - Bodies: `await c.req.json().catch(() => ({}))`, then validate by hand or with the zod schema from `shared/`.
 - Secrets never leave in a response: Slack URLs are write-only, keys and tokens are shown once on create.
-- Work after the response (emails, `query_stats`, `ingest_stats`, tail forwarding) goes in `c.executionCtx.waitUntil`
+- Work after the response (emails, `query_stats`, `ingest_stats`, tail forwarding, issues) goes in `c.executionCtx.waitUntil`
   with its own `.catch` that logs.
 
 ## Route tests (`worker/lib/*-routes.test.ts`)

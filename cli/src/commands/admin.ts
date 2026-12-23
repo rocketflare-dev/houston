@@ -46,7 +46,7 @@ const userTable = (users: AdminUser[]) =>
     { header: 'ID', value: (u) => u.id },
   ])
 
-type Channel = { id: string; name: string; kind: 'email' | 'slack'; summary?: string; config?: { kind: 'email'; to: string[] } | { kind: 'slack'; url: string }; monitors?: number }
+type Channel = { id: string; name: string; kind: 'email' | 'slack'; summary?: string; config?: { kind: 'email'; to: string[] } | { kind: 'slack'; url: string }; monitors?: number; issueProjects?: number }
 
 /** The channel body from flags (whole: PUT replaces), keeping what isn't given from `old`. */
 function channelBody(o: { name?: string; email?: string; slack?: string }, old?: Channel) {
@@ -179,11 +179,11 @@ export function registerAdmin(program: Command) {
   userAction('enable', 'let a disabled user sign in again', (ctx, u) => ctx.api().request('POST', `/api/admin/users/${enc(u.id)}/enable`, { body: {} }), 'Enabled')
   userAction('delete', 'delete a user', (ctx, u) => ctx.api().request('DELETE', `/api/admin/users/${enc(u.id)}`), 'Deleted')
 
-  const channels = program.command('channels').description('where monitors send alerts (list for everyone; writes admin)')
+  const channels = program.command('channels').description('where monitors and issue alerts are sent (list for everyone; writes admin)')
   channels
     .command('list')
     .description('list channels')
-    .option('--details', 'admin view: addresses, masked webhooks, monitor counts')
+    .option('--details', 'admin view: addresses, masked webhooks, and how many monitors and projects’ issue alerts use each')
     .action(
       act(async (ctx, o: { details?: boolean }) => {
         const r = await ctx.api().request<{ channels: Channel[] }>('GET', o.details ? '/api/admin/channels' : '/api/channels')
@@ -192,6 +192,7 @@ export function registerAdmin(program: Command) {
           { header: 'NAME', value: (c) => c.name },
           { header: 'KIND', value: (c) => c.kind ?? c.config?.kind },
           { header: o.details ? 'TO' : 'SUMMARY', value: (c) => (c.config ? (c.config.kind === 'email' ? c.config.to.join(', ') : c.config.url) : c.summary) },
+          ...(o.details ? [{ header: 'MONITORS', value: (c: Channel) => String(c.monitors ?? 0), right: true }, { header: 'ISSUE ALERTS', value: (c: Channel) => String(c.issueProjects ?? 0), right: true }] : []),
         ], 'No channels.'))
       }),
     )

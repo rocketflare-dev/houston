@@ -1,6 +1,6 @@
 ---
 name: houston
-description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, find what's failing in production, look at a slow endpoint, follow a trace, tail live logs or spans, check a deploy, set up a repo or CI workflow to record its deploys in houston, send events, create or check monitors and alerts, chart metrics or compare numbers across projects, read or edit dashboards and notebooks, ask a notebook a question, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
+description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, list or triage issues (grouped errors), find what's failing in production, look at a slow endpoint, follow a trace, tail live logs or spans, check a deploy, set up a repo or CI workflow to record its deploys in houston, send events, create or check monitors and alerts, chart metrics or compare numbers across projects, read or edit dashboards and notebooks, ask a notebook a question, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
 ---
 
 # houston CLI
@@ -86,6 +86,10 @@ houston tail [filters] --signal logs|spans --for 30s --count 50 --json   # live 
 houston ask "slow checkout requests in the last hour" --json            # proposes a query; add --run
 houston saved list|save|run|update|delete
 houston monitors list|get|create|edit|delete|mute|unmute|test|events|series
+houston issues list [--status open|resolved|ignored|all] [--env '*'] [--service <svc>] --since 24h --json   # errors, grouped
+houston issues get <id> --json                              # latest message and stack, versions, sample trace ids
+houston issues resolve|reopen|ignore <id>                   # triage: only when asked to
+houston issues alerts [--channel <id>|--no-channel] [--logs|--no-logs] [--env <env>|--all-envs]   # no flags: shows them; no channels = off
 houston events [name] [filters…] --since 24h --json          # event names with counts, or one event's occurrences
 houston send logs|events|spans|metrics …                    # one test record, with an ingest key
 houston deploy --service <svc> --env <env> [--status failed]  # record a deploy (CI; ingest key from the environment)
@@ -102,7 +106,11 @@ Every search command takes `--url`, which prints the browser link for the same q
 ## Recipes
 
 **What's failing in production right now?**
+Start with the issues: errors already grouped, with `isNew` and `regressed`. They cost no scan, and default to
+`production`; `filters` in the answer says what was applied. Counts are estimates.
 ```sh
+houston issues list --since 24h --json
+houston issues get <id> --json                               # then: houston trace <samples[].traceId> --ts <its ts> --json
 houston services --window 1h --json
 houston count 'severity=ERROR,FATAL' --by service --since 1h --json
 houston logs 'severity=ERROR,FATAL' service=<worst> --since 15m --limit 20 --fields ts,body,trace_id --json
@@ -195,4 +203,4 @@ If nothing arrives, check the exporter's endpoint (`<server>/v1/logs|traces|metr
 - Don't pull thousands of rows to count them: use `count` or `agg`.
 - Don't print tokens or ingest keys, or put them in files, commits or command lines that get logged. Read them from
   the environment.
-- Don't create or edit monitors, channels, users or keys unless asked to. Admin commands change shared state.
+- Don't resolve or ignore issues, change issue alerts, or create or edit monitors, channels, users or keys unless asked to. Admin commands change shared state.

@@ -4,7 +4,7 @@ Monitors: a threshold on an aggregate, per group, checked by the cron. The model
 `shared/monitors.ts`; the editor's draft (thresholds as typed, in their unit) and its conversions to and from a spec in
 `shared/monitor-draft.ts`; here are `measure.ts` (what a monitor measures: `measure`, `dryRun`, `series`), `run.ts`
 (the cron), `store.ts` (D1), `channels.ts` (channel validation, masking) and
-`notify.ts` (messages, sending). Routes: `worker/monitors.ts`. UI: `src/pages/Monitor*.tsx`, `Channels.tsx`,
+`notify.ts` (messages, sending; issue alerts share its `deliver`, `emailFrame` and escaping). Routes: `worker/monitors.ts`. UI: `src/pages/Monitor*.tsx`, `Channels.tsx`,
 `src/components/MonitorParts.tsx`.
 
 ## Spec (`monitorSpecSchema`)
@@ -48,7 +48,8 @@ parse, authorise and call these.
 `GET /:id/series?hours=1|3|6|12|24` (buckets = the window, ≤ 360, the evaluated groups only); for unsaved specs `POST /api/monitors/test` and
 `/series` `{spec, hours}`. Channels (`email` | `slack`, shared by all projects): `GET /api/channels` for everyone (name,
 kind, a summary); admins `/api/admin/channels[/:id[/test]]`. Slack URLs must be `https://hooks.slack.com/services/…`
-and are write-only (reads show `hooks.slack.com/…/••••abcd`; a PUT without a url keeps it).
+and are write-only (reads show `hooks.slack.com/…/••••abcd`; a PUT without a url keeps it). Admins also see what uses a
+channel: `monitors` and `issueProjects` (projects whose issue alerts go there).
 
 ## Tables (`0007_monitors.sql`)
 `channels` (name, kind, config_json), `monitors` (project, name, query_json {signal, filters, search}, agg_fn /

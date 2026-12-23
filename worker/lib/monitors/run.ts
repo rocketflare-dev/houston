@@ -11,6 +11,9 @@ export const MAX_PER_RUN = 200
 export const CONCURRENCY = 15
 export const BUDGET_MS = 40_000
 
+/** The minute of an hour that does the housekeeping. */
+export const hourly = (now: number) => now % 3_600_000 < 60_000
+
 export type RunSummary = { due: number; evaluated: number; failed: number; skipped: number; notices: number }
 
 /** One cron run. `waitUntil` takes the notification sends (and query_stats writes). */
@@ -42,7 +45,7 @@ export async function runMonitors(env: Env, waitUntil: (p: Promise<unknown>) => 
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, due.length) }, worker))
   // hourly housekeeping
-  if (now % 3_600_000 < 60_000) {
+  if (hourly(now)) {
     waitUntil(pruneEvents(env.DB, now).catch((e) => console.error('alert_events prune', e)))
     waitUntil(pruneQueryStats(env.DB, now).catch((e) => console.error('query_stats prune', e)))
   }

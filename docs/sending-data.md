@@ -126,6 +126,46 @@ repository's secret in one go, without seeing it: `houston keys create shop-depl
 ([details](cli.md#the-key-straight-into-github)). The agent skill (`houston skill install`) knows these steps, so you
 can ask a coding agent to "record this repo's deploys in houston".
 
+## Errors
+
+houston groups errors into issues as they arrive, on the Issues page and in the CLI: `houston issues list` shows them, `houston issues get <id>` one of
+them ([cli.md](cli.md#issues)). What makes an issue:
+
+- **An exception.** On an ERROR span, an `exception` span event (`span.recordException(err)`, with the span's status set
+  to error). On an ERROR or FATAL log, the attributes `exception.type`, `exception.message` and `exception.stacktrace`.
+  Exceptions of one type whose stack goes through the same functions of your code are one issue, whatever the message
+  says. Without a usable stack (minified code included) they are grouped by type and message.
+- **Any other ERROR or FATAL log**, grouped by its message with ids, numbers, quoted values, URLs and addresses left out.
+  It is dropped when its trace has an exception in the same request, since both report one failure.
+
+Issues are kept apart by `service.name` and `deployment.environment.name`. Send `service.version` too: a resolved issue
+reopens when it is seen in a version it wasn't seen in before, and stays resolved for the versions already known to have
+it. Errors sent without a version reopen it every time.
+
+Counts are estimates: errors are gathered for about 10 seconds before they are written, what is in memory when a Worker
+isolate stops is lost, and a request an exporter retries can count twice. A very noisy project loses some
+([limits](self-host.md#issues-in-d1)). The logs and spans themselves are all stored, so count those when it matters.
+Errors more than 30 days old, or stored before houston had issues, don't make one.
+
+**What is copied.** The latest message (1,000 characters) and stack trace (8,192) of each issue are kept in D1 as they were
+sent, next to the telemetry in R2. Don't put secrets or personal data in exception messages.
+
+### Alerts on issues
+Alerts are off until a project has a channel: open "Alerts" on the Issues page, or run
+`houston issues alerts --channel <id>`. Any signed-in user can; the channels themselves are added by an admin, under Settings > Channels.
+
+- **Sent for** a new exception, and for a resolved issue that comes back in a new version or without one. New error logs without an
+  exception only if you include them. Set an environment to hear about that one alone.
+- **Not sent for** repeats of an open issue, ignored issues, a resolved issue still occurring in a version known to have
+  it, or anything recorded while alerts were off. For how often something fails, use a monitor.
+- Each channel gets at most one message a minute per project: the first 10 issues, then how many more there are. It has the
+  issue's title (its message with ids and values left out), service, environment, version, the function it came from
+  and links, never the message as sent or the stack trace. A message that can't be delivered is not sent again.
+
+**How long they are kept.** Hourly counts for 30 days; an issue until it hasn't been seen for 90 days, whatever its
+status. One that comes back after that is a new issue, even if it was ignored. A version not seen for 90 days is
+forgotten too, except by a resolved issue.
+
 ## Cloudflare Workers
 
 ### The Workers client (recommended)

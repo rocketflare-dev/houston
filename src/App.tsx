@@ -10,6 +10,8 @@ import { ProjectSettings } from './pages/ProjectSettings'
 import { Verify } from './pages/Verify'
 import { Events } from './pages/Events'
 import { Explorer } from './pages/Explorer'
+import { Issue } from './pages/Issue'
+import { Issues } from './pages/Issues'
 import { Home } from './pages/Home'
 import { Dashboards } from './pages/Dashboards'
 import { Dashboard } from './pages/Dashboard'
@@ -52,6 +54,10 @@ function Page({ route }: { route: Route }) {
       return <Trace key={route.traceId} traceId={route.traceId} />
     case 'events':
       return <Events />
+    case 'issues':
+      return <Issues />
+    case 'issue':
+      return <Issue key={route.id} id={route.id} />
     case 'services':
       return <Services />
     case 'tail':

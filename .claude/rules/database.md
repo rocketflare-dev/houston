@@ -30,7 +30,11 @@ paths:
   applied migration. Apply with `npm run db:migrate:local` / `db:migrate:remote`.
 - Retention is done by the code that writes: `alert_events` 90 days, `ask_calls` 30 days, pruned as they're written;
   `query_stats` 30 days, pruned hourly by the cron (`pruneQueryStats`, `worker/lib/basin.ts`: oldest ids first, ≤ 10
-  statements of ≤ 5000 rows, each reading only the next 5000 ids, since there is no index on `at`).
+  statements of ≤ 5000 rows, each reading only the next 5000 ids, since there is no index on `at`). Issues, hourly too (`worker/lib/issues/prune.ts`): `issue_buckets` 30 days, `issues`
+  and `issue_versions` 90 days unseen. Bound the statement and the run, and count what cascades: `meta.changes` includes it.
+
+- Rows written are what D1 costs, and an index on a changed column is another one. What ingest writes is bounded: one
+  `ingest_stats` upsert a request, issues once per ~10 s (`worker/lib/issues/CLAUDE.md` counts the rows).
 
 ## Tables
 | Migration | Table | What |
@@ -40,7 +44,7 @@ paths:
 | 0001 | `sessions` | id (SHA-256 of the cookie token), user_id, expires_at, created_at |
 | 0002 | `projects` | id, name, slug (unique). Shared by every signed-in user |
 | 0002 | `api_keys` | project_id, name, prefix (10), key_hash, created_at, last_used_at, revoked_at: ingest keys |
-| 0003 | `app_state` | key/value facts about the install (`admin_bootstrapped_at`) |
+| 0003 | `app_state` | key/value facts about the install (`admin_bootstrapped_at`), and where the version pruning got to (`issue_versions_pruned_to`) |
 | 0004 | `ingest_stats` | per project, day, signal: requests, accepted, rejected, failed, bytes, sent_bytes (one upsert per request) |
 | 0005 | `query_stats` | per Basin query: project (NULL since 0011 = a cross-project cube query), kind, at, ms, bytes/files scanned, rows, error |
 | 0005 | `facet_cache` | top values per project + signal + field + window, `computed_at` (5 min) |
@@ -54,6 +58,8 @@ paths:
 | 0012 | `dashboards` | name, description, project_id (NULL = cross-project; ON DELETE CASCADE), config_json (drizzle-cube), builtin (unique name of houston's own, e.g. `overview`), created_by (ON DELETE SET NULL). Visible to everyone |
 | 0012 | `notebooks` | the same without builtin; config_json holds blocks and messages |
 | 0013 | `ask_calls` (rebuilt) | `project_id` nullable (a cross-project notebook question), `kind` (`ask` \| `notebook`), `turns`; index on user, kind, at |
+| 0014 | `issues`, `issue_versions`, `issue_buckets`, `issue_samples`, `issue_alerts`, `issue_channels` | errors grouped at ingest (`issues.id` is a hash of the identity, not a UUID), the versions, hourly counts and sample pointers of each, and a project's alert settings: `worker/lib/issues/CLAUDE.md` |
+| 0015 | `issues.notice_round`, `issue_alerts.notice_round` | the round a notice belongs to and the project's current one, so that a notice is announced once; `issues_pending` by round |
 
 ## Tests
 `worker/lib/test-d1.ts`: `migratedDb()` is an in-memory node:sqlite database with every file in `migrations/` applied

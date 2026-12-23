@@ -10,6 +10,7 @@ import { STREAMS, type Signal } from '../shared/otlp/schema'
 import { partition, type Row } from '../shared/otlp/validate'
 import { projectForKey } from './lib/api-keys'
 import { isDevMode } from './lib/auth-utils'
+import { recordIssues } from './lib/issues/record'
 import { recordIngest } from './lib/ingest-stats'
 import { readBody } from './lib/otlp-body'
 import { allowed, RETRY_AFTER_S } from './lib/rate-limit'
@@ -92,10 +93,14 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
   // live tail: the rows that go to the stream, once per request, only while someone is tailing; never blocks or fails ingest
   if (b.batches.length) c.executionCtx.waitUntil(forwardToTail(c.env, key.projectId, signal, b.batches.length === 1 ? b.batches[0] : b.batches.flat()))
 
+  const delivery = deliver(c.env, signal, key.projectId, b.batches)
+  // the errors in the rows become issues, once they are sent; never delays or fails ingest
+  c.executionCtx.waitUntil(recordIssues(c.env, key.projectId, signal, delivery, b.batches))
+
   if (ingestMode(c.env.INGEST_MODE) === 'fire-and-forget') {
-    c.executionCtx.waitUntil(deliver(c.env, signal, key.projectId, b.batches).then(record))
+    c.executionCtx.waitUntil(delivery.then(record))
   } else {
-    const sent = await deliver(c.env, signal, key.projectId, b.batches)
+    const sent = await delivery
     c.executionCtx.waitUntil(record(sent))
     if (sent.failed) {
       // the whole request is retried, so rows from batches that did go through arrive twice

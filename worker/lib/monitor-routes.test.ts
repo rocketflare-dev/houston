@@ -348,6 +348,15 @@ describe('channels', () => {
     expect(JSON.parse(row.config_json).url).toBe(HOOK)
   })
 
+  it('says what uses it: monitors, and projects by their issue alerts', async () => {
+    const [id, other] = [await newChannel(), await newChannel()]
+    await newMonitor({ channelIds: [id] })
+    for (const p of ['one', 'two']) await user(`/issue-alerts?project=${p}`, { method: 'PUT', body: { channelIds: [id] } })
+    const { channels } = (await (await admin('/admin/channels')).json()) as { channels: { id: string; monitors: number; issueProjects: number }[] }
+    expect(channels.find((c) => c.id === id)).toMatchObject({ monitors: 1, issueProjects: 2 })
+    expect(channels.find((c) => c.id === other)).toMatchObject({ monitors: 0, issueProjects: 0 })
+  })
+
   it('refuses bad addresses and webhooks', async () => {
     expect(((await (await admin('/admin/channels', { body: { name: 'x', config: { kind: 'email', to: ['nope'] } } })).json()) as { error: string }).error).toBe('invalid_address')
     expect(((await (await admin('/admin/channels', { body: { name: 'x', config: { kind: 'slack', url: 'https://example.com/x' } } })).json()) as { error: string }).error).toBe('invalid_webhook')

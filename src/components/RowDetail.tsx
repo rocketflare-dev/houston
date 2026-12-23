@@ -6,9 +6,10 @@ import { traceEvents } from '../../shared/trace-events'
 import { onLinkClick } from '../lib/router'
 import { attrField, Drawer, KeyValues, objectEntries, RawJson, Section, type FilterAction } from './Detail'
 import { EventList } from './EventList'
+import { IssueLink, useIssueIdentity } from './IssueParts'
 import { Severity, Status, type Row } from './Results'
 
-/** A log or span row: its columns, attributes and resource, with filter / exclude actions and a link to the trace. */
+/** A log or span row: its columns, attributes and resource, with filter / exclude actions and links to the trace and, for an error, its issue. */
 export function RowDetail({ row, signal, project, onFilter, onClose }: { row: Row; signal: Signal; project: string | null; onFilter: FilterAction; onClose(): void }) {
   const json = new Set(JSON_COLUMNS[signal])
   const cols = Object.keys(COLUMNS[signal])
@@ -16,6 +17,7 @@ export function RowDetail({ row, signal, project, onFilter, onClose }: { row: Ro
     .map((k) => [k, row[k]] as [string, unknown])
   const traceId = typeof row.trace_id === 'string' && /^[0-9a-f]{32}$/.test(row.trace_id) ? row.trace_id : null
   const event = signal === 'logs' && typeof row.event_name === 'string' && row.event_name ? row.event_name : null
+  const issue = useIssueIdentity(signal === 'logs' ? 'logs' : 'spans', row, project)
   const events = signal === 'spans' ? traceEvents([row], [], toMs(row.ts)) : []
   return (
     <Drawer
@@ -43,12 +45,15 @@ export function RowDetail({ row, signal, project, onFilter, onClose }: { row: Ro
         </div>
       )}
       {signal === 'spans' && <div className="border-b border-base-300 px-3 py-2 font-mono text-[12px] break-all">{String(row.name ?? '')}</div>}
-      {traceId && (
-        <div className="flex items-center gap-2 border-b border-base-300 px-3 py-2">
-          <a className="btn btn-primary btn-xs" href={traceHref(traceId, row, project, { span: true })} onClick={onLinkClick}>
-            Open trace
-          </a>
-          <span className="text-muted truncate font-mono text-[11px]">{traceId}</span>
+      {(traceId || issue) && (
+        <div className="flex min-h-10 items-center gap-2 border-b border-base-300 px-3 py-2">
+          {traceId && (
+            <a className="btn btn-primary btn-xs" href={traceHref(traceId, row, project, { span: true })} onClick={onLinkClick}>
+              Open trace
+            </a>
+          )}
+          {issue && <IssueLink identity={issue} project={project} />}
+          {traceId && <span className="text-muted truncate font-mono text-[11px]">{traceId}</span>}
         </div>
       )}
       <Section title="Fields">

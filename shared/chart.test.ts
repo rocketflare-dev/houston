@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { niceTicks, NONE_KEY, OTHER_KEY, seriesMax, stackTotals, timeTicks, toBuckets, zoomRange } from './chart.ts'
+import { niceTicks, NONE_KEY, OTHER_KEY, seriesMax, sparkBars, stackTotals, timeTicks, toBuckets, zoomRange } from './chart.ts'
 
 const T0 = Date.UTC(2026, 10, 28, 10, 0)
 const iso = (ms: number) => new Date(ms).toISOString().replace('Z', '000Z')
@@ -74,5 +74,22 @@ describe('axes', () => {
     expect(zoomRange(-50, 2000, 1000, T0, T0 + 1000_000)).toEqual({ from: T0, to: T0 + 1000_000 })
     expect(zoomRange(10, 12, 1000, T0, T0 + 1000_000)).toBeNull()
     expect(zoomRange(10, 20, 1000, T0, T0 + 1000)).toEqual({ from: T0, to: T0 + 1000 })
+  })
+})
+
+describe('sparkBars', () => {
+  it('scales to the tallest, skips empty values and keeps tiny ones visible', () => {
+    const b = sparkBars([1000, 0, 1], 30, 20)
+    expect(b).toHaveLength(2)
+    expect(b[0]).toMatchObject({ y: 0, h: 20 })
+    expect(b[1]).toMatchObject({ y: 19, h: 1 })
+  })
+  it('stays in the box, ending at its right edge', () => {
+    for (const n of [1, 3, 49, 200]) {
+      const b = sparkBars(new Array<number>(n).fill(1), 96, 16)
+      expect(b[0].x).toBeGreaterThanOrEqual(0)
+      expect(b.at(-1)!.x + b.at(-1)!.w).toBeLessThanOrEqual(97)
+    }
+    expect(sparkBars([0, 0], 96, 16)).toEqual([])
   })
 })

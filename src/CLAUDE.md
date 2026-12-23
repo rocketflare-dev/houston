@@ -6,7 +6,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 `.claude/rules/ui.md`. Pure helpers it uses live in `shared/` with tests.
 
 ## Pages (`pages/`)
-- `Home.tsx` (`/`): link cards, dense: Explore (Explorer, Traces, Services, Live tail), Dashboards (Houston overview,
+- `Home.tsx` (`/`): link cards, dense: Explore (Explorer, Traces, Events, Issues, Services, Live tail), Dashboards (Houston overview,
   then the 5 latest), Monitors (firing in the current project). `components/HomeAsk.tsx` ("Houston, do we have a
   problem?", the large box on top) creates a cross-project notebook named after the question (`nameFromQuestion`) and
   opens `/notebooks/:id?ask=<question>`; a Notebooks card lists the latest. An old
@@ -67,7 +67,16 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   a chart by name; `?name=` is one event: a chart and table by `?by=` (its attributes, seen in the rows, then columns;
   default service), its count, unique `user.id` / `session.id` and values of the field, and its latest rows. A value
   or a drawer's filter opens the Explorer with the event's filter kept.
-- `Services.tsx` (`/services`, after Events in the rail): `/api/services` per window (the top bar's relative range, as `?window=`, up to 7d); error rates and log errors link to
+- `Issues.tsx` (`/issues`, after Events in the rail; `shared/issues/view.ts`): errors grouped at ingest, read from D1 (no
+  Basin query, no search lag), seen in the top bar's range. `?status=&service=&env=` as the API takes them; without `env`
+  the server picks one and the page shows `filters.env`. `components/IssueAlerts.tsx`, at the end of the
+  toolbar, says whether alerts are on and sets them (channels, environment, error logs; any user). Says when the project is full, recording is off or the list is
+  cut (200). `Issue.tsx` (`/issues/:id`): chart of hourly buckets, latest message and stack (plain text), samples (their
+  trace, else the Explorer around then), versions, the service's `deployment.finished` events (its one Basin query; a
+  failure stays in that section), Resolve / Ignore / Reopen. `components/IssueParts.tsx`: status, tags, sparkline, and
+  "View issue" in `RowDetail` and the span drawer: the id is worked out in the browser (`issueIdentity`, with the project's
+  id, not its slug), so the issue may not exist and the page's not-found state says why.
+- `Services.tsx` (`/services`, after Issues in the rail): `/api/services` per window (the top bar's relative range, as `?window=`, up to 7d); error rates and log errors link to
   filtered Traces / Explorer.
 - `Tail.tsx` (`/tail`): `worker/lib/tail/CLAUDE.md`; client `lib/tail.ts` (`TailClient`, `useTail`) and `shared/tail.ts`.
   Newest on top; scrolling away or Pause holds new rows (≤ 5000) behind "N new · Jump to live"; the page keeps 1000;
@@ -76,7 +85,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
 - `Monitors.tsx`, `Monitor.tsx`, `MonitorEdit.tsx`, `Channels.tsx`: list (state, condition, last value, checked, mute),
   detail (value chart with threshold and recovery as dashed lines, per-group table, events), editor (the Explorer's
   FilterBar and AggControls with one "per" field, condition, live preview and Test now, channel picker; its Notify
-  section links admins to `/settings/channels`), channels (`/settings/channels`, admins: add, edit, test, delete). `/monitors/new` takes the Explorer's query string. The form's state and its conversions (query string
+  section links admins to `/settings/channels`), channels (`/settings/channels`, admins: add, edit, test, delete; what uses each: monitors, projects' issue alerts). `/monitors/new` takes the Explorer's query string. The form's state and its conversions (query string
   → draft, monitor → draft, draft → spec, thresholds typed in % or ms; `specOf` for PUT) are `shared/monitor-draft.ts`;
   the charts show the groups the evaluator checks (`worker/lib/monitors/CLAUDE.md`).
 - Settings (the rail's Settings item; every page in `components/SettingsLayout.tsx`, the settings nav: You, then Admin
@@ -106,7 +115,7 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `hs:project`), the time picker and Refresh (+ Auto where the page offers it). Row 2: the page's toolbar, absent when
   the page has none. `components/PageChrome.tsx` is how a page fills them (state in `store/chrome.ts`): `<PageTitle>`,
   `<PageBar>` (portals; `below` for full-width strips such as the Explorer's Ask and filter rows), `<PageHeader>`
-  (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Services, dashboards,
+  (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Events, Issues, Services, dashboards,
   notebooks; off while a dashboard is edited), `useRefreshControl(run, autoSeconds?)`, `useProjectLock` (dashboards and
   notebooks: the switcher shows the item's scope, read-only). Controls a page doesn't turn on stay in place, disabled with the reason.
 - `lib/explorer.ts`: `useProjectParam` (keeps `?project=` and the switcher in step: a link opens its project, switching

@@ -30,7 +30,10 @@ export function d1(db: Sqlite) {
       db.exec('BEGIN')
       try {
         const out = []
-        for (const s of list) out.push({ meta: { changes: Number(db.prepare(s.sql).run(...s.args).changes) } })
+        for (const s of list) {
+          if (/^\s*(SELECT|WITH)\b/i.test(s.sql)) out.push({ results: db.prepare(s.sql).all(...s.args), meta: { changes: 0 } })
+          else out.push({ results: [], meta: { changes: Number(db.prepare(s.sql).run(...s.args).changes) } })
+        }
         db.exec('COMMIT')
         return out
       } catch (e) {

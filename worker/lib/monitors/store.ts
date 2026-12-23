@@ -266,11 +266,18 @@ type ChannelRow = { id: string; name: string; kind: ChannelKind; config_json: st
 const toChannel = (r: ChannelRow): Channel => ({ id: r.id, name: r.name, config: { kind: r.kind, ...JSON.parse(r.config_json) } as ChannelConfig, createdAt: r.created_at, updatedAt: r.updated_at })
 const configJson = (c: ChannelConfig) => JSON.stringify(c.kind === 'email' ? { to: c.to } : { url: c.url })
 
-export async function listChannels(db: D1Database): Promise<(Channel & { monitors: number })[]> {
+/** What sends to a channel: monitors, and projects by their issue alerts. */
+export type ChannelUse = { monitors: number; issueProjects: number }
+
+export async function listChannels(db: D1Database): Promise<(Channel & ChannelUse)[]> {
   const { results } = await db
-    .prepare('SELECT c.*, (SELECT COUNT(*) FROM monitor_channels mc WHERE mc.channel_id = c.id) AS monitors FROM channels c ORDER BY c.name COLLATE NOCASE')
-    .all<ChannelRow & { monitors: number }>()
-  return results.map((r) => ({ ...toChannel(r), monitors: r.monitors }))
+    .prepare(
+      `SELECT c.*, (SELECT COUNT(*) FROM monitor_channels mc WHERE mc.channel_id = c.id) AS monitors,
+         (SELECT COUNT(*) FROM issue_channels ic WHERE ic.channel_id = c.id) AS issue_projects
+       FROM channels c ORDER BY c.name COLLATE NOCASE`,
+    )
+    .all<ChannelRow & { monitors: number; issue_projects: number }>()
+  return results.map((r) => ({ ...toChannel(r), monitors: r.monitors, issueProjects: r.issue_projects }))
 }
 
 export async function getChannel(db: D1Database, id: string): Promise<Channel | null> {
@@ -281,6 +288,12 @@ export async function getChannel(db: D1Database, id: string): Promise<Channel | 
 /** A monitor's channels. */
 export async function monitorChannels(db: D1Database, monitorId: string): Promise<Channel[]> {
   const { results } = await db.prepare('SELECT c.* FROM channels c JOIN monitor_channels mc ON mc.channel_id = c.id WHERE mc.monitor_id = ?').bind(monitorId).all<ChannelRow>()
+  return results.map(toChannel)
+}
+
+/** Where a project's issue alerts go; none = they are off. */
+export async function issueChannels(db: D1Database, projectId: string): Promise<Channel[]> {
+  const { results } = await db.prepare('SELECT c.* FROM channels c JOIN issue_channels ic ON ic.channel_id = c.id WHERE ic.project_id = ?').bind(projectId).all<ChannelRow>()
   return results.map(toChannel)
 }
 

@@ -45,6 +45,9 @@ Sign-in is by emailed link or Google, invite only.
   request, SQL and gen_ai duration, gen_ai token usage and gen_ai cost in USD by model, on by default; Houston
   overview charts them.
 - **Live tail:** logs and spans as they arrive, with the same filters as the Explorer.
+- **Issues:** errors grouped as they arrive, with first and last seen, counts, versions, the latest stack trace and sample
+  traces, linked from the logs and spans that have them. Resolve or ignore them; a resolved one reopens when a new version
+  has it again. Alerts by email or Slack on new and returning ones. Kept until unseen for 90 days, hourly counts for 30.
 - **Monitors:** thresholds on any aggregate, per group, checked every minute; alerts by email or Slack, with history
   and mute.
 - **Team:** sign-in by emailed link or Google (restricted to your domains), invite only, admins and members, projects shared by everyone.
@@ -87,6 +90,7 @@ houston agg p95:duration_ns --signal spans --by http_route --since 1h   # p95 la
 houston trace 4bf92f3577b34da6a3ce929d0e0e4736                  # one trace's waterfall
 houston tail service=api                                        # live, as rows arrive
 houston ask "slowest checkout requests in the last hour"        # plain words to a query
+houston issues list                                             # open errors, grouped
 houston monitors list
 houston cube query @cpu.json                                    # metrics and rollups, every project
 houston dashboards get overview                                 # Houston overview's charts
@@ -134,6 +138,11 @@ On top of that:
 - **Ask** is one Workers AI call, about $0.001 a question. A **notebook** question is several (one per turn, up to 8)
   plus the queries it runs. Dashboard cards are one query each, cached for a minute. **Live tail** costs nothing when
   nobody is watching.
+- **Issues** write to D1 by the number of different errors, not of occurrences: about 5 rows per issue every 10
+  seconds while it keeps happening. One error that never stops is about 1.1M rows a month (per Worker isolate that receives it),
+  ten are 11M, against 50M included, then $1 per million. Limits cap a project at about 6,000 rows a minute, and
+  Hourly pruning bounds the size, and
+  `ISSUES=off` stops the writes ([details](docs/self-host.md#issues-in-d1)).
 
 At high volume the costs come from the ingest requests and bytes. Trim noisy attributes, or turn SQL text off with
 `HOUSTON_DB_QUERY_TEXT=false`, to send less. The figures use Cloudflare's published prices as of late 2026:

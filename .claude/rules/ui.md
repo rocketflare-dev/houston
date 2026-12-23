@@ -35,7 +35,7 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   selection. Nothing decorative.
 - **Colour literals live only in `src/theme.css`.** Components and `index.css` use daisyUI classes and `var(--…)`
   tokens. The exceptions can't read tokens: the static art in `public/` (logo, favicon) and the email HTML in
-  `worker/email.ts` and `worker/lib/monitors/notify.ts` (the same blues); the inlined `LogoMark` uses `currentColor`
+  `worker/email.ts` and `worker/lib/monitors/notify.ts` (the same blues; issue alerts use its frame); the inlined `LogoMark` uses `currentColor`
   and the `--logo-*` tokens. `shared/theme-contrast.test.ts` holds every pair to WCAG AA (`.claude/rules/testing.md`):
   add a row for a new token.
 - Copy is English, inline (an internal tool, no i18n). No "AI" wording for Ask or notebooks (drizzle-cube's notebook
@@ -58,7 +58,7 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   hooks; it never renders its own header bar and never places the project switcher or a time picker itself.
 - Controls that don't apply stay where they are, disabled with a `title` saying why; nothing moves between pages.
 - The rail's nav is grouped (`NAV` in `Shell.tsx`): Home on its own, then Analysis (Dashboards, Notebooks),
-  Observability (Explorer, Traces, Events, Services, Tail, Monitors), then Admin (Settings, for everyone: the heading balances
+  Observability (Explorer, Traces, Events, Issues, Services, Tail, Monitors), then Admin (Settings, for everyone: the heading balances
   the rail). A new page joins a
   group.
 - Settings pages (`/settings/*`) sit in `components/SettingsLayout.tsx`, wrapped by `App.tsx` (`SETTINGS_ROUTES`): a
@@ -72,6 +72,8 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
 ## Components and helpers
 - Reuse before writing: `FilterBar`, `AggControls`, `TimeRangePicker`, `TimeChart` / `HistogramPanel`, `Results`,
   `RowDetail` / `Detail`, `Popover`, `States` (`Loading`, `Empty`, `ErrorState`), `Icon`.
+- Text from telemetry (messages, stacks, titles) is rendered as text only: never as HTML or markdown, no links made from
+  it. Long text scrolls in its own focusable region (`tabIndex={0}`, `role="region"`, a label).
 - Logic that can be pure goes in `shared/` with a test: chart maths (`shared/chart.ts`), waterfall layout
   (`shared/waterfall.ts`), formatting (`shared/format.ts`), colours, URL state, field kinds. Components render.
 - Charts are hand-rolled SVG (`TimeChart`); no chart library, except on dashboard (and notebook) pages: drizzle-cube

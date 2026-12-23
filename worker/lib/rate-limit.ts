@@ -1,9 +1,9 @@
 // Workers Rate Limiting bindings (wrangler.jsonc `ratelimits`): AUTH_LIMIT per client IP on the public sign-in starts,
-// INGEST_LIMIT per API key on /v1. A missing binding means no limit, with one warning per isolate.
+// INGEST_LIMIT per API key on /v1, ISSUES_LIMIT per project on issue flushes. A missing binding means no limit, with one warning per isolate.
 
 export type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> }
 
-/** Seconds a refused caller should wait: both bindings count over a 60 s period. */
+/** Seconds a refused caller should wait: the bindings count over a 60 s period. */
 export const RETRY_AFTER_S = 60
 
 const warned = new Set<string>()
