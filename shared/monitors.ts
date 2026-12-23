@@ -130,6 +130,12 @@ export const GROUP_STATES = ['ok', 'firing', 'resolved', 'no_data'] as const
 export type GroupStateName = (typeof GROUP_STATES)[number]
 export type MonitorStateName = GroupStateName | 'error'
 
+/** The order of a list of every project's monitors: the firing ones first (a disabled one isn't), else as they came. */
+export function firingFirst<M extends { enabled: boolean; status: { state: MonitorStateName } }>(monitors: readonly M[]): M[] {
+  const firing = (m: M) => Number(m.enabled && m.status.state === 'firing')
+  return [...monitors].sort((a, b) => firing(b) - firing(a))
+}
+
 export type GroupState = {
   state: GroupStateName
   since: number
@@ -286,3 +292,9 @@ export function explorerState(m: SpecLike, range: TimeRange, project?: string, g
   return { ...(project && { project }), signal: m.signal, range, filters, search: m.search ?? '', agg: m.agg, groupBy: m.groupBy && group === undefined ? [m.groupBy] : [] }
 }
 export const explorerPath = (m: SpecLike, range: TimeRange, project?: string, group?: string) => EXPLORER_PATH + '?' + stateToSearch(explorerState(m, range, project, group))
+
+// --- links ---
+
+export const monitorHref = (m: { id: string }, project: string | null) => `/monitors/${m.id}?project=${encodeURIComponent(project ?? '')}`
+/** The list, of one project or of all of them. */
+export const monitorsHref = (scope: string | null) => `/monitors?project=${encodeURIComponent(scope ?? '')}`

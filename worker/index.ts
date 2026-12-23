@@ -10,6 +10,7 @@ import { dashboards, notebooks } from './dashboards'
 import { tail } from './tail'
 import { channelList, monitors } from './monitors'
 import { issueAlerts, issues } from './issues'
+import { overview } from './overview'
 import { runIssues } from './lib/issues/run'
 import { runMonitors } from './lib/monitors/run'
 import { withSecurityHeaders } from './lib/security-headers'
@@ -40,9 +41,10 @@ app.route('/projects', projectRefs) // id, name, slug only
 app.route('/cli-tokens', cliTokens) // the user's own CLI sign-ins
 app.route('/admin', admin) // 404 unless users.is_admin
 app.route('/tail', tail) // WebSocket upgrade, proxied to the project's Tail object
-app.route('/monitors', monitors) // ?project= on every route
+app.route('/overview', overview) // every project; no ?project=
+app.route('/monitors', monitors) // ?project= on every route; the list takes * (every project)
 app.route('/channels', channelList) // the picker; writes are /admin/channels
-app.route('/issues', issues) // ?project= on every route
+app.route('/issues', issues) // as monitors
 app.route('/issue-alerts', issueAlerts)
 app.route('/cube', cube) // drizzle-cube's REST surface; scope from X-Houston-Project, else every project
 app.route('/dashboards', dashboards) // shared by everyone; scope in the body, ?project= / ?scope= filter the list

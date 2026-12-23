@@ -101,16 +101,23 @@ One message per project, run and channel, sent with the monitors' `deliver`.
   change of status by hand clears it. So what is ignored or resolved before the cron runs isn't announced.
 
 ## Reads
-`listIssues` is three queries: services, environments and the total from `issues_project_service_env` alone (one index
+`listIssues` takes a list of projects and is three queries (the page is one statement per project in a `db.batch`, each
+`LIMIT limit + 1`, merged by `last_seen`: one `IN (…) ORDER BY` over them would sort every match): services, environments and the total from `issues_project_service_env` alone (one index
 row per issue, so up to 5,000), the page from `issues_project_status_seen` (newest first, no sort for one status; filters
 on service and env read the rows they skip), and its hourly buckets by primary key (≤ `limit` × hours). Lists never
 select `message` or `stack`, which are the last columns so that SQLite needn't read past them. An hour's count is the
 larger of logs and spans.
 
-## API (session; `?project=` on each; any signed-in user)
+`issueOverview` (`GET /api/overview`) is the same services query, then per project a count and the latest new or regressed
+ones (their counts and sparks by primary key, `withCounts`, as in the list); it reads every open issue seen in the 24 h. `shownWhere` is the one rule for which issues a project shows, the
+default environment included: the list and these counts both use it.
+
+## API (session; `?project=` on each, `*` on the list only; any signed-in user)
 - `GET /api/issues?status=open|resolved|ignored|all&service=&env=&last=&limit=` (or `from`+`to`; default open, 24 h, 50,
   ≤ 200, ≤ 30 days): issues seen in the window. `env` left out = `production` when the project has it, else every one;
-  `*` = every one; empty = sent without one. `filters` says what was applied. 400 `invalid_status`,
+  `*` = every one; empty = sent without one. `filters` says what was applied. Items carry `project`. `?project=*` lists
+  every project's, and without `env` applies each project's own default: `filters.env` is then null. `capacity.issues` is
+  the total, `max` is per project, `full` means any is, and `fullProjects` has their slugs. 400 `invalid_status`,
   `invalid_service`, `invalid_env`, `invalid_limit`, `invalid_window`.
 - `GET /api/issues/:id?last=`: message, stack, samples, versions, hourly buckets. `PATCH` `{status}`: 400
   `invalid_issue`. Another project's issue is a 404.

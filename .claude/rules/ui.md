@@ -32,7 +32,8 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
 - Colour carries meaning only: state colours for severity and status (`.tone-*`, `shared/colors.ts`), `--series-1…5`
   per service (stable by hash, distinct up to 5), `--span-*` per span type (`shared/span-types.ts`; bars are a
   `--bar-fill` tint with a 2px edge in the tone, self time hatched at `--bar-hatch`), primary for actions and
-  selection. Nothing decorative.
+  selection. Nothing decorative. The colour of Home's band is a state colour too (`--band-ok|problem|unknown-*`: teal,
+  deep red, blue), always with its icon and words, and it agrees with the project cards under it.
 - **Colour literals live only in `src/theme.css`.** Components and `index.css` use daisyUI classes and `var(--…)`
   tokens. The exceptions can't read tokens: the static art in `public/` (logo, favicon) and the email HTML in
   `worker/email.ts` and `worker/lib/monitors/notify.ts` (the same blues; issue alerts use its frame); the inlined `LogoMark` uses `currentColor`
@@ -45,17 +46,29 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
 - `src/lib/router.ts`: `parse(path)` → a `Route` union, `navigate(path, replace?)`, `onLinkClick` on every in-app
   `<a href>` (plain left clicks only, so modified clicks open tabs), `useRoute()`, `useSearch()`. A new page is a
   `Route` case, a `parse` rule and a case in `App.tsx`; admin-only pages go in `ADMIN_ONLY`.
-- zustand stores in `src/store/`: `session` (user, projects, current project in localStorage `hs:project`) and `theme`.
-  Keep server data out of stores: pages fetch with `useAsync(key, fn)` (`src/lib/useAsync.ts`, aborts on key change).
+- zustand stores in `src/store/`: `session` (user, projects, the switcher's selection in localStorage `hs:project`: a
+  slug or `*`, every project) and `theme`.
+  Keep server data out of stores: pages fetch with `useAsync(key, fn)` (`src/lib/useAsync.ts`, aborts on key change;
+  `useSettled` around it on a page that refreshes itself, so nothing blinks).
 - Query state lives in the URL, not in component state: `shared/query/url.ts` reads and writes it, so a search is
-  shareable and back/forward replays it. `useProjectParam` keeps `?project=` and the switcher in step; every API call
-  for a query route goes through `withProject()` (`src/lib/api.ts`).
+  shareable and back/forward replays it. Every API call for a query route goes through `withProject()`
+  (`src/lib/api.ts`).
+- A page that looks at a project is listed in `PROJECT_PAGES` (`App.tsx`) as `list`, `one` or `item`, which keeps
+  `?project=` and the switcher in step around it (`src/CLAUDE.md`). It reads its project with `useProjectParam` (never
+  `*`), or `useProjectScope` on a list that supports every project; never `useSession().current`. In a list of every
+  project, links and actions use the row's own slug, never `*`.
+
+## Links over a whole card or row
+One real `<a href>` with `.stretch-link` in a positioned card: its hit area, hover and focus ring cover the card. No
+`onClick` on the box and no other link in it (a row may raise a second one over it, `relative z-1`). Tooltips under it
+don't show, so the link's `title` says it all.
 
 ## Page chrome
 - The Shell owns the header (`src/CLAUDE.md` → `components/Shell.tsx`): row 1 is the same on every page (title;
   project, time range, Refresh), row 2 is the page's toolbar. A new page uses `<PageTitle>` and `<PageBar>` (or
-  `<PageHeader>`) from `components/PageChrome.tsx` and the `useTimeControl` / `useRefreshControl` / `useProjectLock`
-  hooks; it never renders its own header bar and never places the project switcher or a time picker itself.
+  `<PageHeader>`) from `components/PageChrome.tsx` and the `useTimeControl` / `useTimeLock` / `useRefreshControl` / `useProjectLock`
+  hooks (`useItemProject` on one issue's or monitor's page); it never renders its own header bar and
+  never places the project switcher or a time picker itself.
 - Controls that don't apply stay where they are, disabled with a `title` saying why; nothing moves between pages.
 - The rail's nav is grouped (`NAV` in `Shell.tsx`): Home on its own, then Analysis (Dashboards, Notebooks),
   Observability (Explorer, Traces, Events, Issues, Services, Tail, Monitors), then Admin (Settings, for everyone: the heading balances

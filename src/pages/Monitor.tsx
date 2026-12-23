@@ -2,21 +2,20 @@ import { useState } from 'react'
 import { conditionText, explorerPath, formatValue, formatWindow, type MonitorStateName } from '../../shared/monitors'
 import { formatAgo, formatTime } from '../../shared/format'
 import { MonitorChart, StateBadge } from '../components/MonitorParts'
-import { PageHeader, useRefreshControl } from '../components/PageChrome'
+import { PageHeader, useItemProject, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, errorText, withProject } from '../lib/api'
-import { useProjectParam } from '../lib/explorer'
-import { isMuted, specOf, type AlertEvent, type ChannelOption, type Monitor as MonitorT, type MonitorGroup } from '../lib/monitors'
+import { isMuted, monitorsHref, specOf, type AlertEvent, type ChannelOption, type Monitor as MonitorT, type MonitorGroup } from '../lib/monitors'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../shared/query/responses'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
-import { MuteButton, useTick } from './Monitors'
+import { MuteButton, NoMonitor, useTick } from './Monitors'
 
 const HOURS = [1, 3, 6, 24]
 const NOTICE: Record<string, string> = { firing: 'alert sent', resolved: 'resolved notice sent', no_data: 'no-data notice sent', renotify: 'reminder sent' }
 
 export function Monitor({ id }: { id: string }) {
-  const project = useProjectParam()
+  const { project, list } = useItemProject('monitor')
   const tick = useTick(30_000)
   const [hours, setHours] = useState(3)
   const [testing, setTesting] = useState(false)
@@ -37,7 +36,7 @@ export function Monitor({ id }: { id: string }) {
     return (
       <>
         <PageHeader title="Monitor" />
-        {data.error instanceof ApiError && data.error.status === 404 ? <Empty>No such monitor in this project.</Empty> : <ErrorState error={data.error} onRetry={data.reload} />}
+        {data.error instanceof ApiError && data.error.status === 404 ? <NoMonitor list={list} /> : <ErrorState error={data.error} onRetry={data.reload} />}
       </>
     )
   if (!data.data)
@@ -50,6 +49,7 @@ export function Monitor({ id }: { id: string }) {
   const { monitor: m, groups } = data.data
   const s = m.status
   const q = `?project=${encodeURIComponent(project ?? '')}`
+  const back = monitorsHref(list)
   const names = new Map((channels.data?.channels ?? []).map((c) => [c.id, c]))
 
   async function testNow() {
@@ -75,7 +75,7 @@ export function Monitor({ id }: { id: string }) {
     if (!confirm(`Delete the monitor “${m.name}” and its history?`)) return
     try {
       await api(withProject(`/monitors/${m.id}`, project!), { method: 'DELETE' })
-      navigate('/monitors' + q)
+      navigate(back)
     } catch (e) {
       setError(errorText(e))
     }
@@ -86,7 +86,7 @@ export function Monitor({ id }: { id: string }) {
       <PageHeader
         title={
           <>
-            <a href={'/monitors' + q} onClick={onLinkClick} className="text-muted link link-hover">
+            <a href={back} onClick={onLinkClick} className="text-muted link link-hover">
               Monitors
             </a>{' '}
             / {m.name}

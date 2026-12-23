@@ -101,6 +101,38 @@ describe('access', () => {
   })
 })
 
+describe('every project’s monitors (?project=*)', () => {
+  type Listed = { monitors: { name: string; project: unknown; status: { state: string } }[] }
+
+  it('lists them by name, each with its project', async () => {
+    await newMonitor({ name: 'b' })
+    expect((await user('/monitors?project=two', { body: { ...spec, name: 'A' } })).status).toBe(201)
+    await newMonitor({ name: 'c' })
+    const r = (await (await user('/monitors?project=*')).json()) as Listed
+    expect(r.monitors.map((m) => [m.name, m.project])).toEqual([['A', { id: 'p2', name: 'Two', slug: 'two' }], ['b', { id: 'p1', name: 'One', slug: 'one' }], ['c', { id: 'p1', name: 'One', slug: 'one' }]])
+    expect(r.monitors[0].status.state).toBe('ok')
+    expect(((await (await user('/monitors?project=one')).json()) as Listed).monitors.map((m) => m.name)).toEqual(['b', 'c'])
+    t.sqlite.prepare('DELETE FROM projects').run()
+    expect(await (await user('/monitors?project=*')).json()).toEqual({ monitors: [] })
+  })
+
+  it('is for the list alone: every other route needs one project', async () => {
+    const id = await newMonitor()
+    const answers = [
+      await user('/monitors?project=*', { body: spec }),
+      await user('/monitors/test?project=*', { body: { spec } }),
+      await user(`/monitors/${id}?project=*`),
+      await user(`/monitors/${id}?project=*`, { method: 'PUT', body: spec }),
+      await user(`/monitors/${id}?project=*`, { method: 'DELETE' }),
+      await user(`/monitors/${id}/mute?project=*`, { body: {} }),
+      await user(`/monitors/${id}/events?project=*`),
+    ]
+    for (const r of answers) expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([400, 'project_required'])
+    expect((t.sqlite.prepare('SELECT COUNT(*) AS n FROM monitors').get() as { n: number }).n).toBe(1)
+    expect((await (await import('./test-app')).browser(t)('/monitors?project=*')).status).toBe(401)
+  })
+})
+
 describe('monitors CRUD', () => {
   it('creates, reads, replaces and deletes', async () => {
     const ch = await newChannel()

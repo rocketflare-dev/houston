@@ -1,6 +1,7 @@
 // The issue routes' bodies (worker/issues.ts), as the Worker sends and takes them; the SPA and the CLI read them too.
 import { z } from 'zod'
 import { MAX_CHANNELS } from '../monitors.ts'
+import type { ProjectRef } from '../types.ts'
 import type { IssueKind, IssueSource } from './extract.ts'
 
 export const HOUR_MS = 3_600_000
@@ -45,6 +46,7 @@ export type Issue = {
 
 /** Occurrences are estimates. Hours are whole, so a window's count can start up to an hour before it. */
 export type IssueListItem = Issue & {
+  project: ProjectRef
   count: number
   /** first seen in the window */
   isNew: boolean
@@ -52,20 +54,22 @@ export type IssueListItem = Issue & {
   spark: number[]
 }
 
-/** `GET /api/issues`: latest seen first. */
+/** `GET /api/issues`: latest seen first, of one project or (`?project=*`) of every one. */
 export type IssuesResponse = {
   issues: IssueListItem[]
   /** more matched than `limit` */
   truncated: boolean
   window: { from: number; to: number }
   series: { from: number; stepMs: number; points: number }
-  /** what was applied; env is `*` for every one, '' for issues without one */
-  filters: { status: IssueStatus | 'all'; service: string | null; env: string }
-  /** every one the project's issues have, whatever the filters */
+  /** what was applied; env is `*` for every one, '' for issues without one; null (every project, none asked
+   *  for): each project's own default */
+  filters: { status: IssueStatus | 'all'; service: string | null; env: string | null }
+  /** every one the projects' issues have, whatever the filters */
   services: string[]
   envs: (string | null)[]
-  /** full: new issues are skipped until old ones go. recording: false when ISSUES is off */
-  capacity: { issues: number; max: number; full: boolean }
+  /** issues: of all the projects together. max: what each can hold. full: one of them is, and skips new issues until old
+   *  ones go; fullProjects: the slugs of those. recording: false when ISSUES is off */
+  capacity: { issues: number; max: number; full: boolean; fullProjects: string[] }
   recording: boolean
 }
 

@@ -26,7 +26,7 @@ Layout, config and login are in `cli/CLAUDE.md`. These are the rules for adding 
 ## Commands
 - One `register<Area>(program)` per file in `cli/src/commands/`, wired in `cli/src/program.ts` (`buildProgram()` has no
   side effects so the parity check can walk it). Actions get a `Ctx` (`cli/src/context.ts`): `api()` (signed in) or
-  `anon()`, `project()`, `print(raw, human)`, `note(msg)`, `save(update)`.
+  `anon()`, `project()`, `projects(all)`, `print(raw, human)`, `note(msg)`, `save(update)`.
 - Data goes to stdout through `ctx.print`: under `--json` the API's JSON as it came (NDJSON for `tail`), else a dense
   plain-text table (`cli/src/output.ts`; no box drawing, colour only for severity, status and state, server text made
   inert). Progress and notes go to stderr (`ctx.note`), never stdout.
@@ -35,7 +35,8 @@ Layout, config and login are in `cli/CLAUDE.md`. These are the rules for adding 
   codes `EXIT`: 0 ok, 1 error, 2 not signed in, 3 not found, 4 invalid input (400/422), 5 server unavailable. Under
   `--json` errors are JSON on stderr.
 - Never print a token in full: `redact()` (first 12 chars).
-- Project routes take `ctx.project()` (`--project`, `HOUSTON_PROJECT` or the profile's). Cube commands and
+- Project routes take `ctx.project()` (`--project`, `HOUSTON_PROJECT` or the profile's). A list whose route takes
+  `?project=*` has `--all-projects` and uses `ctx.projects(o.allProjects)`, with a PROJECT column when it is given. Cube commands and
   `notebook ask` send `X-Houston-Project` only for an explicit `--project`, so they cover every project by default;
   dashboard and notebook writes put the scope in the body (`--project` / `--cross`).
 - Query commands share `queryOptions` (`--since`/`--from`/`--to`, `--search`, `--signal`, `--limit`, `--url` prints the

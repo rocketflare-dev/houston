@@ -275,7 +275,7 @@ describe('writes are capped', () => {
     it('skips new issues, updates known ones and says it is full', async () => {
       await send([{}])
       fill(MAX_ISSUES - 2)
-      expect((await list()).capacity).toEqual({ issues: MAX_ISSUES - 1, max: MAX_ISSUES, full: false })
+      expect((await list()).capacity).toEqual({ issues: MAX_ISSUES - 1, max: MAX_ISSUES, full: false, fullProjects: [] })
       const reads = sizeReads()
       await send([{}])
       expect(reads()).toBe(0)
@@ -476,6 +476,86 @@ describe('the API', () => {
     await send([{}])
     t.sqlite.prepare("DELETE FROM projects WHERE id = 'p1'").run()
     for (const table of ['issues', 'issue_versions', 'issue_buckets', 'issue_samples']) expect(rows(table)).toEqual([])
+  })
+})
+
+describe('every project’s issues (?project=*)', () => {
+  const all = async (query = '') => {
+    const r = await user(`/issues?project=*${query}`)
+    expect(r.status).toBe(200)
+    return (await r.json()) as IssuesResponse
+  }
+  const one = { id: 'p1', name: 'One', slug: 'one' }
+  const two = { id: 'p2', name: 'Two', slug: 'two' }
+
+  it('merges the projects, latest seen first, each with its project and counts', async () => {
+    await send([{ type: 'A', at: NOW - 4 * MIN }, { type: 'C', at: NOW - 2 * MIN }])
+    await send([{ type: 'B', at: NOW - 3 * MIN }, { type: 'D', at: NOW - MIN }, { type: 'D', at: NOW - MIN }], 'p2')
+    const r = await all()
+    expect(r.issues.map((i) => [i.type, i.project, i.count])).toEqual([['D', two, 2], ['C', one, 1], ['B', two, 1], ['A', one, 1]])
+    expect(r.truncated).toBe(false)
+    expect(r.capacity).toEqual({ issues: 4, max: MAX_ISSUES, full: false, fullProjects: [] })
+    const cut = await all('&limit=3')
+    expect([cut.issues.map((i) => i.type), cut.truncated]).toEqual([['D', 'C', 'B'], true])
+    expect((await all('&limit=4')).truncated).toBe(false)
+  })
+
+  it('shows each project in its own default environment, unless one is asked for', async () => {
+    await send([{}, { env: 'staging' }])
+    await send([{ env: 'dev', service: 'web' }], 'p2')
+    const r = await all()
+    expect(r.issues.map((i) => [i.project.slug, i.env]).sort()).toEqual([['one', 'production'], ['two', 'dev']])
+    expect(r.filters).toEqual({ status: 'open', service: null, env: null })
+    expect(r.envs).toEqual(['dev', 'production', 'staging'])
+    expect(r.services).toEqual(['api', 'web'])
+    const production = await all('&env=production')
+    expect([production.filters.env, production.issues.map((i) => i.project.slug)]).toEqual(['production', ['one']])
+    expect([(await all('&env=*')).filters.env, (await all('&env=*')).issues.length]).toEqual(['*', 3])
+    expect((await all('&service=web')).issues.map((i) => i.project.slug)).toEqual(['two'])
+  })
+
+  it('names the projects that are full', async () => {
+    const add = t.sqlite.prepare("INSERT INTO issues (id, project_id, service, env, kind, title, fingerprint_version, first_seen, last_seen, message) VALUES (?, 'p2', 'old', 'production', 'log', 't', 1, 0, 0, 'm')")
+    for (let i = 0; i < MAX_ISSUES; i++) add.run(`x${i}`)
+    await send([{}])
+    expect((await all()).capacity).toEqual({ issues: MAX_ISSUES + 1, max: MAX_ISSUES, full: true, fullProjects: ['two'] })
+    expect((await list()).capacity).toEqual({ issues: 1, max: MAX_ISSUES, full: false, fullProjects: [] })
+  })
+
+  it('is an empty list without projects', async () => {
+    t.sqlite.prepare('DELETE FROM projects').run()
+    expect(await all()).toMatchObject({ issues: [], truncated: false, filters: { env: null }, services: [], envs: [], capacity: { issues: 0, full: false } })
+  })
+
+  it('is for the list alone: an issue, triage and alert settings need one project', async () => {
+    await send([{}])
+    const id = only().id
+    const answers = [await user(`/issues/${id}?project=*`), await patch(id, 'resolved', '*'), await user('/issue-alerts?project=*'), await user('/issue-alerts?project=*', { method: 'PUT', body: {} })]
+    for (const r of answers) expect([r.status, ((await r.json()) as { error: string }).error]).toEqual([400, 'project_required'])
+    expect(only().status).toBe('open')
+    expect((await browser(t)('/issues?project=*')).status).toBe(401)
+    expect((await user('/issues?project=*&limit=0')).status).toBe(400)
+  })
+
+  it('answers a failure as the other routes do', async () => {
+    t.env.DB.batch = async () => {
+      throw new Error('D1 down')
+    }
+    const r = await user('/issues?project=*')
+    expect([r.status, await r.json()]).toEqual([500, { error: 'internal' }])
+  })
+
+  it('reads each project’s page in the index’s order, sorting nothing', async () => {
+    const seen: { sql: string; args: unknown[] }[] = []
+    const batch = t.env.DB.batch.bind(t.env.DB)
+    t.env.DB.batch = ((l: D1PreparedStatement[]) => (seen.push(...(l as unknown as typeof seen)), batch(l))) as typeof t.env.DB.batch
+    await all('&env=production&service=api')
+    expect(seen).toHaveLength(2)
+    for (const s of seen) {
+      const plan = (t.sqlite.prepare(`EXPLAIN QUERY PLAN ${s.sql}`).all(...s.args) as { detail: string }[]).map((r) => r.detail).join('\n')
+      expect(plan).toContain('USING INDEX issues_project_status_seen')
+      expect(plan).not.toContain('TEMP B-TREE')
+    }
   })
 })
 

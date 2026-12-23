@@ -27,6 +27,7 @@ export function d1(db: Sqlite) {
   return {
     prepare: (sql: string) => stmt(sql),
     batch: async (list: ReturnType<typeof stmt>[]) => {
+      if (!list.length) throw new Error('D1_ERROR: No SQL statements detected.') // as D1 does
       db.exec('BEGIN')
       try {
         const out = []

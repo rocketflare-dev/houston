@@ -1,6 +1,7 @@
 // The semantic layer routes end to end on the real migrations, with Basin SQL faked at fetch.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { browser, fakeBasin, fakeKv, signedIn, testEnv, type TestEnv } from './test-app'
+import { DEPLOYS_QUERY, HOME_LOAD_PATH, HOURLY_QUERY, readDeploys, readHourly, readTraffic, TRAFFIC_QUERY, type CubeLoadResponse } from '../../shared/home'
 import { cacheKeyContext, cacheTtlMs, clearCubeCache, cubeContext } from './cube/app'
 
 let t: TestEnv
@@ -229,6 +230,70 @@ describe('the range header', () => {
     const stated = await b('/cube/load', { body: { query: logsQuery }, headers: { 'X-Houston-Range': 'from=0&to=3600000' } })
     expect(stated.status).toBe(200)
     expect(lastSql()).not.toContain("TIMESTAMP '1970-01-01T00:00:00.000Z'")
+  })
+})
+
+describe('Home’s traffic and deploys', () => {
+  const NOW = Date.UTC(2026, 11, 1, 10, 32, 10)
+  const load = async (query: unknown) => {
+    const res = await b(HOME_LOAD_PATH, { body: { query } })
+    expect(res.status).toBe(200)
+    return (await res.json()) as CubeLoadResponse
+  }
+  const answers = (rows: Record<string, unknown>[]) => {
+    basin = fakeBasin(() => rows)
+    vi.stubGlobal('fetch', basin.fetch)
+  }
+  /** Every project, the last 24 h (out to 5 min steps) and the ingest margin. */
+  const bounded = (sql: string) => {
+    expect(sql).toContain(`"project_id" IN ('p1', 'p2')`)
+    expect(sql).toContain(`"ts" >= TIMESTAMP '2026-11-30T10:30:00.000Z'`)
+    expect(sql).toContain(`"ts" < TIMESTAMP '2026-12-01T10:35:00.000Z'`)
+    expect(sql).toContain(`"__ingest_ts" >= TIMESTAMP '2026-11-30T10:20:00.000Z'`)
+  }
+  beforeEach(() => void vi.useFakeTimers({ now: NOW, toFake: ['Date'] }))
+  afterEach(() => void vi.useRealTimers())
+
+  it('reads each project’s requests from its server spans', async () => {
+    answers([{ 'Spans.project': 'one', 'Spans.requests': '40', 'Spans.errorPercent': '2.5', 'Spans.p95DurationMs': 120.5 }])
+    expect([...readTraffic(await load(TRAFFIC_QUERY))]).toEqual([['one', { requests: 40, errorRate: 0.025, p95Ms: 120.5 }]])
+    bounded(lastSql())
+    expect(lastSql()).toContain(`"kind" = 'SERVER'`)
+  })
+
+  it('reads them by the hour, with no hour filled in', async () => {
+    answers([{ 'Spans.project': 'two', 'Spans.requests': 30, 'Spans.errorCount': 2, 'Spans.ts': '2026-12-01T09:00:00Z' }])
+    expect([...readHourly(await load(HOURLY_QUERY))]).toEqual([['two', [{ at: Date.UTC(2026, 11, 1, 9), requests: 30, errors: 2 }]]])
+    bounded(lastSql())
+    expect(lastSql()).toContain(`"kind" = 'SERVER'`)
+    expect(lastSql()).toMatch(/date_trunc\('hour'/i)
+  })
+
+  it('lists the latest deploys, with no minute filled in', async () => {
+    // keys in the select's order, which is how the fake's rows are read
+    const row = (severity: string, ts: string) => ({ 'Logs.project': 'one', 'Logs.service': 'api', 'Logs.env': 'production', 'Logs.serviceVersion': 'v1', 'Logs.severity': severity, 'Logs.count': 1, 'Logs.ts': ts })
+    answers([row('ERROR', '2026-12-01T09:20:00Z'), row('INFO', '2026-12-01T07:05:00Z')])
+    const deploys = readDeploys(await load(DEPLOYS_QUERY))
+    expect(deploys.map((d) => [d.project, d.failed, d.at])).toEqual([['one', true, Date.UTC(2026, 11, 1, 9, 20)], ['one', false, Date.UTC(2026, 11, 1, 7, 5)]])
+    bounded(lastSql())
+    expect(lastSql()).toContain(`"event_name" = 'deployment.finished'`)
+    expect(lastSql()).toMatch(/order by "Logs\.ts" desc limit 8/i)
+  })
+
+  it('costs three Basin queries, then none while the results are cached', async () => {
+    for (let i = 0; i < 2; i++) {
+      await load(TRAFFIC_QUERY)
+      await load(HOURLY_QUERY)
+      await load(DEPLOYS_QUERY)
+    }
+    expect(basin.queries).toHaveLength(3)
+  })
+
+  it('says why when Basin isn’t configured', async () => {
+    t.env.BASIN_SQL_TOKEN = ''
+    const res = await b(HOME_LOAD_PATH, { body: { query: TRAFFIC_QUERY } })
+    expect(res.ok).toBe(false)
+    expect(await res.json()).toMatchObject({ error: 'not_configured' })
   })
 })
 

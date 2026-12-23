@@ -1,11 +1,15 @@
 // How a page fills the Shell's header (store/chrome.ts). Row 1, on every page: <PageTitle> on the left; on the right
-// the project switcher (useProjectLock pins it), the time picker (useTimeControl turns it on) and Refresh
-// (useRefreshControl). Row 2: <PageBar>, the page's own filters and actions; absent when no page renders one.
+// the project switcher (useProjectLock pins it), the time picker (useTimeControl turns it on,
+// useTimeLock pins it) and Refresh (useRefreshControl). Row 2: <PageBar>, the page's own filters and actions; absent
+// when no page renders one.
 // A page never places the project or time controls itself.
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { ALL_PROJECTS } from '../../shared/project-scope'
 import type { TimeRange } from '../../shared/query/ast'
+import { useProjectParam } from '../lib/project'
 import { useChrome, type ProjectLock } from '../store/chrome'
+import { useSession } from '../store/session'
 
 /** Row 1, left: the page title or breadcrumb. */
 export function PageTitle({ children }: { children: ReactNode }) {
@@ -54,6 +58,16 @@ export function useTimeControl(value: TimeRange | null, onChange: (r: TimeRange)
   useEffect(() => () => set({ time: null, timeOff: null }), [set])
 }
 
+/** A page with a window of its own: the time picker shows it, off, with the reason. */
+export function useTimeLock(range: TimeRange, title: string) {
+  const set = useChrome((s) => s.set)
+  const key = JSON.stringify(range)
+  useEffect(() => {
+    set({ timeLock: { value: JSON.parse(key) as TimeRange, title } })
+  }, [key, title, set])
+  useEffect(() => () => set({ timeLock: null }), [set])
+}
+
 /** Turn Refresh on for this page; `autoSeconds` adds auto-refresh at that interval. */
 export function useRefreshControl(run: (() => void) | null, autoSeconds?: number) {
   const fn = useRef(run)
@@ -74,4 +88,15 @@ export function useProjectLock(lock: ProjectLock | null) {
     set({ project: key ? (JSON.parse(key) as ProjectLock) : null })
   }, [key, set])
   useEffect(() => () => set({ project: null }), [set])
+}
+
+/** One issue's or monitor's page: its project, and the scope its list goes back to. Opened with every project
+ *  selected, that is all of them, and the switcher shows the item's own project, read-only. */
+export function useItemProject(noun: string): { project: string | null; list: string | null } {
+  const project = useProjectParam()
+  const { current, projects } = useSession()
+  const all = current === ALL_PROJECTS
+  const name = projects.find((p) => p.slug === project)?.name ?? project
+  useProjectLock(all && name ? { label: name, title: `The project of this ${noun}. All projects is still selected.` } : null)
+  return { project, list: all ? ALL_PROJECTS : project }
 }

@@ -1,4 +1,5 @@
 import type { Signal } from '../../shared/otlp/schema'
+import type { OverviewReceived } from '../../shared/overview'
 
 export type IngestCounts = { accepted: number; rejected: number; failed: number; bytes: number; sentBytes: number }
 
@@ -21,4 +22,17 @@ export async function recordIngest(db: D1Database, projectId: string, signal: Si
     )
     .bind(projectId, utcDay(now), signal, n.accepted, n.rejected, n.failed, n.bytes, n.sentBytes)
     .run()
+}
+
+/** What each project received on `now`'s UTC day, over its signals; one that received nothing has no entry. */
+export async function receivedOn(db: D1Database, now: number): Promise<Map<string, OverviewReceived>> {
+  // the projects first: the primary key starts with them, and `day` has no index of its own
+  const { results } = await db
+    .prepare(
+      `SELECT p.id, SUM(s.accepted) AS accepted, SUM(s.rejected) AS rejected, SUM(s.failed) AS failed
+       FROM projects p CROSS JOIN ingest_stats s ON s.project_id = p.id AND s.day = ? GROUP BY p.id`,
+    )
+    .bind(utcDay(now))
+    .all<OverviewReceived & { id: string }>()
+  return new Map(results.map(({ id, ...n }) => [id, n]))
 }

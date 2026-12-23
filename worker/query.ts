@@ -1,11 +1,10 @@
 // Query API (session required). The project comes from `?project=<id or slug>` and must exist. Request bodies are
 // ASTs (shared/query/ast.ts), never SQL: worker/lib/query/compile.ts writes all of it.
 import { Hono, type Context } from 'hono'
-import type { AppEnv } from './auth'
 import { canonicalField, DURATION_RE, durationMs, JSON_COLUMNS, MAX_WINDOW_MS, parseField, querySchema, resolveRange, SIGNALS, type Query, type Signal } from '../shared/query/ast'
 import { basinNamespace, basinRunner, BasinError, ERROR_STATUS, type BasinResult, type QueryKind } from './lib/basin'
 import { compileEvents, compileHistogram, compileQuery, compileServices, compileTrace, compileTraceErrors, CompileError, TRACE_ERRORS_MAX, TRACE_ID_RE, TRACE_ROOT_MAX_MS, type Ctx } from './lib/query/compile'
-import { getProject } from './lib/projects'
+import { requireProject, type ProjectEnv } from './lib/project-scope'
 import { topValues } from './lib/facets'
 import { createSaved, deleteSaved, getSaved, listSaved, updateSaved } from './lib/saved-queries'
 import { cleanColumns } from '../shared/columns'
@@ -13,20 +12,18 @@ import { rangeFromSearch } from '../shared/query/range'
 import type { EventsResponse, FacetsResponse, HistogramResponse, QueryMeta, RowsResponse, ServicesResponse, ServiceSummary, TraceErrorsResponse, TraceResponse } from '../shared/query/responses'
 import { askRoute } from './ask'
 
-type Vars = AppEnv & { Variables: AppEnv['Variables'] & { projectId: string } }
-
 /** Facets and services look back at most this far. */
 const MAX_LOOKBACK_MS = 7 * 86400_000
 
-const ctxOf = (c: Context<Vars>): Ctx => ({ projectId: c.get('projectId'), now: Date.now(), namespace: basinNamespace(c.env) })
+const ctxOf = (c: Context<ProjectEnv>): Ctx => ({ projectId: c.get('projectId'), now: Date.now(), namespace: basinNamespace(c.env) })
 
 /** Runs compiled SQL for the request's project; its cost is recorded after the response. */
-const run = (c: Context<Vars>, kind: QueryKind, sql: string, json: string[] = []): Promise<BasinResult> =>
+const run = (c: Context<ProjectEnv>, kind: QueryKind, sql: string, json: string[] = []): Promise<BasinResult> =>
   basinRunner(c.env, (p) => c.executionCtx.waitUntil(p))(sql, { kind, projectId: c.get('projectId'), json })
 
 const meta = (r: BasinResult, from: number, to: number): QueryMeta => ({ ms: r.ms, bytesScanned: r.bytesScanned, from, to })
 
-const parseQuery = async (c: Context<Vars>): Promise<{ ok: true; q: Query } | { ok: false; res: Response }> => {
+const parseQuery = async (c: Context<ProjectEnv>): Promise<{ ok: true; q: Query } | { ok: false; res: Response }> => {
   const body = await c.req.json().catch(() => undefined)
   const p = querySchema.safeParse(body)
   if (!p.success) return { ok: false, res: c.json({ error: 'invalid_query', issues: p.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400) }
@@ -39,18 +36,11 @@ const windowParam = (v: string | undefined, def: string) => {
   return DURATION_RE.test(w) && ms > 0 && ms <= MAX_LOOKBACK_MS ? { w, ms } : null
 }
 
-export const query = new Hono<Vars>()
+export const query = new Hono<ProjectEnv>()
 
 // every route here: an existing project (listed, so unknown /api paths still 404)
 const PATHS = ['/query', '/query/*', '/traces/*', '/facets/*', '/services', '/events', '/saved-queries', '/saved-queries/*']
-for (const path of PATHS)
-  query.use(path, async (c, next) => {
-    const ref = c.req.query('project')
-    const p = ref ? await getProject(c.env.DB, ref) : null
-    if (!p) return c.json({ error: ref ? 'project_not_found' : 'project_required' }, ref ? 404 : 400)
-    c.set('projectId', p.id)
-    await next()
-  })
+for (const path of PATHS) query.use(path, requireProject)
 
 query.onError((e, c) => {
   if (e instanceof BasinError) return c.json({ error: e.kind, message: e.message }, ERROR_STATUS[e.kind])

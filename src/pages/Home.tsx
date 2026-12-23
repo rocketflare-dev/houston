@@ -1,142 +1,101 @@
-// Home (/): where to go next, dense and calm. The ask box on top (a question becomes a cross-project notebook); below
-// it link cards: Explore, Dashboards (the default, then the latest), Monitors (firing in the current project), Notebooks.
-// Existing list routes only. Old Explorer links (/?<state>) are redirected before this renders (App.tsx).
-import type { ReactNode } from 'react'
-import { formatAgo } from '../../shared/format'
-import { PageHeader } from '../components/PageChrome'
-import { ScopeBadge } from '../components/CubeItemList'
-import { HomeAsk } from '../components/HomeAsk'
-import { api, errorText, withProject } from '../lib/api'
-import { itemHref, type Lists } from '../lib/dashboards'
-import type { Monitor } from '../lib/monitors'
+// Home (/): is anything wrong, in any project? A status band with the answer and the ask box, a card per project, then
+// what needs attention beside the latest deploys, dashboards and notebooks. Always every project over the last 24
+// hours, whatever the switcher holds. The answer, the issues and the monitors are GET /api/overview (D1, so at once).
+// Traffic, its hourly bars and deploys are one cube query each, cached for 5 min by the server; when Basin fails, only
+// their parts are missing, and one note says why. Old Explorer links (/?<state>) are redirected before this renders
+// (App.tsx).
+import { useState } from 'react'
+import { DEPLOYS_QUERY, HOME_LOAD_PATH, HOURLY_QUERY, readDeploys, readHourly, readTraffic, TRAFFIC_QUERY, type CubeLoadResponse } from '../../shared/home'
+import { OVERVIEW_LAST, type OverviewResponse } from '../../shared/overview'
+import { Attention } from '../components/home/Attention'
+import { Panel } from '../components/home/Card'
+import { ProjectCards } from '../components/home/ProjectCards'
+import { Dashboards, Deploys, Notebooks } from '../components/home/Recent'
+import { StatusBand } from '../components/home/StatusBand'
+import { PageHeader, useProjectLock, useRefreshControl, useTimeLock } from '../components/PageChrome'
+import { ErrorState, Loading } from '../components/States'
+import { api, ApiError, errorText } from '../lib/api'
 import { onLinkClick } from '../lib/router'
-import { useAsync } from '../lib/useAsync'
+import { useAsync, useSettled } from '../lib/useAsync'
 import { useSession } from '../store/session'
 
-const RECENT = 5
+const REFRESH_S = 60
 
-const EXPLORE = [
-  { href: '/explorer', label: 'Explorer', note: 'Search logs and spans, aggregate, save queries' },
-  { href: '/traces', label: 'Traces', note: 'Requests end to end, slowest and failing first' },
-  { href: '/events', label: 'Events', note: 'Orders, sign-ups, deploys: what happened, how often, for whom' },
-  { href: '/issues', label: 'Issues', note: 'Errors grouped: which are new, which came back, which are fixed' },
-  { href: '/services', label: 'Services', note: 'Rate, errors and latency per service' },
-  { href: '/tail', label: 'Live tail', note: 'Logs and spans as they arrive' },
-]
+/** Why Basin gave nothing. Home has no range or filters to narrow, which the usual words for a timeout suggest. */
+const basinError = (e: unknown) => (e instanceof ApiError && e.code === 'timeout' ? 'Basin took too long to answer.' : errorText(e))
 
-function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="panel flex min-w-0 flex-col">
-      <header className="flex min-h-8 items-center gap-2 border-b border-base-300 px-3">
-        <h2 className="text-muted text-[11px] font-medium uppercase tracking-wide">{title}</h2>
-        <div className="ms-auto">{action}</div>
-      </header>
-      <ul className="flex flex-col py-1">{children}</ul>
-    </section>
-  )
+/** One of the page's requests: `value` is null while it first loads, undefined when it failed. */
+function useHome<T>(name: string, run: number, load: (signal: AbortSignal) => Promise<T>): { value: T | null | undefined; error: unknown } {
+  const r = useSettled(useAsync(`home|${name}|${run}`, load))
+  return r ? { value: r.data, error: r.error } : { value: null, error: null }
 }
 
-function Row({ href, label, note, extra }: { href: string; label: ReactNode; note?: ReactNode; extra?: ReactNode }) {
-  return (
-    <li>
-      <a href={href} onClick={onLinkClick} className="home-row flex min-w-0 items-baseline gap-2 px-3 py-1.5">
-        <span className="max-w-[70%] shrink-0 truncate font-medium">{label}</span>
-        {note && <span className="text-muted truncate text-[12px]">{note}</span>}
-        {extra && <span className="ms-auto flex flex-none items-center gap-2">{extra}</span>}
-      </a>
-    </li>
-  )
-}
+const cube = async <T,>(query: unknown, read: (r: CubeLoadResponse) => T, signal: AbortSignal) => read(await api<CubeLoadResponse>(HOME_LOAD_PATH, { body: { query }, signal }))
 
-const Note = ({ children }: { children: ReactNode }) => <li className="text-muted px-3 py-1.5 text-[12px]">{children}</li>
-
-function Dashboards() {
-  const r = useAsync('home|dashboards', (signal) => api<Lists>('/dashboards', { signal }))
-  const all = r.data ? [...r.data.mine, ...r.data.others] : []
-  const builtin = all.filter((d) => d.builtin)
-  const recent = all.filter((d) => !d.builtin).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT)
+function NoProjects() {
+  const admin = useSession((s) => !!s.user?.isAdmin)
   return (
-    <Card title="Dashboards" action={<a href="/dashboards" onClick={onLinkClick} className="link link-hover text-[12px]">All dashboards</a>}>
-      {r.error ? (
-        <Note>{errorText(r.error)}</Note>
-      ) : !r.data ? (
-        <Note>Loading…</Note>
-      ) : (
-        <>
-          {builtin.map((d) => (
-            <Row key={d.id} href={itemHref('dashboards', d.id)} label={d.name} note={d.description} extra={<span className="badge badge-xs badge-primary badge-soft">Default</span>} />
-          ))}
-          {recent.map((d) => (
-            <Row key={d.id} href={itemHref('dashboards', d.id)} label={d.name} extra={<><ScopeBadge item={d} /><span className="text-muted font-mono text-[11px]">{formatAgo(d.updatedAt)}</span></>} />
-          ))}
-          {!recent.length && <Note>No dashboards of the team’s yet: start one from All dashboards.</Note>}
-        </>
-      )}
-    </Card>
-  )
-}
-
-function Notebooks() {
-  const r = useAsync('home|notebooks', (signal) => api<Lists>('/notebooks', { signal }))
-  const recent = r.data ? [...r.data.mine, ...r.data.others].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT) : []
-  return (
-    <Card title="Notebooks" action={<a href="/notebooks" onClick={onLinkClick} className="link link-hover text-[12px]">All notebooks</a>}>
-      {r.error ? <Note>{errorText(r.error)}</Note> : null}
-      {recent.map((n) => (
-        <Row key={n.id} href={itemHref('notebooks', n.id)} label={n.name} extra={<span className="text-muted font-mono text-[11px]">{formatAgo(n.updatedAt)}</span>} />
-      ))}
-      <Row href="/notebooks" label="New notebook" />
-    </Card>
-  )
-}
-
-function Monitors() {
-  const { current, projects } = useSession()
-  const r = useAsync(current ? `home|monitors|${current}` : null, (signal) => api<{ monitors: Monitor[] }>(withProject('/monitors', current!), { signal }))
-  const list = r.data?.monitors ?? []
-  const firing = list.filter((m) => m.enabled && m.status.state === 'firing')
-  const name = projects.find((p) => p.slug === current)?.name ?? current
-  const href = `/monitors?project=${encodeURIComponent(current ?? '')}`
-  return (
-    <Card title="Monitors" action={current && <a href={href} onClick={onLinkClick} className="link link-hover text-[12px]">All monitors</a>}>
-      {!current ? (
-        <Note>No project yet.</Note>
-      ) : r.error ? (
-        <Note>{errorText(r.error)}</Note>
-      ) : !r.data ? (
-        <Note>Loading…</Note>
-      ) : (
-        <>
-          <Row
-            href={href}
-            label={firing.length ? <span className="tone-error">{firing.length} firing</span> : 'Nothing firing'}
-            note={`${list.length} monitor${list.length === 1 ? '' : 's'} in ${name}`}
-          />
-          {firing.slice(0, RECENT).map((m) => (
-            <Row key={m.id} href={`/monitors/${m.id}?project=${encodeURIComponent(current)}`} label={m.name} extra={<span className="tone-error text-[12px]">firing</span>} />
-          ))}
-        </>
-      )}
-    </Card>
+    <Panel title="Projects">
+      <p className="px-3 py-3">
+        No projects yet.{' '}
+        {admin ? (
+          <>
+            <a className="link" href="/settings/projects" onClick={onLinkClick}>
+              Create one
+            </a>{' '}
+            to start sending telemetry.
+          </>
+        ) : (
+          'Ask an admin to create one.'
+        )}
+      </p>
+    </Panel>
   )
 }
 
 export function Home() {
+  const [run, setRun] = useState(0)
+  const refresh = () => setRun((n) => n + 1)
+  useProjectLock({ label: 'All projects', title: 'Home always covers every project' })
+  useTimeLock({ last: OVERVIEW_LAST }, 'Home always covers the last 24 hours')
+  useRefreshControl(refresh, REFRESH_S)
+  const { value: overview, error } = useHome('overview', run, (signal) => api<OverviewResponse>('/overview', { signal }))
+  const traffic = useHome('traffic', run, (signal) => cube(TRAFFIC_QUERY, readTraffic, signal))
+  const hourly = useHome('hourly', run, (signal) => cube(HOURLY_QUERY, readHourly, signal))
+  const deploys = useHome('deploys', run, (signal) => cube(DEPLOYS_QUERY, readDeploys, signal))
+  const missing = [traffic.error && 'requests, error rates and p95', hourly.error && 'hourly bars', deploys.error && 'deploys'].filter(Boolean)
+
   return (
-    <div className="flex h-full flex-col">
+    <div className="h-full overflow-auto">
       <PageHeader title="Home" />
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4">
-          <HomeAsk />
-          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr))]">
-            <Card title="Explore">
-              {EXPLORE.map((e) => (
-                <Row key={e.href} href={e.href} label={e.label} note={e.note} />
-              ))}
-            </Card>
-            <Dashboards />
-            <Monitors />
-            <Notebooks />
+      <StatusBand overview={overview} />
+      <div className="flex flex-col gap-3 p-4">
+        {!!overview?.projects.length && <ProjectCards overview={overview} traffic={traffic.value} hourly={hourly.value} />}
+        {missing.length > 0 && (
+          <p className="text-muted text-[12px]">
+            Not shown: {missing.join(', ')}. {basinError(traffic.error || hourly.error || deploys.error)}
+          </p>
+        )}
+        <div className="home-split">
+          <div>
+            {overview === null ? (
+              <Panel title="Needs attention">
+                <Loading />
+              </Panel>
+            ) : overview === undefined ? (
+              <Panel title="Needs attention">
+                <ErrorState error={error} onRetry={refresh} />
+              </Panel>
+            ) : overview.projects.length ? (
+              <Attention data={overview} />
+            ) : (
+              <NoProjects />
+            )}
+          </div>
+          <div className="flex flex-col gap-3">
+            <Deploys deploys={deploys.value} />
+            <Dashboards run={run} />
+            <Notebooks run={run} />
           </div>
         </div>
       </div>

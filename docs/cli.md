@@ -1,7 +1,7 @@
 # The houston CLI
 
 `houston` does from a terminal what the app does in a browser: search logs and spans, aggregate, chart, follow traces,
-tail live, run `ask`, query the cubes (metrics, rollups across projects), manage dashboards and notebooks and ask a
+tail live, see every project at a glance, run `ask`, query the cubes (metrics, rollups across projects), manage dashboards and notebooks and ask a
 notebook, triage issues, manage saved queries, monitors and channels, and (for admins) projects, keys and users. Every API
 route has a command; the rule is enforced by a test (see "For contributors" below).
 
@@ -55,7 +55,19 @@ or by Google; either works.
 ## Projects
 
 Every query command needs a project: `houston projects use <slug>` saves a default, and `--project <slug>` overrides it
-for one command.
+for one command. `houston overview` covers every project, and so do `issues list` and `monitors list` with
+`--all-projects` (instead of `--project`; no default project needed), which adds a PROJECT column.
+
+```sh
+houston overview                                             # is anything wrong, anywhere?
+houston issues list --all-projects
+houston monitors list --all-projects
+```
+
+`overview` looks at the last 24 hours. It lists the enabled monitors that are firing or in error (longest first, muted ones
+marked) and the open issues that are new or regressed (the latest 10, with their estimated count over the day, and how many more), then a row per project: open,
+new and regressed issues, monitors, and the rows received since midnight UTC. Issues are counted as `issues list` shows them:
+in `production` when the project has it, else in every environment. It costs no scan.
 
 ## Searching
 
@@ -190,6 +202,7 @@ into Mine and Others. A project one shows that project only; a cross-project one
 ```sh
 houston issues list                                          # open, seen in the last 24 h, in production
 houston issues list --status all --env '*' --since 7d
+houston issues list --all-projects                           # every project's
 houston issues get <id>                                      # latest message and stack, versions, counts, sample traces
 houston issues resolve <id>
 houston issues ignore <id>                                   # for good; still counted
@@ -206,7 +219,8 @@ environment. Counts are estimates.
   `--status` is `open` (default), `resolved`, `ignored` or `all`; `--limit` 50 by default, at most 200. Without `--env` it shows
   `production` when the project has it, else every environment; `--env '*'` is every one and `--env ''` the issues sent
   without one. The line on stderr says what was applied, and whether the project is full (5,000 issues: new ones are
-  not recorded) or issues are off on the server.
+  not recorded) or issues are off on the server. With `--all-projects` and no `--env`, each project shows its own default
+  environment (`filters.env` is null under `--json`), and the full projects are named.
 - Flags: `new` (first seen in the window), `regressed` (open again after it was resolved) and `still occurring in
   <version>` (resolved, seen since in a version it was known in).
 - A resolved issue reopens by itself when it is seen in a version it wasn't seen in before, or without a version.
@@ -225,6 +239,7 @@ houston saved run 5xx
 houston monitors test --signal spans 'kind=SERVER' --agg error_ratio --by service --threshold 0.02   # saves nothing
 houston monitors create --name "Server errors" --signal spans 'kind=SERVER' --agg error_ratio --by service \
   --threshold 0.02 --window 5m --channel <id>                 # --window and --every default to 5m
+houston monitors list --all-projects                         # every project's
 houston monitors edit <id> --threshold 0.05                   # only the flags given change
 houston monitors mute <id> --for 2h
 houston monitors series <id> --hours 6                       # per window, for the groups the monitor checks

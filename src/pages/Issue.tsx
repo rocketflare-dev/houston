@@ -9,11 +9,11 @@ import { withRange } from '../../shared/query/range'
 import type { RowsResponse } from '../../shared/query/responses'
 import { Section } from '../components/Detail'
 import { IssueStatusBadge, IssueTags } from '../components/IssueParts'
-import { PageBar, PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
+import { PageBar, PageTitle, useItemProject, useRefreshControl, useTimeControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { TimeChart } from '../components/TimeChart'
 import { api, ApiError, errorText, withProject } from '../lib/api'
-import { useGlobalRange, useProjectParam } from '../lib/explorer'
+import { useGlobalRange } from '../lib/explorer'
 import { navigate, onLinkClick } from '../lib/router'
 import { useAsync } from '../lib/useAsync'
 import { useSession } from '../store/session'
@@ -23,11 +23,12 @@ const at = (ms: number) => formatTime(ms, { date: true, millis: false })
 
 /** One issue: how often, its latest message and stack, samples, versions and deploys, and resolve / ignore / reopen. */
 export function Issue({ id }: { id: string }) {
-  const project = useProjectParam()
-  return <IssuePage key={project} id={id} project={project} />
+  const { project, list } = useItemProject('issue')
+  return <IssuePage key={project} id={id} project={project} list={list} />
 }
 
-function IssuePage({ id, project }: { id: string; project: string | null }) {
+/** `list`: the project its list goes back to, or all of them. */
+function IssuePage({ id, project, list }: { id: string; project: string | null; list: string | null }) {
   const range = useGlobalRange()
   const [nonce, setNonce] = useState(0)
   const setRange = (r: TimeRange) => navigate(`${location.pathname}?${withRange(location.search, r)}`)
@@ -40,7 +41,7 @@ function IssuePage({ id, project }: { id: string; project: string | null }) {
     <>
       <PageTitle>
         <span className="flex min-w-0 items-center gap-2">
-          <a href={issuesHref({ project })} onClick={onLinkClick} className="link link-hover text-muted font-normal">
+          <a href={issuesHref({ project: list })} onClick={onLinkClick} className="link link-hover text-muted font-normal">
             Issues
           </a>
           <span className="text-muted" aria-hidden>
@@ -52,7 +53,7 @@ function IssuePage({ id, project }: { id: string; project: string | null }) {
         </span>
       </PageTitle>
       {missing ? (
-        <NotFound project={project} onRetry={res.reload} />
+        <NotFound list={list} onRetry={res.reload} />
       ) : res.error ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !res.data ? (
@@ -65,7 +66,7 @@ function IssuePage({ id, project }: { id: string; project: string | null }) {
 }
 
 /** "View issue" links here for any error on screen, so this says why one may have none. */
-function NotFound({ project, onRetry }: { project: string | null; onRetry(): void }) {
+function NotFound({ list, onRetry }: { list: string | null; onRetry(): void }) {
   return (
     <Empty>
       <h2 className="text-base-content font-semibold">No such issue in this project</h2>
@@ -80,7 +81,7 @@ function NotFound({ project, onRetry }: { project: string | null; onRetry(): voi
         <button type="button" className="btn btn-sm btn-primary" onClick={onRetry}>
           Try again
         </button>
-        <a className="btn btn-sm" href={issuesHref({ project })} onClick={onLinkClick}>
+        <a className="btn btn-sm" href={issuesHref({ project: list })} onClick={onLinkClick}>
           All issues
         </a>
       </div>

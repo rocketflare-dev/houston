@@ -72,14 +72,16 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `/issues` (`?status=&service=&env=`), `/issues/:id` (32 hex characters), `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
   `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/cli` (confirms `houston login`: the user types the code),
-  `/login`, `/auth/verify`. Settings (`/settings` opens `/settings/account`), with their own nav
+  `/login`, `/auth/verify`. `?project=<slug>` selects that project; `?project=*` is every project on `/issues`, `/monitors`,
+  `/dashboards` and `/notebooks`, and the other project pages ask for one (`shared/project-scope.ts`). Settings (`/settings` opens `/settings/account`), with their own nav
   (`components/SettingsLayout.tsx`): `/settings/account` (your CLI sessions); admin only (others are sent to
   `/settings/account`): `/settings/users`, `/settings/projects`, `/settings/projects/:slug` (settings and keys),
   `/settings/channels` (notification channels). The old `/account`, `/admin`, `/admin/users`, `/projects`,
   `/projects/:slug` and `/monitors/channels` redirect there (`shared/settings.ts`). Query pages keep their state in the
   query string (`shared/query/CLAUDE.md`).
 - `/api/*`: public `/api/auth/*`; everything else needs a session cookie or a CLI token (Bearer); `/api/admin/*` 404s
-  for non-admins; query, monitor, issue and tail routes take `?project=<id|slug>`; `/api/cube/*` takes an optional
+  for non-admins; query, monitor, issue and tail routes take `?project=<id|slug>`, and the issue and monitor
+  lists also `?project=*` (every project); `/api/overview` is every project's health; `/api/cube/*` takes an optional
   `X-Houston-Project` header instead (none = every project); `POST /api/cube/agent/chat` is the notebook agent (SSE).
   Route map: `worker/CLAUDE.md`.
 - `/v1/logs|traces|metrics`: OTLP/HTTP with a project API key.

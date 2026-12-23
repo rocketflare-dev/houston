@@ -2,6 +2,8 @@
 // (pruning is prune.ts). What a flush and a cron run cost in rows is in CLAUDE.md; keep it there when a statement or an
 // index changes.
 import { ANY_ENV, DEFAULT_ENV, hourCount, HOUR_MS, issueSeries, MAX_ISSUES, type Issue, type IssueAlerts, type IssueBucket, type IssueListItem, type IssueResponse, type IssueSample, type IssuesResponse, type IssueStatus, type IssueVersion } from '../../../shared/issues/api'
+import type { OverviewIssue, OverviewIssueCounts } from '../../../shared/overview'
+import type { ProjectRef } from '../../../shared/types'
 import type { IssueKind } from '../../../shared/issues/extract'
 import { FINGERPRINT_VERSION } from '../../../shared/issues/fingerprint'
 import type { Held } from './held'
@@ -125,33 +127,49 @@ const toIssue = (r: IssueRow): Issue => ({
 /** env: a name, '' for none, ANY_ENV, or undefined for DEFAULT_ENV when the project has it. */
 export type IssueFilter = { status: IssueStatus | 'all'; service?: string; env?: string; from: number; to: number; limit: number }
 
-/** The issues seen in a window, latest first, with their counts. The filters' values come from an index alone. */
-export async function listIssues(db: D1Database, projectId: string, f: IssueFilter): Promise<Omit<IssuesResponse, 'recording'>> {
-  const groups = (
-    await db.prepare('SELECT service, env, COUNT(*) AS n FROM issues WHERE project_id = ? GROUP BY service, env').bind(projectId).all<{ service: string; env: string | null; n: number }>()
-  ).results
-  const total = groups.reduce((a, g) => a + g.n, 0)
-  const env = f.env ?? (groups.some((g) => g.env === DEFAULT_ENV) ? DEFAULT_ENV : ANY_ENV)
+type EnvCount = { service: string; env: string | null; n: number }
 
+/** Each project's services and environments with their sizes: one index row per issue, and nothing from the table. */
+async function issueGroups(db: D1Database, projects: readonly ProjectRef[]): Promise<Map<string, EnvCount[]>> {
+  const { results } = await db
+    .prepare('SELECT project_id, service, env, COUNT(*) AS n FROM issues WHERE project_id IN (SELECT value FROM json_each(?)) GROUP BY project_id, service, env')
+    .bind(JSON.stringify(projects.map((p) => p.id)))
+    .all<EnvCount & { project_id: string }>()
+  const by = new Map(projects.map((p): [string, EnvCount[]] => [p.id, []]))
+  for (const { project_id, ...g } of results) by.get(project_id)!.push(g)
+  return by
+}
+
+/** The environment a project's issues are shown in: the one asked for, else DEFAULT_ENV if it has that, else every one. */
+const envOf = (asked: string | undefined, groups: readonly EnvCount[]) => asked ?? (groups.some((g) => g.env === DEFAULT_ENV) ? DEFAULT_ENV : ANY_ENV)
+
+/** The issues of one project that a list shows, for WHERE: the one rule for what the list, and the overview's counts, cover. */
+function shownWhere(projectId: string, f: Omit<IssueFilter, 'limit'>, groups: readonly EnvCount[]): { where: string; args: unknown[] } {
+  const env = envOf(f.env, groups)
   const where = ['i.project_id = ?', f.status === 'all' ? "i.status IN ('open', 'resolved', 'ignored')" : 'i.status = ?', 'i.last_seen >= ?', 'i.first_seen <= ?']
   const args: unknown[] = [projectId, ...(f.status === 'all' ? [] : [f.status]), f.from, f.to]
   if (f.service !== undefined) where.push('i.service = ?') && args.push(f.service)
   if (env === '') where.push('i.env IS NULL')
   else if (env !== ANY_ENV) where.push('i.env = ?') && args.push(env)
-  const rows = (
-    await db
-      .prepare(`SELECT ${COLUMNS} FROM issues i WHERE ${where.join(' AND ')} ORDER BY i.last_seen DESC LIMIT ?`)
-      .bind(...args, f.limit + 1)
-      .all<IssueRow>()
-  ).results
-  const shown = rows.slice(0, f.limit)
+  return { where: where.join(' AND '), args }
+}
 
-  const series = issueSeries(f.from, f.to)
-  const items = new Map(shown.map((r): [string, IssueListItem] => [r.id, { ...toIssue(r), count: 0, isNew: r.first_seen >= f.from, spark: new Array<number>(series.points).fill(0) }]))
+/** A statement per project in one round trip, each project's rows in its order. D1 refuses an empty batch. */
+const perProject = async <T>(db: D1Database, projects: readonly ProjectRef[], stmt: (p: ProjectRef) => D1PreparedStatement): Promise<T[][]> =>
+  projects.length ? (await db.batch<T>(projects.map(stmt))).map((r) => r.results) : []
+
+/** Each project's rows, latest seen first, as one list in that order. */
+const merged = <R extends { last_seen: number }>(projects: readonly ProjectRef[], rows: R[][]) =>
+  projects.flatMap((project, i) => rows[i].map((r) => ({ ...r, project }))).sort((a, b) => b.last_seen - a.last_seen)
+
+/** Issues on a page with their occurrences in a window: hourly buckets by primary key, so `rows` × hours at most. */
+async function withCounts(db: D1Database, rows: readonly (IssueRow & { project: ProjectRef })[], w: { from: number; to: number }): Promise<{ items: IssueListItem[]; series: IssuesResponse['series'] }> {
+  const series = issueSeries(w.from, w.to)
+  const items = new Map(rows.map((r): [string, IssueListItem] => [r.id, { ...toIssue(r), project: r.project, count: 0, isNew: r.first_seen >= w.from, spark: new Array<number>(series.points).fill(0) }]))
   if (items.size) {
     const { results } = await db
       .prepare('SELECT issue_id, hour, logs, spans FROM issue_buckets WHERE issue_id IN (SELECT value FROM json_each(?)) AND hour >= ? AND hour < ?')
-      .bind(JSON.stringify([...items.keys()]), series.from, f.to)
+      .bind(JSON.stringify([...items.keys()]), series.from, w.to)
       .all<IssueBucket & { issue_id: string }>()
     for (const b of results) {
       const i = items.get(b.issue_id)!
@@ -159,15 +177,75 @@ export async function listIssues(db: D1Database, projectId: string, f: IssueFilt
       i.spark[Math.floor((b.hour - series.from) / series.stepMs)] += hourCount(b)
     }
   }
+  return { items: [...items.values()], series }
+}
+
+/**
+ * The issues of one or more projects seen in a window, latest first, with their counts. The filters' values come from an
+ * index alone. The page is read per project, so that each reads `limit` rows in the index's order and none are sorted.
+ * `every`: the request was for every project, however many there are.
+ */
+export async function listIssues(db: D1Database, projects: readonly ProjectRef[], f: IssueFilter, every = false): Promise<Omit<IssuesResponse, 'recording'>> {
+  const byProject = await issueGroups(db, projects)
+  const groups = [...byProject.values()].flat()
+  const size = (id: string) => byProject.get(id)!.reduce((a, g) => a + g.n, 0)
+  const full = projects.filter((p) => size(p.id) >= MAX_ISSUES).map((p) => p.slug)
+
+  const rows = merged(
+    projects,
+    await perProject<IssueRow>(db, projects, (p) => {
+      const { where, args } = shownWhere(p.id, f, byProject.get(p.id)!)
+      return db.prepare(`SELECT ${COLUMNS} FROM issues i WHERE ${where} ORDER BY i.last_seen DESC LIMIT ?`).bind(...args, f.limit + 1)
+    }),
+  )
+  const { items, series } = await withCounts(db, rows.slice(0, f.limit), f)
   return {
-    issues: [...items.values()],
+    issues: items,
     truncated: rows.length > f.limit,
     window: { from: f.from, to: f.to },
     series,
-    filters: { status: f.status, service: f.service ?? null, env },
+    filters: { status: f.status, service: f.service ?? null, env: every ? (f.env ?? null) : envOf(f.env, groups) },
     services: [...new Set(groups.map((g) => g.service))].sort(),
     envs: [...new Set(groups.map((g) => g.env))].sort((a, b) => (a ?? '').localeCompare(b ?? '')),
-    capacity: { issues: total, max: MAX_ISSUES, full: total >= MAX_ISSUES },
+    capacity: { issues: groups.reduce((a, g) => a + g.n, 0), max: MAX_ISSUES, full: full.length > 0, fullProjects: full },
+  }
+}
+
+const NEW_OR_REGRESSED = '(i.first_seen >= ? OR i.regressed_at IS NOT NULL)'
+
+/**
+ * Every project's open issues in a window: how many its list shows by default, and of those the latest `limit` that are
+ * new or regressed, with their occurrences (`more` counts the rest).
+ */
+export async function issueOverview(
+  db: D1Database,
+  projects: readonly ProjectRef[],
+  w: { from: number; to: number },
+  limit: number,
+): Promise<{ counts: Map<string, OverviewIssueCounts>; attention: OverviewIssue[]; more: number; series: IssuesResponse['series'] }> {
+  const byProject = await issueGroups(db, projects)
+  const open = (p: ProjectRef) => shownWhere(p.id, { status: 'open', ...w }, byProject.get(p.id)!)
+  const [counts, rows] = await Promise.all([
+    perProject<OverviewIssueCounts & { attention: number }>(db, projects, (p) => {
+      const { where, args } = open(p)
+      return db
+        .prepare(
+          `SELECT COUNT(*) AS open, COUNT(CASE WHEN i.first_seen >= ? THEN 1 END) AS new, COUNT(i.regressed_at) AS regressed, COUNT(CASE WHEN ${NEW_OR_REGRESSED} THEN 1 END) AS attention
+           FROM issues i WHERE ${where}`,
+        )
+        .bind(w.from, w.from, ...args)
+    }),
+    perProject<IssueRow>(db, projects, (p) => {
+      const { where, args } = open(p)
+      return db.prepare(`SELECT ${COLUMNS} FROM issues i WHERE ${where} AND ${NEW_OR_REGRESSED} ORDER BY i.last_seen DESC LIMIT ?`).bind(...args, w.from, limit)
+    }),
+  ])
+  const { items, series } = await withCounts(db, merged(projects, rows).slice(0, limit), w)
+  return {
+    counts: new Map(projects.map((p, i) => [p.id, { open: counts[i][0].open, new: counts[i][0].new, regressed: counts[i][0].regressed }])),
+    attention: items,
+    more: Math.max(0, counts.reduce((n, [c]) => n + c.attention, 0) - items.length),
+    series,
   }
 }
 

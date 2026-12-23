@@ -1,5 +1,6 @@
 // D1 for monitors, their state and events, and channels. Plain prepared statements; specs are validated before here.
 import type { Filter } from '../../../shared/query/ast'
+import type { ProjectRef } from '../../../shared/types'
 import type { GroupState, GroupStateName, MonitorSpec, MonitorStateName, Transition } from '../../../shared/monitors'
 
 export type MonitorStatus = {
@@ -87,9 +88,16 @@ function toMonitor(r: Row): Monitor {
   }
 }
 
-export async function listMonitors(db: D1Database, projectId: string): Promise<Monitor[]> {
-  const { results } = await db.prepare(`${SELECT} WHERE m.project_id = ? ORDER BY m.name COLLATE NOCASE`).bind(projectId).all<Row>()
-  return results.map(toMonitor)
+export type ProjectMonitor = Monitor & { project: ProjectRef }
+
+/** The projects' monitors, by name. */
+export async function listMonitors(db: D1Database, projects: readonly ProjectRef[]): Promise<ProjectMonitor[]> {
+  const { results } = await db
+    .prepare(`${SELECT} WHERE m.project_id IN (SELECT value FROM json_each(?)) ORDER BY m.name COLLATE NOCASE, m.id`)
+    .bind(JSON.stringify(projects.map((p) => p.id)))
+    .all<Row>()
+  const by = new Map(projects.map((p) => [p.id, p]))
+  return results.map((r) => ({ ...toMonitor(r), project: by.get(r.project_id)! }))
 }
 
 export async function getMonitor(db: D1Database, projectId: string, id: string): Promise<Monitor | null> {

@@ -9,7 +9,7 @@ The Worker: API route files (`*.ts` here), auth (`auth/`), logic and D1 access (
 3. `signInMethods(env)` (warns once per isolate when no sign-in method is on).
 4. `/auth` (public: `auth/CLAUDE.md`; `POST /auth/dev-login` is local dev only, 404 elsewhere).
 5. `requireUser`, then `/projects` (`projects.ts` `projectRefs`), `/cli-tokens`, `/admin` (`admin.ts`: `requireAdmin`;
-   users, plus `projectAdmin` and `channelAdmin`), `/tail` (`tail.ts`), `/monitors` and `/channels` (`monitors.ts`), `/issues` and `/issue-alerts` (`issues.ts`),
+   users, plus `projectAdmin` and `channelAdmin`), `/tail` (`tail.ts`), `/overview` (`overview.ts`), `/monitors` and `/channels` (`monitors.ts`), `/issues` and `/issue-alerts` (`issues.ts`),
    `/cube` (`cube.ts`), `/dashboards` and `/notebooks` (`dashboards.ts`), `/` → `query.ts` (`/query`, `/query/histogram`, `/query/ask` → `ask.ts`, `/traces/*`,
    `/facets/*`, `/services`, `/events`, `/saved-queries`).
 6. `notFound` → 404 `not_found`. The default export sends `/v1/*` to `ingest.ts`, the rest to `app`, and sets the CSP
@@ -24,15 +24,33 @@ Every route and its CLI command: `cli/src/routes.ts`.
 |---|---|---|
 | `admin.ts` | `/api/admin/users[/:id[/admin\|disable\|enable]]` | invite, make/remove admin, disable, enable, delete; 409 `last_admin` |
 | `projects.ts` | `GET /api/projects`; `/api/admin/projects[/:ref[/keys[/:keyId]]]` | everyone gets id, name, slug; settings and keys admin only |
-| `query.ts` | query, histogram, traces, facets, services, events, saved queries | `?project=` middleware; `worker/lib/query/CLAUDE.md` |
+| `query.ts` | query, histogram, traces, facets, services, events, saved queries | `requireProject` (`?project=`); `worker/lib/query/CLAUDE.md` |
 | `ask.ts` | `POST /api/query/ask` | `worker/lib/ask/CLAUDE.md` |
 | `tail.ts`, `tail-do.ts` | `GET /api/tail` (WebSocket) | `worker/lib/tail/CLAUDE.md` |
+| `overview.ts` | `GET /api/overview` | below |
 | `monitors.ts` | `/api/monitors…`, `GET /api/channels`, `/api/admin/channels…` | `worker/lib/monitors/CLAUDE.md` |
 | `issues.ts` | `GET /api/issues`, `GET\|PATCH /api/issues/:id`, `GET\|PUT /api/issue-alerts` | `worker/lib/issues/CLAUDE.md` |
 | `cube.ts` | `GET /api/cube/meta`, `GET\|POST /api/cube/load`, `POST /api/cube/batch`, `GET /api/cube/sql`, `POST /api/cube/dry-run`, `POST /api/cube/explain`, `POST /api/cube/agent/chat` | drizzle-cube's REST surface; scope from the optional `X-Houston-Project` header (404 `project_not_found`), else every project; `X-Houston-Range` is the window for queries stating none; 400 `window_too_large`; `/agent/chat` is the notebook agent (SSE; `{ message, history? }`, 400 `invalid_message`; 429 `rate_limited` past `ASK_RATE_PER_MIN`, logged in `ask_calls` as kind `notebook`); `worker/lib/cube/CLAUDE.md` |
 | `dashboards.ts` | `GET\|POST /api/dashboards`, `GET\|PATCH\|DELETE /api/dashboards/:id`, `POST /api/dashboards/:id/reset`; the same for `/api/notebooks` (no reset) | shared by every user; list `?scope=project\|cross\|all`, `?project=` (filter, 404 `project_not_found`), `?owner=me\|others\|all` → `{ mine, others }`; scope is `projectId` in the body (400 `project_not_found`); `invalid_name`, `invalid_config`; a dashboard's config states no time of its own (`shared/dashboards/normalize.ts` `ownTimeless`, on create, update and read: no date-range filters or `dateRange`s, no time dashboard filter; the top bar's range is the window); builtin dashboards (`builtin` name, e.g. `overview`, also usable as `:id`) are created on the first list, reset (409 `not_builtin` otherwise) and never deleted (409 `builtin`); D1 in `lib/cube-items.ts`, `lib/dashboards.ts` |
 | `ingest.ts` | `POST /v1/logs\|traces\|metrics` | below; pipeline in `shared/otlp/CLAUDE.md` |
 | `email.ts` | (none) | `sendEmail` (Resend) and the email templates (inline colours: mail clients can't read tokens) |
+
+## Project scope (`lib/project-scope.ts`)
+`requireProject` is the one `?project=<id|slug>` middleware (`projectOf` is the same as a function: the tail uses it);
+400 `project_required`, 404 `project_not_found`. `?project=*` is every project, only on `GET /api/issues` and
+`GET /api/monitors` (`projectsOf`; registered before `requireProject`); anywhere else it is 400 `project_required`.
+
+## Overview (`overview.ts`, `lib/overview.ts`, types in `shared/overview.ts`)
+`GET /api/overview` → `{ window, series, recording, projects, attention: { monitors, issues, moreIssues } }`: every project over
+the last 24 h, no parameters, D1 only (it costs no scan).
+- `projects[]` (by name): `issues` `{ open, new, regressed }`, counted with the issue list's own rule (`shownWhere`), so
+  they match what `GET /api/issues?project=<slug>` lists; `regressed` is the issue's flag (open again after being
+  resolved), whenever it reopened; `monitors` `{ total, firing, error }` (total includes disabled ones, the others are enabled ones); `received`
+  `{ accepted, rejected, failed }`, the rows of the current UTC day (`ingest_stats`), not of the last 24 h.
+- `attention.monitors`: enabled and `firing` or `error`, longest first; muted ones too, with `mutedUntil` (null once a
+  mute is over). `attention.issues`: the open issues above that are new or regressed, latest seen first, at most 10,
+  each a list item as in `GET /api/issues`: `count` and `spark` are its occurrences over the day, per step of `series`
+  `{ from, stepMs, points }`; `moreIssues` counts the rest.
 
 ## Projects and keys (`projects.ts`, `lib/projects.ts`, `lib/api-keys.ts`)
 Projects are shared by every signed-in user; `GET /api/projects` returns id, name and slug only (the switcher). A

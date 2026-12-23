@@ -8,7 +8,7 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
 ## Files
 - `src/cli.ts` entry (NO_COLOR, EPIPE as a normal stop); `src/program.ts` `buildProgram()` (global `--json`,
   `--project`, `--profile`, help text with filter syntax and exit codes) and `commandNames()`.
-- `src/context.ts` `makeCtx` → `Ctx`; the one error printer (exit code from `CliError`, JSON on stderr under `--json`,
+- `src/context.ts` `makeCtx` → `Ctx` (`projects(all)` is `*` for `--all-projects`, on `issues list` and `monitors list`); the one error printer (exit code from `CliError`, JSON on stderr under `--json`,
   stack with `HOUSTON_DEBUG`).
 - `src/config.ts`: `~/.config/houston/config.json` (or `$XDG_CONFIG_HOME/houston/`, or `HOUSTON_CONFIG`; dir 700, file
   600): named profiles `{ url, token, tokenId, user, project }` and `current`. `HOUSTON_URL|TOKEN|PROJECT|PROFILE`
@@ -20,7 +20,8 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
 - `src/commands/`: `auth.ts` (login, logout, whoami, tokens, profiles, skill), `admin.ts` (projects, keys, users,
   channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, events, trace, trace-errors, saved, ask; row tables
   use the app's `DEFAULT_COLUMNS` from `shared/columns.ts`, response types from `shared/query/responses.ts`),
-  `tail.ts` (WebSocket, NDJSON under `--json`, reconnects with backoff), `monitors.ts`, `issues.ts` (list, get, resolve,
+  `tail.ts` (WebSocket, NDJSON under `--json`, reconnects with backoff), `monitors.ts`, `overview.ts` (every project at a glance;
+  `shared/overview.ts`), `issues.ts` (list, get, resolve,
   reopen, ignore: one PATCH; `alerts` reads the settings, lays the flags over them and PUTs them whole; types from
   `shared/issues/api.ts`), `send.ts` (one OTLP/JSON record
   with an ingest key, `--key` or `HOUSTON_INGEST_KEY`; `postEvent`), `deploy.ts` (`deployEvent`, pure: a
@@ -43,7 +44,7 @@ unless `--no-browser`, polls, and saves the token in the current (or `--profile`
 the CLI's machine, so it works over SSH. `logout` revokes the token on the server (`--local` only forgets it).
 
 ## Testing
-`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts`, `src/commands/search.test.ts` (default columns), `src/commands/issues.test.ts` and `src/parity.test.ts`, `src/commands/deploy.test.ts` (the event, and the action's script with `npx` stubbed); `npx tsc -b` includes
+`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts`, `src/commands/search.test.ts` (default columns), `src/commands/issues.test.ts`, `src/commands/overview.test.ts` (`overview` and `--all-projects`, through the command tree) and `src/parity.test.ts`, `src/commands/deploy.test.ts` (the event, and the action's script with `npx` stubbed); `npx tsc -b` includes
 `cli/tsconfig.json` (which excludes the parity test: it imports the Worker). `npm run build` then `npm run cli --
 --help` to try it.
 

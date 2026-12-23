@@ -7,6 +7,7 @@ import { registerDashboards } from './commands/dashboards.ts'
 import { registerDeploy } from './commands/deploy.ts'
 import { registerIssues } from './commands/issues.ts'
 import { registerMonitors } from './commands/monitors.ts'
+import { registerOverview } from './commands/overview.ts'
 import { registerSearch } from './commands/search.ts'
 import { registerSend } from './commands/send.ts'
 import { registerTail } from './commands/tail.ts'
@@ -32,6 +33,7 @@ Exit:    0 ok · 1 error · 2 not signed in · 3 not found · 4 invalid input ·
     )
   registerAuth(program)
   registerAdmin(program)
+  registerOverview(program)
   registerSearch(program)
   registerTail(program)
   registerIssues(program)

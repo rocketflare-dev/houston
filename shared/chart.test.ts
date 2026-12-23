@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { niceTicks, NONE_KEY, OTHER_KEY, seriesMax, sparkBars, stackTotals, timeTicks, toBuckets, zoomRange } from './chart.ts'
+import { hourBars, niceTicks, NONE_KEY, OTHER_KEY, seriesMax, sparkBars, stackTotals, timeTicks, toBuckets, zoomRange } from './chart.ts'
 
 const T0 = Date.UTC(2026, 10, 28, 10, 0)
 const iso = (ms: number) => new Date(ms).toISOString().replace('Z', '000Z')
@@ -91,5 +91,18 @@ describe('sparkBars', () => {
       expect(b.at(-1)!.x + b.at(-1)!.w).toBeLessThanOrEqual(97)
     }
     expect(sparkBars([0, 0], 96, 16)).toEqual([])
+  })
+})
+
+describe('hourBars', () => {
+  it('scales to the busiest hour, with the failed ones a part of the bar', () => {
+    expect(hourBars([{ requests: 100, errors: 50 }, { requests: 50, errors: 0 }, { requests: 0, errors: 0 }], 60)).toEqual([{ total: 60, failed: 30 }, { total: 30, failed: 0 }, { total: 0, failed: 0 }])
+  })
+
+  it('shows any request and any failure, never more failed than there are', () => {
+    const [, one, bad] = hourBars([{ requests: 1e6, errors: 0 }, { requests: 1, errors: 0 }, { requests: 1, errors: 1 }], 60)
+    expect(one).toEqual({ total: 1, failed: 0 })
+    expect(bad.failed).toBeGreaterThan(one.total)
+    expect(bad.total).toBe(bad.failed)
   })
 })

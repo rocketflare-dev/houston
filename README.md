@@ -24,9 +24,9 @@ Sign-in is by emailed link or Google, invite only.
 ## What it does
 
 - **Ingest:** OTLP/HTTP logs, traces and metrics (protobuf or JSON, gzip) at `/v1/*`, one API key per project.
-- **Home:** a big "Houston, do we have a problem?" box that opens a notebook with your question, then link cards to
-  everything else: the Explorer, Traces, Services, Live tail, the latest dashboards and notebooks, and the monitors
-  firing.
+- **Home:** "Houston, do we have a problem?", answered across every project over the last 24 hours: monitors firing and
+  new or regressed issues, a card per project with its requests, error rate and p95, and the latest deploys, dashboards
+  and notebooks. A question typed there opens a notebook.
 - **The app:** the same two-row header on every page (title, project, time range and Refresh, then the page's
   toolbar), a grouped menu (Home; Analysis; Observability; Settings), and light and dark themes.
 - **Explorer** (`/explorer`): search and filter logs and spans, a histogram you can drag to zoom, aggregates (count,
@@ -90,6 +90,7 @@ houston agg p95:duration_ns --signal spans --by http_route --since 1h   # p95 la
 houston trace 4bf92f3577b34da6a3ce929d0e0e4736                  # one trace's waterfall
 houston tail service=api                                        # live, as rows arrive
 houston ask "slowest checkout requests in the last hour"        # plain words to a query
+houston overview                                                # what needs attention, in every project
 houston issues list                                             # open errors, grouped
 houston monitors list
 houston cube query @cpu.json                                    # metrics and rollups, every project

@@ -42,8 +42,8 @@ each is a window the monitor evaluates, and one series per group that `measure`'
 (its SQL is the series query's CTE; one query). So the chart shows exactly the groups the next evaluation checks. Routes
 parse, authorise and call these.
 
-## API (session; `?project=` on each; any signed-in user edits monitors)
-`GET|POST /api/monitors`, `GET|PUT|DELETE /api/monitors/:id`, `POST /:id/mute` `{forMs?}` (absent = until unmuted),
+## API (session; `?project=` on each, `*` on the list only; any signed-in user edits monitors)
+`GET|POST /api/monitors` (by name; items carry `project`; `?project=*` lists every project's), `GET|PUT|DELETE /api/monitors/:id`, `POST /:id/mute` `{forMs?}` (absent = until unmuted),
 `/:id/unmute`, `POST /:id/test` (evaluates now, saves nothing), `GET /:id/events?limit=&before=`,
 `GET /:id/series?hours=1|3|6|12|24` (buckets = the window, ≤ 360, the evaluated groups only); for unsaved specs `POST /api/monitors/test` and
 `/series` `{spec, hours}`. Channels (`email` | `slack`, shared by all projects): `GET /api/channels` for everyone (name,

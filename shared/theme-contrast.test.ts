@@ -15,6 +15,7 @@ const READ = 7
 const RAIL = 9
 
 const SURFACES = ['--color-base-100', '--color-base-200', '--surface-inset', '--surface-hover', '--surface-active', '--surface-raised', '--surface-raised-hover']
+const BANDS = ['--band-ok', '--band-problem', '--band-unknown']
 const pairs: [fg: string, bg: string, floor: number][] = [
   // body and muted text on every surface it sits on
   ...SURFACES.flatMap((bg) => [['--color-base-content', bg, READ], ['--text-muted', bg, READ]] as [string, string, number][]),
@@ -55,6 +56,23 @@ const pairs: [fg: string, bg: string, floor: number][] = [
   // the current page stands out from the rail as a block, not just by its text
   ['--rail-active', '--rail-surface', UI],
   ['--rail-text-muted', '--rail-hover', READ],
+  // Home's status band in each tone: text, the error under the ask box, chips, and the ask field set into it (prompt,
+  // text, edge, button, focus ring)
+  ...BANDS.flatMap((b) => [
+    [`${b}-text`, `${b}-surface`, READ],
+    [`${b}-text`, `${b}-field`, READ],
+    [`${b}-text`, `${b}-chip`, READ],
+    [`${b}-text-muted`, `${b}-surface`, TEXT],
+    [`${b}-text-muted`, `${b}-field`, TEXT],
+    [`${b}-text-muted`, `${b}-chip`, TEXT],
+    [`${b}-error`, `${b}-surface`, TEXT],
+    [`${b}-control`, `${b}-surface`, UI],
+    [`${b}-control`, `${b}-field`, UI],
+    [`${b}-control`, `${b}-chip`, UI],
+    [`${b}-accent`, `${b}-surface`, TEXT],
+    [`${b}-accent`, `${b}-field`, TEXT],
+    [`${b}-accent-text`, `${b}-accent`, READ],
+  ] as [string, string, number][]),
   // the logo's dish, the bulk of the mark, where the mark sits: the sign-in panels and the rail
   ['--logo-dish', '--color-base-100', UI],
   ['--logo-dish', '--rail-surface', UI],
@@ -93,6 +111,17 @@ describe.each(['houston-light', 'houston-dark'])('%s', (name) => {
     expect(t[bg], `${bg} missing`).toBeTruthy()
     const r = contrast(t[fg], t[bg])
     expect(r, `${fg} ${t[fg]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(floor)
+  })
+
+  it('Home’s band, in every tone, stands apart from the rail, the canvas, the panels (ΔEok ≥ 0.12) and the other tones (≥ 0.1)', () => {
+    for (const b of BANDS) {
+      for (const next of ['--rail-surface', '--color-base-200', '--color-base-100']) expect(deltaEok(t[`${b}-surface`], t[next]), `${b} beside ${next}`).toBeGreaterThanOrEqual(0.12)
+      for (const o of BANDS) if (o !== b) expect(deltaEok(t[`${b}-surface`], t[`${o}-surface`]), `${b} beside ${o}`).toBeGreaterThanOrEqual(0.1)
+    }
+  })
+
+  it('Home’s request bars stand off the card', () => {
+    expect(contrast(mixOklab(t['--series-1'], t['--color-base-100'], pct(t['--hour-fill'])), t['--color-base-100'])).toBeGreaterThanOrEqual(UI)
   })
 
   // services sit side by side in the waterfall and stacked charts (dashboards use all eight): every pair must be told apart

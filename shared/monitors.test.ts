@@ -5,6 +5,7 @@ import {
   evalWindow,
   evaluate,
   explorerPath,
+  firingFirst,
   FORGET_AFTER_MS,
   formatValue,
   groupFilter,
@@ -290,4 +291,10 @@ describe('display', () => {
     expect(one.filters).toEqual([m.filters[0], { field: 'http_route', op: 'eq', value: '/users' }])
     expect(one.groupBy).toEqual([])
   })
+})
+
+it('lists firing monitors first, in the order they came, and a disabled one with the rest', () => {
+  const m = (id: string, state: 'ok' | 'firing' | 'error', enabled = true) => ({ id, enabled, status: { state } })
+  const list = [m('a', 'ok'), m('b', 'firing', false), m('c', 'firing'), m('d', 'error'), m('e', 'firing')]
+  expect(firingFirst(list).map((x) => x.id)).toEqual(['c', 'e', 'a', 'b', 'd'])
 })

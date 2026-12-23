@@ -48,6 +48,8 @@ describe('access', () => {
   it('needs an existing project, by id or slug', async () => {
     expect((await b('/query', { body: logsQuery })).status).toBe(400)
     expect((await b('/query?project=nope', { body: logsQuery })).status).toBe(404)
+    expect((await b('/query?project=*', { body: logsQuery })).status).toBe(400)
+    expect((await b('/services?project=*')).status).toBe(400)
     expect((await b('/query?project=p1', { body: logsQuery })).status).toBe(200)
     expect((await b('/query?project=two', { body: logsQuery })).status).toBe(200)
     expect(lastSql()).toContain(`"project_id" = 'p2'`)

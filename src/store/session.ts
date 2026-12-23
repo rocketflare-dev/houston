@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { ALL_PROJECTS } from '../../shared/project-scope'
 import type { ProjectRef, User } from '../../shared/types'
 import { api } from '../lib/api'
 
@@ -8,11 +9,11 @@ type Session = {
   user: User | null
   loaded: boolean
   projects: ProjectRef[]
-  /** slug of the project the explorer pages look at */
+  /** what the switcher holds: a project's slug, or ALL_PROJECTS. Pages read theirs through lib/project.ts */
   current: string | null
   load(): Promise<void>
   loadProjects(): Promise<void>
-  setCurrent(slug: string): void
+  setCurrent(project: string): void
   logout(): Promise<void>
 }
 
@@ -29,11 +30,12 @@ export const useSession = create<Session>((set, get) => ({
   async loadProjects() {
     const { projects } = await api<{ projects: ProjectRef[] }>('/projects')
     const cur = get().current
-    set({ projects, current: projects.some((p) => p.slug === cur) ? cur : (projects[0]?.slug ?? null) })
+    const keep = projects.some((p) => p.slug === cur) || (cur === ALL_PROJECTS && projects.length > 0)
+    set({ projects, current: keep ? cur : (projects[0]?.slug ?? null) })
   },
-  setCurrent(slug) {
-    localStorage.setItem(PROJECT_KEY, slug)
-    set({ current: slug })
+  setCurrent(project) {
+    localStorage.setItem(PROJECT_KEY, project)
+    set({ current: project })
   },
   async logout() {
     await api('/auth/logout', { body: {} }).catch(() => {})

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ProjectScope, type PageProject } from './components/ProjectScope'
 import { Shell } from './components/Shell'
 import { navigate, useRoute, type Route } from './lib/router'
 import { useSession } from './store/session'
@@ -33,6 +34,24 @@ import { SETTINGS_HOME } from '../shared/settings'
 
 /** Admin settings pages; anyone else is sent to their own settings (Account). */
 const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers', 'channels']
+
+/** Pages that look at a project, and how (`ProjectPage`). The rest cover every project, or say which one themselves. */
+const PROJECT_PAGES: Partial<Record<Route['name'], PageProject>> = {
+  dashboards: { page: 'list', title: 'Dashboards' },
+  notebooks: { page: 'list', title: 'Notebooks' },
+  issues: { page: 'list', title: 'Issues' },
+  monitors: { page: 'list', title: 'Monitors' },
+  issue: { page: 'item', title: 'Issues', list: '/issues' },
+  monitor: { page: 'item', title: 'Monitors', list: '/monitors' },
+  monitorEdit: { page: 'item', title: 'Monitors', list: '/monitors' },
+  explorer: { page: 'one', title: 'Explorer' },
+  traces: { page: 'one', title: 'Traces' },
+  trace: { page: 'one', title: 'Traces' },
+  events: { page: 'one', title: 'Events' },
+  services: { page: 'one', title: 'Services' },
+  tail: { page: 'one', title: 'Live tail' },
+  monitorNew: { page: 'one', title: 'New monitor' },
+}
 
 function Page({ route }: { route: Route }) {
   switch (route.name) {
@@ -112,12 +131,17 @@ export function App() {
   if (!loaded || !user) return null
   if (!user.isAdmin && ADMIN_ONLY.includes(route.name)) return null
   if (route.name === 'cliConfirm') return <CliConfirm />
+  const scoped = PROJECT_PAGES[route.name]
   return (
     <Shell route={route}>
       {SETTINGS_ROUTES.includes(route.name) ? (
         <SettingsLayout route={route}>
           <Page route={route} />
         </SettingsLayout>
+      ) : scoped ? (
+        <ProjectScope {...scoped}>
+          <Page route={route} />
+        </ProjectScope>
       ) : (
         <Page route={route} />
       )}

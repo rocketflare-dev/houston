@@ -85,8 +85,9 @@ houston trace-errors <id> <id> … --since 1h --json
 houston tail [filters] --signal logs|spans --for 30s --count 50 --json   # live NDJSON, then exits
 houston ask "slow checkout requests in the last hour" --json            # proposes a query; add --run
 houston saved list|save|run|update|delete
-houston monitors list|get|create|edit|delete|mute|unmute|test|events|series
-houston issues list [--status open|resolved|ignored|all] [--env '*'] [--service <svc>] --since 24h --json   # errors, grouped
+houston overview --json                                     # every project, last 24h: monitors firing, new and regressed issues; no scan
+houston monitors list|get|create|edit|delete|mute|unmute|test|events|series   # list --all-projects: every project's
+houston issues list [--status open|resolved|ignored|all] [--env '*'] [--service <svc>] [--all-projects] --since 24h --json   # errors, grouped
 houston issues get <id> --json                              # latest message and stack, versions, sample trace ids
 houston issues resolve|reopen|ignore <id>                   # triage: only when asked to
 houston issues alerts [--channel <id>|--no-channel] [--logs|--no-logs] [--env <env>|--all-envs]   # no flags: shows them; no channels = off
@@ -104,6 +105,9 @@ houston notebook ask "<question>" [--project <p>|--notebook <id>] --since 6h [--
 Every search command takes `--url`, which prints the browser link for the same query so you can give it to a human.
 
 ## Recipes
+
+**Is anything wrong, in any project?** `houston overview --json`: `attention` has the monitors firing or in error and the
+new or regressed issues (`count` over the 24 h), each with its `project`; pass that `project.slug` as `--project` to look into one.
 
 **What's failing in production right now?**
 Start with the issues: errors already grouped, with `isNew` and `regressed`. They cost no scan, and default to
