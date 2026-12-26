@@ -50,6 +50,16 @@ an hour, 5 minutes up to a day, an hour beyond (the window is snapped to that st
 per step), or `CUBE_CACHE_TTL_S` seconds for every window when that is set. An
 install upgraded from before dashboards needs this namespace before its next deploy.
 
+## Model prices
+The AI page and `houston llm` price model calls from a public list, [LiteLLM's](https://github.com/BerriAI/litellm), which the cron fetches
+once a day (about 7 MB when it changed, nothing when it didn't) and cuts down to about 50 KB in D1: the providers' own prices
+only, no resellers'. A failed or odd-looking download keeps the last one and is tried again an hour later; the Worker logs
+`genai prices: …`. Models the list lacks come from a table in the code. The request carries no key and nothing about your
+install, but like every request from a Worker it has the `CF-Worker` header that Cloudflare adds, which names the zone.
+
+`GENAI_PRICES_URL` in `deploy.jsonc`'s `vars` names another file in the same format (https, no redirects), or `""` to
+fetch nothing and use the table in the code alone. A new URL is read at the next daily refresh.
+
 ## Rate limits
 Three Workers Rate Limiting bindings in `wrangler.jsonc` (`ratelimits`), nothing to create: `AUTH_LIMIT` allows 10 sign-in
 starts a minute per client IP (`houston login` and the emailed-link request; past it, 429 `rate_limited`), and
@@ -71,6 +81,10 @@ version that used `hs_session` signs everyone out once.
 ## R2
 The data bucket (binding `DATA`, default `houston-data`) is created by the Basin setup below. Put its name in
 `deploy.jsonc` (`r2_buckets` and `vars.BASIN_BUCKET`).
+
+Besides the tables it holds the SQL of the statements your services run, literals removed: one small object per statement
+under `sql/<project id>/`, written at ingest and never deleted by houston. Without the `DATA` binding the SQL stays in the
+spans instead.
 
 ## Basin
 Ingest writes to three Basin streams, each with a catalog sink (an Iceberg table in your bucket) and a pass-through
@@ -138,7 +152,7 @@ first monitors.
   query; it needs tool calling, see `docs/ask-bench.md`; uses the `AI` binding, no other keys), `NOTEBOOK_MODEL` (the
   Workers AI model that answers notebook questions with charts; it needs multi-turn tool calling, see
   `docs/notebook-bench.md`), `ASK_RATE_PER_MIN` (questions per user per minute, default 20, for Ask and notebooks
-  each), `CUBE_CACHE_TTL_S` (seconds a cube result stays in the `CACHE` KV; empty, the default, = by window length, 1 min to 1 h), `GOOGLE_CLIENT_ID` and
+  each), `CUBE_CACHE_TTL_S` (seconds a cube result stays in the `CACHE` KV; empty, the default, = by window length, 1 min to 1 h), `GENAI_PRICES_URL` (above; `""` = off), `GOOGLE_CLIENT_ID` and
   `GOOGLE_ALLOWED_DOMAINS` (Google sign-in, below), `MAGIC_LINKS_ENABLED` (`"false"` turns emailed sign-in links off;
   below). The defaults in `wrangler.jsonc` reach production without an entry in `deploy.jsonc`.
 - Secrets (`npx wrangler secret put <NAME> --config wrangler.production.jsonc`, value on stdin): `RESEND_API_KEY`,

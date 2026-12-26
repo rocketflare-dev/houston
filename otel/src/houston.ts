@@ -24,7 +24,7 @@ import { type GenAiPricing, pricingLookup } from './pricing.ts'
 /** `telemetry.sdk.name` and the instrumentation scope name. */
 export const SDK_NAME = '@rocketflare/houston-otel'
 /** `telemetry.sdk.version`; kept equal to package.json's version by a test. */
-export const SDK_VERSION = '0.4.0'
+export const SDK_VERSION = '0.5.0'
 
 /** What `createHouston` needs. `houstonOptionsFromEnv` builds it from a Worker's env. */
 export interface HoustonOptions {
@@ -203,6 +203,9 @@ interface Store {
   span?: Span
 }
 
+/** Characters of SQL in one POST. */
+const MAX_BATCH_SQL_CHARS = 3_000_000
+
 const DEFAULTS = { maxBatchSize: 500, maxQueueSize: 5_000, timeoutMs: 10_000, metricsIntervalMs: 10_000, maxPendingFlushes: 16, shutdownTimeoutMs: 5_000 }
 const ZERO_TRACE = '0'.repeat(32)
 const ZERO_SPAN = '0'.repeat(16)
@@ -347,7 +350,20 @@ export function createHouston(options: HoustonOptions | null | undefined): Houst
 
   const chunks = <T>(items: T[]): T[][] => {
     const out: T[][] = []
-    for (let i = 0; i < items.length; i += maxBatchSize) out.push(items.slice(i, i + maxBatchSize))
+    let chars = 0
+    for (const item of items) {
+      // SQL is the one attribute that can take a batch past houston's 8 MiB body cap (JSON may double its length)
+      const text = (item as { attributes?: Attributes }).attributes?.['db.query.text']
+      const size = typeof text === 'string' ? text.length : 0
+      const last = out[out.length - 1]
+      if (last && last.length < maxBatchSize && chars + size <= MAX_BATCH_SQL_CHARS) {
+        last.push(item)
+        chars += size
+      } else {
+        out.push([item])
+        chars = size
+      }
+    }
     return out
   }
 

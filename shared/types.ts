@@ -6,6 +6,8 @@ export type AdminUser = User & { disabledAt: number | null; createdAt: number; l
 
 /** What every signed-in user may know about a project (the switcher). */
 export type ProjectRef = { id: string; name: string; slug: string }
+/** Whose a row is, where a list can cover several projects. */
+export type ProjectName = Pick<ProjectRef, 'slug' | 'name'>
 
 export type Project = { id: string; name: string; slug: string; createdAt: number }
 

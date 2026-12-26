@@ -50,12 +50,14 @@ const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/y
 
 /**
  * Walk `text`, calling `onToken` for every token and `onSpace` between tokens that had
- * whitespace or a comment between them. `onToken` returning false stops the walk.
+ * whitespace or a comment between them. `onToken` returning false stops the walk. `mysql`
+ * reads its strings: a backslash escapes, and double quotes hold one too.
  */
 function scan(
   text: string,
   onToken: (token: Token, raw: string) => boolean,
-  onSpace: () => void
+  onSpace: () => void,
+  mysql = false
 ): void {
   const end = Math.min(text.length, SCAN_LIMIT)
   let i = 0
@@ -84,8 +86,8 @@ function scan(
       spaced = true
       continue
     }
-    if (c === "'") {
-      const to = quotedEnd(text, i, "'", false)
+    if (c === "'" || (mysql && c === '"')) {
+      const to = quotedEnd(text, i, c, mysql)
       if (!emit('string', text.slice(i + 1, to - 1), i, to)) return
       i = to
       continue
@@ -148,8 +150,9 @@ function scan(
 /**
  * `text` with every literal replaced by `?` and comments dropped, at most `max` characters
  * (an ellipsis marks a cut). Placeholders (`$1`), identifiers, keywords and operators stay.
+ * `mysql`: the text is MySQL's, where `"…"` is a string and a backslash escapes a quote.
  */
-export function redactSql(text: string, max = Number.POSITIVE_INFINITY): string {
+export function redactSql(text: string, max = Number.POSITIVE_INFINITY, mysql = false): string {
   let out = ''
   let full = false
   scan(
@@ -161,7 +164,8 @@ export function redactSql(text: string, max = Number.POSITIVE_INFINITY): string 
     },
     () => {
       if (out.length > 0) out += ' '
-    }
+    },
+    mysql
   )
   return full ? `${out.slice(0, Math.max(0, max - 1))}…` : out
 }

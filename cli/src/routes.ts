@@ -46,6 +46,13 @@ export const ROUTE_COMMANDS: Record<string, string> = {
   'PATCH /api/saved-queries/:id': 'saved update',
   'DELETE /api/saved-queries/:id': 'saved delete',
 
+  // database statements
+  'GET /api/db/queries': 'db candidates',
+  'GET /api/db/statements/:hash': 'db query',
+
+  // model calls
+  'GET /api/llm/usage': 'llm',
+
   // semantic layer (X-Houston-Project from --project; without it every project)
   'GET /api/cube/meta': 'cube meta',
   'GET /api/cube/load': 'cube query',

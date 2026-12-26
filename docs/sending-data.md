@@ -85,6 +85,25 @@ attribute works too: houston moves it into the field (rows stored before that ex
 - **Span events** (`span.addEvent`, `recordException`) stay on their span: the waterfall shows them, the Events page
   doesn't count them. OpenTelemetry is deprecating that API in favour of events as logs, so use those in new code.
 
+### SQL
+A span's `db.query.text` (or the older `db.statement`) is taken out of the span as it arrives, so a long statement never
+makes the span's other attributes unsearchable. houston replaces its literals with `?`, keeps that text once in the data
+bucket, up to 64 KB, and puts a hash in the span: `houston.db.query_hash`. Statements that differ only in their literals or
+in the length of a value list (`IN (…)`, multi-row `VALUES`) share a hash. The app shows the SQL when you open a span, and
+`houston db query <hash>` prints it. Search by `db.query.summary`, `db.collection.name`, `db.operation.name` or the hash:
+words inside the SQL can't be searched. `houston db candidates` says what to optimise ([the CLI](cli.md#database)); it also reads
+`db.response.returned_rows` and the span's status. MySQL and MariaDB strings (`"…"`, `\'`) are recognised only when `db.system.name`
+(or `db.system`) says so. Texts of Redis, Memcached, MongoDB, CouchDB, Elasticsearch, OpenSearch, DynamoDB and Neo4j aren't
+SQL and stay in the span as sent.
+
+### Model calls
+The AI page and `houston llm` read the OpenTelemetry `gen_ai.*` attributes of the spans you send: `gen_ai.operation.name`,
+`gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`,
+`gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens` and
+`gen_ai.response.finish_reasons`. Without the provider a call is priced only when its model id is the maker's own. Input
+tokens can include the cached ones or not ([how houston tells](cli.md#model-calls)). Keep a span's attributes under 2,000 bytes: prompts and replies in
+them make the span unreadable for queries.
+
 ### Deploys
 
 `houston deploy` records a deploy as a `deployment.finished` event on the service that was deployed, with an ingest
@@ -99,7 +118,7 @@ In GitHub Actions, put the action straight after the step that deploys:
 ```yaml
 - id: deploy
   run: npm run deploy                # the repo's own deploy step, given an id
-- uses: rocketflare-dev/houston/actions/deploy@cli-v0.6.0
+- uses: rocketflare-dev/houston/actions/deploy@cli-v0.7.0
   if: always() && steps.deploy.outcome != 'skipped'   # records a failed deploy, but not a job that never got to it
   with:
     url: https://<your-origin>
@@ -173,7 +192,7 @@ forgotten too, except by a resolved issue.
 [`@rocketflare/houston-otel`](../otel/README.md) is a small client with no dependencies. With it, a Worker sends its
 logs, request spans, SQL spans and AI spans to houston, all correlated in one trace per request, and metrics made
 from them: `http.server.request.duration`, `db.client.operation.duration`, `gen_ai.client.operation.duration`,
-`gen_ai.client.token.usage` and `houston.gen_ai.cost` (USD at list prices, for models it knows or you price). It covers Hono, pino,
+`gen_ai.client.token.usage` and `houston.gen_ai.cost` (USD at list prices, cached tokens included, for models it knows or you price). It covers Hono, pino,
 Drizzle on Neon, postgres.js or node-postgres, outbound `fetch`, cron, queues and Workflows. It needs `nodejs_compat`.
 
 ```sh

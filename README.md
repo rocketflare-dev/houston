@@ -40,6 +40,8 @@ Sign-in is by emailed link or Google, invite only.
 - **Notebooks:** ask a question ("Houston, do we have a problem?" on Home, or `houston notebook ask`) and an agent
   queries the cubes and answers with the queries, charts and notes behind it, over one project or all of them (Workers
   AI); save one as a dashboard.
+- **Database:** what to optimise in the queries of a project, or of every one in a single ranked list (repeated, slow, busy, failing, too many rows), every statement's numbers, its SQL and callers.
+- **AI:** what your services' model calls cost: tokens (cached ones apart), latency, errors and cut replies by model, path or service, in one project or all of them, with the slowest and latest calls linked to their traces (`houston llm`).
 - **Services:** spans, error rate, p50 and p95 latency and error logs per service, linked to Explorer and Traces.
 - **Metrics:** OTLP metrics are charted on dashboards. The Workers client (`@rocketflare/houston-otel` 0.2) sends
   request, SQL and gen_ai duration, gen_ai token usage and gen_ai cost in USD by model, on by default; Houston

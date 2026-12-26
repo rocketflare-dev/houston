@@ -1,7 +1,7 @@
 # houston
 
 Workers-native observability: OTLP logs, traces and metrics in (`/v1/*`), stored as Iceberg tables on R2 via Basin,
-then searched (Explorer, Traces, Events, Services), charted (Dashboards), tailed live, alerted on (Monitors), grouped into issues (errors) and asked about in
+then searched (Explorer, Traces, Events, Services), judged (Database, AI: the queries and model calls of a project, or of all), charted (Dashboards), tailed live, alerted on (Monitors), grouped into issues (errors) and asked about in
 plain words (Ask, notebooks), from the app or the `houston` CLI. One team per install: invite-only users, admins, projects shared by everyone. MIT.
 
 **This repo is public: no secrets, no personal or customer details** (code, comments, docs, tests, fixtures,
@@ -14,10 +14,11 @@ products the design draws on.**
   (`worker/ingest.ts`, its own Hono app), and the React 19 SPA (`src/`, `index.html`) for every other path (assets
   `not_found_handling: single-page-application`, `run_worker_first: ["/api/*", "/v1/*"]`).
 - D1 (SQLite) with plain prepared statements, no ORM. Basin streams (`LOGS`, `SPANS`, `METRICS`) write Iceberg tables
-  in R2 (`DATA`); errors are also grouped into issues in D1 at ingest (`worker/lib/issues/`). Queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
+  in R2 (`DATA`, which also holds each statement's SQL, `sql/<project>/<hash>`: spans carry only the hash); errors are also grouped into issues in D1 at ingest (`worker/lib/issues/`). Queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
   the semantic layer under `/api/cube` (`worker/lib/cube/`: Logs, Spans, Metrics cubes; results cached in the `CACHE`
   KV namespace). The `TAIL` Durable Object (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask and
-  notebooks. Cron `* * * * *` runs the monitors, issue alerts and the pruning.
+  notebooks. Cron `* * * * *` runs the monitors, issue alerts, the pruning and, once a day, the
+  model price refresh (`worker/lib/prices/`).
 - drizzle-cube's React UI (with recharts) draws the dashboard and notebook pages only, in a lazy chunk; every other
   chart is hand-rolled SVG.
 - Tailwind v4 + daisyUI 5 (themes in `src/theme.css`), zustand (`src/store/`), a hand-rolled router. Vite 8 +
@@ -69,11 +70,11 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
 ## URL layout
 - SPA (`src/lib/router.ts`): `/` Home, `/explorer` (an old `/?<explorer state>` link is redirected there), `/traces`,
   `/traces/:traceId`, `/events` (`?name=` one event),
-  `/issues` (`?status=&service=&env=`), `/issues/:id` (32 hex characters), `/services`, `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
+  `/issues` (`?status=&service=&env=`), `/issues/:id` (32 hex characters), `/services`, `/database` (`?statement=<id>` opens one), `/llm` ("AI" in the rail; `?by=&open=<group>`; on both `&in=<slug>` says whose with `?project=*`), `/tail`, `/dashboards`, `/dashboards/:id` (or a builtin's name:
   `/dashboards/overview`), `/notebooks`, `/notebooks/:id` (`?ask=<question>` is sent once: Home's ask box), `/monitors`,
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/cli` (confirms `houston login`: the user types the code),
   `/login`, `/auth/verify`. `?project=<slug>` selects that project; `?project=*` is every project on `/issues`, `/monitors`,
-  `/dashboards` and `/notebooks`, and the other project pages ask for one (`shared/project-scope.ts`). Settings (`/settings` opens `/settings/account`), with their own nav
+  `/database`, `/llm`, `/dashboards` and `/notebooks`, and the other project pages ask for one (`shared/project-scope.ts`). Settings (`/settings` opens `/settings/account`), with their own nav
   (`components/SettingsLayout.tsx`): `/settings/account` (your CLI sessions); admin only (others are sent to
   `/settings/account`): `/settings/users`, `/settings/projects`, `/settings/projects/:slug` (settings and keys),
   `/settings/channels` (notification channels). The old `/account`, `/admin`, `/admin/users`, `/projects`,
@@ -81,7 +82,7 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   query string (`shared/query/CLAUDE.md`).
 - `/api/*`: public `/api/auth/*`; everything else needs a session cookie or a CLI token (Bearer); `/api/admin/*` 404s
   for non-admins; query, monitor, issue and tail routes take `?project=<id|slug>`, and the issue and monitor
-  lists also `?project=*` (every project); `/api/overview` is every project's health; `/api/cube/*` takes an optional
+  lists, `/api/db/queries` and `/api/llm/usage` also `?project=*` (every project); `/api/overview` is every project's health; `/api/cube/*` takes an optional
   `X-Houston-Project` header instead (none = every project); `POST /api/cube/agent/chat` is the notebook agent (SSE).
   Route map: `worker/CLAUDE.md`.
 - `/v1/logs|traces|metrics`: OTLP/HTTP with a project API key.

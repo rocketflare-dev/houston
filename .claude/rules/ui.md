@@ -30,7 +30,7 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
 - Text reads well above AA on the blue surfaces: body and muted text (placeholders too, in `--text-muted`) ≥ 7:1, rail
   text ≥ 9:1 (`shared/theme-contrast.test.ts`).
 - Colour carries meaning only: state colours for severity and status (`.tone-*`, `shared/colors.ts`), `--series-1…5`
-  per service (stable by hash, distinct up to 5), `--span-*` per span type (`shared/span-types.ts`; bars are a
+  per service, or per model on the AI page (stable by hash, distinct up to 5), `--span-*` per span type (`shared/span-types.ts`; bars are a
   `--bar-fill` tint with a 2px edge in the tone, self time hatched at `--bar-hatch`), primary for actions and
   selection. Nothing decorative. The colour of Home's band is a state colour too (`--band-ok|problem|unknown-*`: teal,
   deep red, blue), always with its icon and words, and it agrees with the project cards under it.
@@ -39,7 +39,7 @@ React 19 SPA, Tailwind v4 + daisyUI 5. Pages, components and helpers: `src/CLAUD
   `worker/email.ts` and `worker/lib/monitors/notify.ts` (the same blues; issue alerts use its frame); the inlined `LogoMark` uses `currentColor`
   and the `--logo-*` tokens. `shared/theme-contrast.test.ts` holds every pair to WCAG AA (`.claude/rules/testing.md`):
   add a row for a new token.
-- Copy is English, inline (an internal tool, no i18n). No "AI" wording for Ask or notebooks (drizzle-cube's notebook
+- Copy is English, inline (an internal tool, no i18n). No "AI" wording for Ask or notebooks, which are houston's own (the AI page, `/llm`, is about the model calls a project's services make; drizzle-cube's notebook
   copy is overridden through `translations` in `components/CubeRoot.tsx`).
 
 ## Routing and state
@@ -70,7 +70,7 @@ don't show, so the link's `title` says it all.
   hooks (`useItemProject` on one issue's or monitor's page); it never renders its own header bar and
   never places the project switcher or a time picker itself.
 - Controls that don't apply stay where they are, disabled with a `title` saying why; nothing moves between pages.
-- The rail's nav is grouped (`NAV` in `Shell.tsx`): Home on its own, then Analysis (Dashboards, Notebooks),
+- The rail's nav is grouped (`NAV` in `Shell.tsx`): Home on its own, then Analysis (Dashboards, Notebooks, Database, AI),
   Observability (Explorer, Traces, Events, Issues, Services, Tail, Monitors), then Admin (Settings, for everyone: the heading balances
   the rail). A new page joins a
   group.
@@ -83,7 +83,7 @@ don't show, so the link's `title` says it all.
   answered by `parse` as a `redirect` route.
 
 ## Components and helpers
-- Reuse before writing: `FilterBar`, `AggControls`, `TimeRangePicker`, `TimeChart` / `HistogramPanel`, `Results`,
+- Reuse before writing: `Usage` (totals strip, `Choice`, sortable heads: Database and AI), `FilterBar`, `AggControls`, `TimeRangePicker`, `TimeChart` / `HistogramPanel`, `Results`,
   `RowDetail` / `Detail`, `Popover`, `States` (`Loading`, `Empty`, `ErrorState`), `Icon`.
 - Text from telemetry (messages, stacks, titles) is rendered as text only: never as HTML or markdown, no links made from
   it. Long text scrolls in its own focusable region (`tabIndex={0}`, `role="region"`, a label).

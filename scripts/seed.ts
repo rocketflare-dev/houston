@@ -1,6 +1,6 @@
 // Seeds a running dev server with realistic OTLP/JSON: logs, multi-service traces (parent/child spans, HTTP, DB with
-// transactions, gen AI calls, cron ticks and queue batches, errors with correlated logs) and metrics (gauge, cumulative
-// sum, histogram), spread over a window ending now.
+// transactions and every kind of candidate the Database page looks for, gen AI calls on several models, cron ticks and queue batches,
+// errors with correlated logs) and metrics (gauge, cumulative sum, histogram), spread over a window ending now.
 //
 //   node --experimental-strip-types scripts/seed.ts --setup                 # create project "demo" + key in local D1
 //   node --experimental-strip-types scripts/seed.ts [--logs 50000] [--traces 5000] [--minutes 60]
@@ -70,11 +70,11 @@ const latency = (median: number) => Math.max(0.2, median * Math.exp((rnd() + rnd
 const nanos = (ms: number) => (BigInt(Math.round(ms * 1000)) * 1000n).toString()
 
 type Attr = { key: string; value: Record<string, unknown> }
-const attr = (key: string, v: string | number | boolean): Attr => ({
+const attr = (key: string, v: string | number | boolean | string[]): Attr => ({
   key,
-  value: typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { boolValue: v } : Number.isInteger(v) ? { intValue: String(v) } : { doubleValue: v },
+  value: Array.isArray(v) ? { arrayValue: { values: v.map((x) => ({ stringValue: x })) } } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { boolValue: v } : Number.isInteger(v) ? { intValue: String(v) } : { doubleValue: v },
 })
-const attrs = (o: Record<string, string | number | boolean | undefined>) => Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => attr(k, v!))
+const attrs = (o: Record<string, string | number | boolean | string[] | undefined>) => Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => attr(k, v!))
 
 // --- the pretend system ---
 const SERVICES = {
@@ -199,9 +199,10 @@ function trace(startMs: number): { spans: Span[]; logs: Log[] } {
     return id
   }
 
-  // the frontend calls the gateway, which fans out to the services behind it
+  // the frontend calls the gateway, which looks the session up and fans out to the services behind it
   const path = concrete(r.route)
-  let t = startMs + 1
+  const session = r.route === '/api/login' ? 0 : latency(40)
+  let t = startMs + 1 + session
   const childDurs: { s: string; t0: number; dur: number }[] = []
   for (const d of r.downstream) {
     const dur = latency(DOWN_ROUTE[d].median)
@@ -221,6 +222,7 @@ function trace(startMs: number): { spans: Span[]; logs: Log[] } {
     'client.address': `203.0.113.${Math.floor(rnd() * 250)}`,
     'user.id': rnd() < 0.7 ? `u_${Math.floor(rnd() * 500)}` : undefined,
   }, gwError)
+  if (session) span('api-gateway', gwId, 'SELECT sessions', 3, startMs + 0.5, session, dbAttrs('SELECT', 'sessions', 'SELECT s.id, s.user_id, s.expires_at, u.locale FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now()', 1))
   if (r.route === '/api/login') logs.push(log('api-gateway', startMs + gwDur / 2, 'INFO', 'user signed in', { 'user.id': `u_${Math.floor(rnd() * 500)}`, method: pick(['password', 'sso']) }, { traceId, spanId: gwId }))
 
   for (const c of childDurs) {
@@ -357,10 +359,139 @@ function queueTrace(startMs: number): { spans: Span[]; logs: Log[] } {
   return { spans, logs }
 }
 
-/** One invocation of any kind: mostly requests, some cron ticks and queue batches. */
+/** Statements one after another under a root: [table, query text, ms, rows]. */
+type Step = [string, string, number, number]
+function stepsTrace(s: Service, name: string, kind: number, a: Record<string, string | number>, startMs: number, steps: Step[]): { spans: Span[]; logs: Log[] } {
+  const traceId = hex(16)
+  const root = hex(8)
+  const spans: Span[] = []
+  let at = startMs + 1
+  for (const [table, text, ms, rows] of steps) {
+    const op = text.split(' ')[0]
+    spans.push({
+      _service: s, traceId, spanId: hex(8), parentSpanId: root, name: `${op} ${table}`, kind: 3,
+      startTimeUnixNano: nanos(at), endTimeUnixNano: nanos(at + ms), attributes: attrs(dbAttrs(op, table, text, rows)), status: { code: 0 },
+    })
+    at += ms + 0.3
+  }
+  spans.unshift({ _service: s, traceId, spanId: root, name, kind, startTimeUnixNano: nanos(startMs), endTimeUnixNano: nanos(at + 1), attributes: attrs(a), status: { code: kind === 2 ? 1 : 0 } })
+  return { spans, logs: [log(s, at, 'INFO', `${name} done`, { duration_ms: Math.round(at - startMs) }, { traceId, spanId: root })] }
+}
+const get = (route: string) => ({ 'http.request.method': 'GET', 'http.route': route, 'url.path': route, 'http.response.status_code': 200 })
+
+/**
+ * Work whose database use is worth a look, for the Database page: a query per order, a report without an index, an
+ * export that reads everything, and a job that wakes the database up. (Requests' session lookups are the busy
+ * statement, the stock sync's updates the failing one.)
+ */
+const DB_PATTERNS = [
+  (ms: number) => {
+    const n = 12 + Math.floor(rnd() * 30)
+    const lines = Array.from({ length: n }, (): Step => ['order_lines', 'SELECT id, sku, quantity, price_cents FROM order_lines WHERE order_id = $1 ORDER BY id', latency(3), 1 + Math.floor(rnd() * 6)])
+    return stepsTrace('checkout', 'GET /api/orders', 2, get('/api/orders'), ms, [['orders', 'SELECT id, status, total_cents, created_at FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50', latency(6), n], ...lines])
+  },
+  (ms: number) =>
+    stepsTrace('checkout', 'GET /reports/sales', 2, get('/reports/sales'), ms, [
+      ['report_filters', 'SELECT id, name, criteria FROM report_filters WHERE owner_id = $1', latency(3), 4],
+      ['orders', "SELECT date_trunc('day', o.created_at) AS day, p.category, sum(l.quantity * l.price_cents) AS revenue FROM orders o JOIN order_lines l ON l.order_id = o.id JOIN products p ON p.sku = l.sku WHERE o.status = 'paid' AND o.created_at BETWEEN $1 AND $2 AND lower(p.name) LIKE $3 GROUP BY 1, 2 ORDER BY 1 DESC", 500 + latency(500), 30],
+    ]),
+  (ms: number) =>
+    stepsTrace('email-worker', 'queue exports', 5, { 'messaging.system': 'queue', 'messaging.destination.name': 'exports', 'messaging.batch.message_count': 1, 'messaging.operation.type': 'process' }, ms, [
+      ['exports', 'SELECT id, user_id, format FROM exports WHERE id = $1', latency(3), 1],
+      ['order_events', 'SELECT * FROM order_events WHERE account_id = $1 ORDER BY created_at', latency(180), 1500 + Math.floor(rnd() * 6000)],
+      ['exports', 'UPDATE exports SET finished_at = now(), row_count = $2 WHERE id = $1', latency(4), 1],
+    ]),
+  (ms: number) => {
+    const settings = (d: number): Step => ['job_settings', 'SELECT key, value FROM job_settings WHERE job = $1', d, 6]
+    return stepsTrace('payments', 'cron 0 * * * *', 1, { 'faas.trigger': 'timer', 'faas.cron': '0 * * * *', job: 'settle-charges' }, ms, [
+      settings(rnd() < 0.8 ? 1200 + latency(1500) : latency(8)), // the first query waits for the database to wake up
+      ['charges', "SELECT id, order_id, amount_cents FROM charges WHERE status = 'captured' AND settled_at IS NULL LIMIT 200", latency(15), Math.floor(rnd() * 200)],
+      settings(latency(8)),
+    ])
+  },
+]
+
+/** One model call: what it ran as, on which model, its tokens as the provider reports them. */
+type Call = { op?: string; kind?: number; provider: string; model: string; answeredBy?: string; ms: number; usage?: Record<string, number>; finish?: string | string[]; error?: string; agent?: string; inside?: Call }
+const callAttrs = (c: Call) => ({
+  'gen_ai.operation.name': c.op ?? 'chat',
+  'gen_ai.provider.name': c.provider,
+  'gen_ai.request.model': c.model,
+  'gen_ai.response.model': c.error ? undefined : (c.answeredBy ?? c.model),
+  'gen_ai.response.finish_reasons': c.finish,
+  'gen_ai.agent.name': c.agent,
+  'error.type': c.error,
+  ...Object.fromEntries(Object.entries(c.usage ?? {}).map(([k, v]) => [`gen_ai.usage.${k}`, v])),
+})
+const upTo = (n: number, from = 0) => from + Math.floor(rnd() * n)
+
+/** Calls one after another under a root; `tool` spans and an agent wrapper hold some of them. `inside`: recorded twice, one in the other. */
+function llmTrace(s: Service, name: string, kind: number, a: Record<string, string | number>, startMs: number, steps: (Call | { tool: string; ms: number })[], agent?: string): { spans: Span[]; logs: Log[] } {
+  const traceId = hex(16)
+  const spans: Span[] = []
+  const add = (parent: string | undefined, name: string, kind: number, t0: number, t1: number, a: Attr[], error?: string) => {
+    const spanId = hex(8)
+    spans.push({ _service: s, traceId, spanId, ...(parent && { parentSpanId: parent }), name, kind, startTimeUnixNano: nanos(t0), endTimeUnixNano: nanos(t1), attributes: a, status: error ? { code: 2, message: error } : { code: 0 } })
+    return spanId
+  }
+  const end = startMs + steps.reduce((n, x) => n + x.ms + 1, 4)
+  const root = add(undefined, name, kind, startMs, end, attrs(a))
+  const parent = agent ? add(root, `invoke_agent ${agent}`, 1, startMs + 0.5, end - 0.5, attrs({ 'gen_ai.operation.name': 'invoke_agent', 'gen_ai.agent.name': agent, 'gen_ai.request.model': (steps.find((x) => 'model' in x) as Call).model })) : root
+  let at = startMs + 1
+  const call = (under: string, c: Call, t0: number) => {
+    const id = add(under, `${c.op ?? 'chat'} ${c.model}`, c.kind ?? 3, t0, t0 + c.ms, attrs(callAttrs(c)), c.error)
+    if (c.inside) call(id, c.inside, t0 + 0.2)
+  }
+  for (const x of steps) {
+    if ('tool' in x) add(parent, `execute_tool ${x.tool}`, 1, at, at + x.ms, attrs({ 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': x.tool }))
+    else call(parent, x, at)
+    at += x.ms + 1
+  }
+  return { spans, logs: [log(s, end, 'INFO', `${name} done`, { duration_ms: Math.round(end - startMs) }, { traceId, spanId: root })] }
+}
+
+/**
+ * Model calls for the AI page (the recommender's, on a model with no price, are in `trace`): an agent whose prompt is
+ * mostly cached (input tokens without the cached ones), a search with embeddings and a reranker, a summary job (input
+ * tokens with the cached ones) that hits its token limit, and a classifier that is rate limited now and then.
+ */
+const LLM_PATTERNS = [
+  (ms: number) => {
+    const model = 'claude-opus-5-6'
+    const cached = upTo(12_000, 18_000)
+    const turn = (first: boolean): Call => ({
+      provider: 'anthropic', model, ms: latency(3500), finish: [first ? 'tool_use' : 'end_turn'], agent: 'support',
+      usage: { input_tokens: upTo(400, 2), output_tokens: upTo(600, 80), 'cache_read.input_tokens': cached, 'cache_creation.input_tokens': first ? upTo(3000) : 0 },
+    })
+    return llmTrace('checkout', 'POST /api/support/messages', 2, { 'http.request.method': 'POST', 'http.route': '/api/support/messages', 'http.response.status_code': 200 }, ms, [turn(true), { tool: 'find_order', ms: latency(60) }, turn(false)], 'support')
+  },
+  (ms: number) => {
+    const embed: Call = { op: 'embeddings', provider: 'workers_ai', model: '@cf/baai/bge-m3', ms: latency(45), usage: { input_tokens: upTo(40, 5) } }
+    return llmTrace('recommender', 'GET /api/search', 2, get('/api/search'), ms, [
+      { ...embed, ms: embed.ms + 1, ...(rnd() < 0.3 && { inside: embed }) }, // both the SDK and the gateway record it
+      { op: 'retrieval', kind: 1, provider: 'cloudflare.workers_ai', model: '@cf/baai/bge-reranker-base', ms: latency(80), usage: { input_tokens: upTo(3000, 500) } },
+    ])
+  },
+  (ms: number) => {
+    const output = rnd() < 0.3 ? 1024 : upTo(900, 60)
+    const cached = rnd() < 0.7 ? 4096 : 0
+    return llmTrace('email-worker', 'cron 0 6 * * *', 1, { 'faas.trigger': 'timer', 'faas.cron': '0 6 * * *', job: 'order-digest' }, ms, [
+      { provider: 'openai', model: 'gpt-6.3-astra', answeredBy: 'gpt-6.3-astra-2026-12-01', ms: latency(6000), finish: [output === 1024 ? 'length' : 'stop'], usage: { input_tokens: cached + upTo(3000, 200), output_tokens: output, 'cache_read.input_tokens': cached } },
+    ])
+  },
+  (ms: number) => {
+    const failed = rnd() < 0.15
+    return llmTrace('email-worker', 'queue tickets', 5, { 'messaging.system': 'queue', 'messaging.destination.name': 'tickets', 'messaging.batch.message_count': 1, 'messaging.operation.type': 'process' }, ms, [
+      { provider: 'anthropic', model: 'claude-haiku-5-5', ms: latency(700), ...(failed ? { error: 'rate_limit_error' } : { finish: ['end_turn'], usage: { input_tokens: upTo(900, 100), output_tokens: upTo(30, 4) } }) },
+    ])
+  },
+]
+
+/** One invocation of any kind: mostly requests, some cron ticks, queue batches, database-heavy work and model calls. */
 const anyTrace = (ms: number) => {
   const x = rnd()
-  return x < 0.07 ? cronTrace(ms) : x < 0.14 ? queueTrace(ms) : trace(ms)
+  if (x > 0.79 && x <= 0.84) return pick(LLM_PATTERNS)(ms)
+  return x > 0.84 ? DB_PATTERNS[Math.min(3, Math.floor((x - 0.84) * 25))](ms) : x < 0.07 ? cronTrace(ms) : x < 0.14 ? queueTrace(ms) : trace(ms)
 }
 
 /** Logs not tied to a request: workers, cron, health, startup. */

@@ -86,6 +86,12 @@ describe('redactSql', () => {
     expect(redactSql(`select '${SECRET}`)).toBe('select ?')
   })
 
+  it('mysql: double quotes hold strings and a backslash escapes, only when told', () => {
+    const text = `select \`a\` from t where b = "${SECRET}" and c = 'it\\'s ${SECRET}' and d = 1`
+    expect(redactSql(text, undefined, true)).toBe('select `a` from t where b = ? and c = ? and d = ?')
+    expect(redactSql('select "a" from t')).toBe('select "a" from t')
+  })
+
   it('caps the text, marking the cut', () => {
     const long = `select ${Array.from({ length: 500 }, (_, i) => `"c${i}"`).join(', ')} from "t"`
     const out = redactSql(long, 100)
@@ -189,15 +195,27 @@ describe('traceQuery', () => {
     expect(JSON.stringify(rec.posts)).not.toContain(SECRET)
   })
 
-  it('caps the text at about 2 KB, or as told', async () => {
+  it('caps the text at 32,768 characters, or as told', async () => {
     const { houston, underRequest } = setup()
-    const long = `select ${Array.from({ length: 1000 }, (_, i) => `"c${i}"`).join(', ')} from "t"`
+    const long = `select ${Array.from({ length: 6000 }, (_, i) => `"c${i}"`).join(', ')} from "t"`
     const { spans } = await underRequest(async () => {
       await traceQuery(houston, { text: long }, () => [])
       await traceQuery(houston, { text: long, maxQueryTextLength: 64 }, () => [])
     })
     const texts = spans.filter((s) => s.kind === 3).map((s) => String(attrs(s.attributes)['db.query.text']))
-    expect(texts.map((t) => t.length)).toEqual([2048, 64])
+    expect(texts.map((t) => t.length)).toEqual([32_768, 64])
+  })
+
+  it('a batch heavy with SQL goes out as several posts, each under the server’s body cap', async () => {
+    const { houston, rec, underRequest } = setup()
+    const long = `select ${Array.from({ length: 6000 }, (_, i) => `"c${i}"`).join(', ')} from "t"`
+    const { spans } = await underRequest(async () => {
+      for (let i = 0; i < 200; i++) await traceQuery(houston, { text: long }, () => [])
+    })
+    expect(spans.filter((s) => s.kind === 3)).toHaveLength(200)
+    const sizes = rec.posts.map((p) => JSON.stringify(p).length)
+    expect(sizes.length).toBeGreaterThan(1)
+    expect(Math.max(...sizes)).toBeLessThan(8 * 1024 * 1024)
   })
 
   it('queryText: false leaves the text out', async () => {

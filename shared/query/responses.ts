@@ -1,5 +1,8 @@
-// The success bodies of the query and monitor routes (worker/query.ts, worker/monitors.ts), as the Worker sends them:
+// The success bodies of the query, database and monitor routes (worker/query.ts, worker/db.ts,
+// worker/llm.ts, worker/monitors.ts), as the Worker sends them:
 // the Worker types its responses against these, the SPA and the CLI read them.
+import type { DbBucket, DbCandidate, DbProject, DbStatement, DbTotals } from '../db-insights.ts'
+import type { LlmBucket, LlmModel, LlmPath, LlmPrices, LlmProject, LlmRow, LlmService, LlmTotals } from '../llm-usage.ts'
 import type { GroupStateName, Transition } from '../monitors.ts'
 import type { Signal } from './ast.ts'
 
@@ -50,3 +53,18 @@ export type MonitorTestResponse = {
   truncated: boolean
   meta: { ms: number; bytesScanned: number }
 }
+
+/** GET /api/db/statements/:hash: a statement's SQL, literals as `?`. */
+export type StatementResponse = { hash: string; text: string }
+
+/**
+ * `GET /api/db/queries`: the database statements of a project, or (`?project=*`) of every one, by total time (≤ 200),
+ * what to optimise among them, and the window's load per bucket. `projects`: those with calls, by time. meta sums the bytes of the queries it took and gives the slowest one's ms.
+ */
+export type DbQueriesResponse = { totals: DbTotals; projects: DbProject[]; queries: DbStatement[]; candidates: DbCandidate[]; series: { bucketSeconds: number; buckets: DbBucket[] }; meta: QueryMeta }
+
+/**
+ * `GET /api/llm/usage`: the model calls of a project, or (`?project=*`) of every one, each list by cost (≤ 200), and the window's load per bucket and model.
+ * Every list has its own percentiles. meta as above.
+ */
+export type LlmUsageResponse = { totals: LlmTotals; projects: LlmProject[]; models: LlmModel[]; paths: LlmPath[]; services: LlmService[]; rows: LlmRow[]; series: { bucketSeconds: number; buckets: LlmBucket[] }; prices: LlmPrices; meta: QueryMeta }

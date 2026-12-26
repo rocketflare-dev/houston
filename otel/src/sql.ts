@@ -16,7 +16,7 @@ export interface SqlOptions {
   serverAddress?: string
   /** Send `db.query.text` (redacted and capped). Default: the Houston's `dbQueryText` (`HOUSTON_DB_QUERY_TEXT`), else true. */
   queryText?: boolean
-  /** The cap on `db.query.text`, in characters. Default 2048. */
+  /** The cap on `db.query.text`, in characters. Default 32768. */
   maxQueryTextLength?: number
   /**
    * Settings (`SET`, `RESET`, `select set_config('name', …)`): `fold` (default) gives them no span and puts
@@ -33,7 +33,7 @@ export interface SqlQuery extends SqlOptions {
 }
 
 /** Default cap on `db.query.text`. */
-export const DEFAULT_MAX_QUERY_TEXT = 2_048
+export const DEFAULT_MAX_QUERY_TEXT = 32_768
 
 /** The host of a connection URL, never its credentials, path or query; undefined if it doesn't parse. */
 export function serverAddressOf(url: string | undefined): string | undefined {

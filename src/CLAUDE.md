@@ -73,7 +73,8 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   scope behind Details) and the rest. Events (`shared/trace-events.ts`: span events
   and named logs, `.wf-event` ticks at their moment, in the error tone for errors) show on the span's row and in its
   drawer (`components/EventList.tsx`). The trace's logs (`trace_id` eq, ± 1 min) use the Explorer's columns plus a
-  Span link that selects the span. `components/SpanType.tsx` has the icon, `SqlBlock` and `Chips`; the Traces and
+  Span link that selects the span. `components/SpanType.tsx` has the icon, `SqlBlock` and `Chips`; `components/SpanSql.tsx` shows a span's SQL in a
+  drawer (here and `RowDetail`): inline text, else fetched by `houston.db.query_hash` on open (`StoredSql`). SQL is never in a list; the Traces and
   Explorer span tables show the icon in Name.
 - `Events.tsx` (`/events`, after Traces in the rail; `shared/events.ts`): the names in the range (`GET /api/events`) with
   a chart by name; `?name=` is one event: a chart and table by `?by=` (its attributes, seen in the rows, then columns;
@@ -93,6 +94,27 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   project).
 - `Services.tsx` (`/services`, after Issues in the rail): `/api/services` per window (the top bar's relative range, as `?window=`, up to 7d); error rates and log errors link to
   filtered Traces / Explorer.
+- `Database.tsx` (`/database`, after Notebooks in the rail): one `GET /api/db/queries` over the top bar's range (a longer one
+  than 7 days shows its last 7, and says so: `capRange`, `shared/table-view.ts`, which also has the sort and text filter it shares with the AI page). Totals, the load per bucket (`?chart=calls` for calls), "What to look at"
+  (`dbCandidates` of `shared/db-insights.ts`: rules, wording and sorting shared with `houston db`) and every statement. State in the URL
+  (`shared/db-view.ts`, also the CLI's `--url`): `?kind=slow,busy&sort=-p95&q=&statement=<id>`; `-` is the other way round. Lists name a
+  statement by its summary, with the start of its id when others share it (`statementTags`), never by its SQL. `?statement=` opens the
+  drawer: the SQL (`StoredSql`; when none is stored, from the slowest span, `shared/statement-sql.ts`), numbers, callers, example traces and
+  the Explorer on its hash (else its span name). In `.usage-pane` the wide table scrolls sideways under the candidates.
+- `Llm.tsx` (`/llm`, "AI" in the rail, after Database; the page's title too): the model calls the project's services make, one
+  `GET /api/llm/usage` over the range, capped as on Database. State in the URL (`shared/llm-view.ts`, also `houston llm --url`):
+  `?by=path|service&chart=tokens|time|calls&sort=-p95&q=&open=<group>`. The chart is stacked by model; `modelSeries` picks its
+  models once for every measure (the largest share of any one of them), so series, colours and the table's swatches stay put; the rest
+  are "other". What has no price reads "unpriced" and isn't drawn, a cost missing some is `≥` with a note (`costText`). Under
+  `FEW_CALLS` (20) a percentile is muted and says of how many calls. `?open=` opens the drawer: numbers, the split by everything else
+  (`rows`, percentiles of their own), tokens, prices, the slowest call, and the latest calls (`POST /api/query` with `callFilters`,
+  tidied by `callsOf`; a path has none, since it is on another span: it links to Traces). Prompts and replies aren't captured.
+- Database and AI with All projects selected are the same pages over every project together: one set of totals, one chart, one ranked list; the
+  project is a column (`ProjectLink`: narrows to it, keeping the rest of the URL that still makes sense: `narrowDb`, `narrowLlm`), never a
+  section. A row is its project and id (`statementKey`, `LlmGroup.key`), in the URL `?statement=` / `?open=` with `&in=<slug>`; `openStatement` and
+  `openGroup` give nothing when that is another project's (switched with the drawer open). SQL, traces, Explorer and `/api/query` get the
+  row's own slug. On AI a model is one row for all projects, its drawer lists them with each one's slowest call; paths and services
+  are per project; `?by=project` exists only here.
 - `Tail.tsx` (`/tail`): `worker/lib/tail/CLAUDE.md`; client `lib/tail.ts` (`TailClient`, `useTail`) and `shared/tail.ts`.
   Newest on top; scrolling away or Pause holds new rows (≤ 5000) behind "N new · Jump to live"; the page keeps 1000;
   status line with connection state, reconnect countdown (1 s doubling to 30 s, jittered), rate, dropped. A reconnect's
@@ -131,12 +153,12 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   `hs:project`), the time picker and Refresh (+ Auto where the page offers it). Row 2: the page's toolbar, absent when
   the page has none. `components/PageChrome.tsx` is how a page fills them (state in `store/chrome.ts`): `<PageTitle>`,
   `<PageBar>` (portals; `below` for full-width strips such as the Explorer's Ask and filter rows), `<PageHeader>`
-  (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Events, Issues, Services, dashboards,
+  (title + right-aligned toolbar), `useTimeControl` (turns the picker on: Explorer, Traces, Events, Issues, Services, Database, AI, dashboards,
   notebooks; off while a dashboard is edited), `useRefreshControl(run, autoSeconds?)`, `useProjectLock` (dashboards and
   notebooks: the switcher shows the item's scope, read-only; Home: all projects), `useTimeLock` (Home: a fixed range, read-only), `useItemProject` (one issue or monitor: its project and the
   scope its list goes back to). Controls a page doesn't turn on stay in place, disabled with the reason.
 - The project (`shared/project-scope.ts`, `decideProject`, pure and tested): `App.tsx` lists the pages that look at one
-  (`PROJECT_PAGES`) as `list` (Issues, Monitors, Dashboards, Notebooks: one or `*`), `one` (Explorer, Traces, a trace,
+  (`PROJECT_PAGES`) as `list` (Issues, Monitors, Database, AI, Dashboards, Notebooks: one or `*`), `one` (Explorer, Traces, a trace,
   Events, Services, Tail, New monitor) or `item` (an issue, a monitor, its editor), and wraps them in
   `components/ProjectScope.tsx`. It keeps `?project=` and the switcher in step (a link opens its project, switching
   rewrites the URL with replace) and, with All projects selected, shows `PickProject` instead of a `one` page. An item
@@ -146,7 +168,9 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   never `*`); null means no project yet.
 - `lib/explorer.ts`: `useExplorerState`, `useResolvedRange`, `useSlashFocus`. `lib/api.ts`: `api()`, `withProject()`,
   `errorText`. `lib/useAsync.ts` (`useSettled`: the last answer while the next one loads), `lib/facets.ts`, `lib/monitors.ts`, `lib/theme.ts`.
-- `States.tsx`: `Loading`, `Empty`, `ErrorState` (Basin `not_configured` gets its own wording, once per page).
+- `Usage.tsx`: what Database and AI share: `StatStrip` / `Stat`, `Choice` (joined buttons), `SortHead`, `ProjectLink`, `RangeCut`.
+- `States.tsx`: `Loading`, `Empty`, `ErrorState` (Basin `not_configured` gets its own wording, once per page), `Notice` (a strip: what
+  the page's numbers leave out).
 - `AskBar.tsx`: Ask (`worker/lib/ask/CLAUDE.md`). `LogoMark.tsx`: the tracking dish (`size` prop; ink in
   `currentColor`, dish and signal in the `--logo-*` tokens), the same art as `public/logo.svg` and `public/favicon.svg`.
 

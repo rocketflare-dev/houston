@@ -239,6 +239,9 @@ don't either. Their names, never their values, go in `db.transaction.settings` o
 `db.settings` on the next statement (`noise: 'fold'`, the default). `noise: 'skip'` drops them and `noise: 'span'`
 traces them.
 
+houston takes `db.query.text` out of the span when it arrives and keeps it once per statement
+([Sending data](https://github.com/rocketflare-dev/houston/blob/main/docs/sending-data.md#sql)). A batch with a lot of SQL in it goes out as several requests.
+
 ### AI
 
 `traceGenAi` and `recordGenAi` make CLIENT spans named `<operation> <model>` under the active span. Their attributes
@@ -269,14 +272,19 @@ Every request, outbound call, SQL statement and gen_ai call the client traces is
   them now. What an isolate holds when it's evicted is lost: at most one interval.
 - **Bounded.** Each metric keeps up to 200 attribute sets per interval; the rest are counted under one
   `otel.metric.overflow=true` set.
-- **Cost.** Input and output tokens at list prices (USD per 1M tokens) from a small built-in table
+- **Cost.** Input, output and cached tokens at list prices (USD per 1M tokens) from a small built-in table
   (`DEFAULT_GEN_AI_PRICING`, dated in the source) of popular hosted and Workers AI models. Model ids match exactly,
   then without a provider prefix or a version or date suffix (`claude-sonnet-4-5-20250929` → `claude-sonnet-4-5`). An
   unknown model records tokens but no cost. Pass your own prices, which win:
 
   ```ts
-  createHouston({ ...options, genAiPricing: { 'my-model': { input: 0.5, output: 1.5 } } })
+  createHouston({ ...options, genAiPricing: { 'my-model': { input: 0.5, output: 1.5, cacheRead: 0.05, cacheWrite: 0.6 } } })
   ```
+
+  Cached tokens are read from `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens` (set
+  them in `attributes`). Input tokens at least as many as the cached ones are taken to include them, fewer to leave them out.
+  Cached tokens of a model without a `cacheRead` or `cacheWrite` price are left out of the cost, never billed at another
+  price, so your own entry for a model needs them too.
 
 - **Off.** `metrics: false` or `HOUSTON_METRICS=false` records and sends none; logs and spans are unaffected.
 
@@ -286,7 +294,7 @@ Every request, outbound call, SQL statement and gen_ai call the client traces is
 | --- | --- |
 | Log records and events: body, event name, severity, attributes, trace and span ids | SQL parameter values: they're never read |
 | Spans: names, timings, status, the attributes above | Literals inlined in SQL: strings, numbers and dollar-quoted bodies become `?`; comments are dropped |
-| `db.query.text` with placeholders, capped at 2048 chars (`queryText: false` or `HOUSTON_DB_QUERY_TEXT=false` turns it off) | An ORM's `params:` line in an error message or stack, wherever the error is recorded |
+| `db.query.text` with placeholders, capped at 32,768 chars (`queryText: false` or `HOUSTON_DB_QUERY_TEXT=false` turns it off) | An ORM's `params:` line in an error message or stack, wherever the error is recorded |
 | Exception type, message and (outside `/sql`) stack | Prompts, completions, tool arguments and results: content-looking keys are dropped and foreign events are never forwarded |
 | Outbound calls: method, host, port, scheme, the path with ids as `{id}`, status | A URL's userinfo, query string or fragment; request or response headers (`Authorization`, cookies) and bodies; `traceparent` to a host not in `propagateTo` |
 | Metrics: counts, sums and buckets by the attributes in the table above | Query text, URL paths or any span attribute not in that table, in a metric |

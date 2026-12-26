@@ -24,6 +24,8 @@ ASK_RATE_PER_MIN=20
 # seconds a cube result (/api/cube) stays cached in the CACHE KV, for every window (empty: by the window's length,
 # 1 min up to 1 h, 5 min up to 24 h, else 1 h; 60 is KV's minimum)
 CUBE_CACHE_TTL_S=
+# model prices for the AI page and houston llm, fetched once a day by the cron (an https URL; blank = off, the built-in table only)
+GENAI_PRICES_URL=https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
 # Google sign-in: OAuth client id and secret, and the Workspace domains allowed in (comma-separated). Any blank = off.
 # Register http://localhost:5299/api/auth/google/callback as a redirect URI on the client.
 GOOGLE_CLIENT_ID=

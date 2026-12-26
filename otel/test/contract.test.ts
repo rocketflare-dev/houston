@@ -74,7 +74,8 @@ describe('ingest contract', () => {
     })
     expect(server?.parent_span_id).toBeUndefined()
     for (const child of [sql, ai]) expect(child).toMatchObject({ trace_id: server?.trace_id, parent_span_id: server?.span_id, kind: 'CLIENT' })
-    expect(sql?.attributes).toMatchObject({ 'db.system.name': 'postgresql', 'db.collection.name': 'orders', 'db.query.text': 'select * from "orders" where id = $1' })
+    expect(sql?.attributes).toMatchObject({ 'db.system.name': 'postgresql', 'db.collection.name': 'orders', 'houston.db.query_hash': expect.stringMatching(/^[0-9a-f]{32}$/) })
+    expect([...t.data.objects.values()]).toEqual(['select * from "orders" where id = $1']) // the text goes to R2
     expect(ai?.attributes).toMatchObject({ 'gen_ai.provider.name': 'anthropic', 'gen_ai.usage.input_tokens': 5 })
     expect(logs).toHaveLength(1)
     expect(logs[0]).toMatchObject({ service: 'checkout', env: 'staging', severity: 'WARN', body: 'slow order', trace_id: server?.trace_id, span_id: server?.span_id })

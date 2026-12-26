@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { querySchema, type QueryInput } from '../shared/query/ast.ts'
 import { compileEvents, compileFacet, compileHistogram, compileQuery, compileTrace, compileTraceErrors } from '../worker/lib/query/compile.ts'
+import { compileDbQueries, compileLlmUsage } from '../worker/lib/query/insights.ts'
 
 const root = new URL('..', import.meta.url).pathname
 const { values: args } = parseArgs({ options: { project: { type: 'string' }, 'show-sql': { type: 'boolean', default: false } } })
@@ -87,11 +88,19 @@ samples.push(['trace by id, root 2 s', compileTrace(traceIds[0], now - 30 * 60_0
 // the Traces page's errors lookup: the page's range (before) vs the listed roots' span (a page of recent roots)
 samples.push(['trace errors, 24 h page range', compileTraceErrors(traceIds, { from: now - 86400_000, to: now }, tctx).sql])
 samples.push(['trace errors, roots over 3 min', compileTraceErrors(traceIds, { from: now - 5 * 60_000, to: now - 2 * 60_000 }, tctx).sql])
+// the Database page's five queries over one window, and the model calls' three
+for (const [label, ms] of [['24 h', 86400_000], ['7 d', 7 * 86400_000]] as const) {
+  const { bucketSeconds: _, ...db } = compileDbQueries({ from: now - ms, to: now }, { projectIds: [projectId], now, namespace })
+  for (const [name, q] of Object.entries(db)) if (q) samples.push([`db ${name}, ${label}`, q])
+  const { bucketSeconds: _s, ...llm } = compileLlmUsage({ from: now - ms, to: now }, { projectIds: [projectId], now, namespace })
+  for (const [name, q] of Object.entries(llm)) samples.push([`llm ${name}, ${label}`, q])
+}
 
 console.log(`project ${projectId.slice(0, 8)}…, ${bucket}/${namespace}\n`)
 console.log('query'.padEnd(36), 'compiled'.padEnd(22), 'project only')
-for (const [name, q] of samples) {
+const plans = await Promise.all(samples.map(([, q]) => Promise.all([planned(q), planned(projectOnly(q))])))
+for (const [i, [name, q]] of samples.entries()) {
   if (args['show-sql']) console.log('\n' + q)
-  const [a, b] = await Promise.all([planned(q), planned(projectOnly(q))])
+  const [a, b] = plans[i]
   console.log(name.padEnd(36), String(a).padEnd(22), b)
 }

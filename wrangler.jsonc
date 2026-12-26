@@ -11,10 +11,12 @@
     "run_worker_first": ["/api/*", "/v1/*"]
   },
   "observability": { "enabled": true },
-  // every minute: the monitors that are due (worker/lib/monitors/run.ts), issue alerts and pruning (worker/lib/issues/run.ts)
+  // every minute: the monitors that are due (worker/lib/monitors/run.ts), issue alerts and pruning (worker/lib/issues/run.ts),
+  // and once a day the model prices (worker/lib/prices/store.ts)
   "triggers": { "crons": ["* * * * *"] },
   "ai": { "binding": "AI" },
   // Placeholders: production values go in deploy.jsonc (gitignored; deploy.example.jsonc, docs/self-host.md).
+  // DATA: the Basin catalog's bucket, and the SQL of traced statements under sql/ (worker/lib/sql-texts.ts)
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "houston-data" }],
   // Basin streams, one per signal (basin/*.schema.json). Placeholders: run scripts/basin-setup.ts and put the stream
   // ids it prints in deploy.jsonc (docs/self-host.md). In local dev the binding is a stand-in that discards rows, unless .dev.vars
@@ -78,6 +80,10 @@
     // longer → 1 h (the step the window is snapped to, shared/query/range.ts). A positive number overrides that for
     // every window (60 is KV's minimum). Refresh / houston cube query --no-cache skip the cache.
     "CUBE_CACHE_TTL_S": "",
+    // where the model prices come from (worker/lib/prices/, the AI page and houston llm): LiteLLM's public price list, fetched once a day
+    // and cut down to the providers' own prices in D1. An https URL of a file in that format; "" turns it off, leaving
+    // the table in otel/src/pricing.ts, which also covers what the list lacks.
+    "GENAI_PRICES_URL": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
     // Google sign-in (next to magic links): the OAuth client id (not a secret) and the Workspace domains allowed in,
     // comma-separated. It is off (button hidden, routes 404) unless both are set and the GOOGLE_CLIENT_SECRET secret is.
     "GOOGLE_CLIENT_ID": "",

@@ -55,13 +55,15 @@ or by Google; either works.
 ## Projects
 
 Every query command needs a project: `houston projects use <slug>` saves a default, and `--project <slug>` overrides it
-for one command. `houston overview` covers every project, and so do `issues list` and `monitors list` with
+for one command. `houston overview` covers every project, and so do `issues list`, `monitors list`, `db candidates`, `db queries` and `llm` with
 `--all-projects` (instead of `--project`; no default project needed), which adds a PROJECT column.
 
 ```sh
 houston overview                                             # is anything wrong, anywhere?
 houston issues list --all-projects
 houston monitors list --all-projects
+houston db candidates --all-projects                         # the slowest and busiest queries anywhere, in one list
+houston llm --all-projects                                   # what each model costs over all of them
 ```
 
 `overview` looks at the last 24 hours. It lists the enabled monitors that are firing or in error (longest first, muted ones
@@ -122,6 +124,92 @@ narrow windows and filters are cheaper as well as faster.
 Search lags ingest by 1–2 minutes. `tail` doesn't.
 
 `--url` on any search prints the app's link for the same query instead of running it.
+
+## Database
+
+```sh
+houston db candidates                                        # what to optimise, the most time at stake first
+houston db candidates --kind repeated,slow --since 7d
+houston db queries --sort p95                                # every statement; or total (default), calls, p50, max, errors, rows, repeats, statement
+houston db candidates --all-projects                         # over every project, one ranked list; db queries takes it too
+houston db query <id>                                        # its SQL, numbers, callers and example traces
+```
+
+The window is `--since`, or `--from` / `--to`: the last 24 hours by default, at most 7 days. `--url` prints the link to the app's
+Database page (same window, kinds, sort or statement) instead.
+
+`candidates` prints each with its evidence, a next step, and the commands that show an example trace and the statement:
+
+| Kind | When |
+| --- | --- |
+| `repeated` | 10 or more calls in one trace (p95 over its traces): likely one query per item |
+| `slow` | p95 of 500 ms or more; with 5 to 19 calls, the median |
+| `connection` | at least 80% of its slow calls are the first query of a trace that has more: likely a connection or a database waking up, not the SQL |
+| `busy` | 10% or more of the database time, though no call is slow, and it isn't `repeated` |
+| `rows` | 500 or more rows returned per call on average |
+| `failing` | at least 5 errors and 1% of the calls |
+
+Time at stake is an upper estimate of what a fix could save: for `repeated` all but one call per trace, for `slow` and
+`connection` the time above 500 ms, for `busy` the total, for `rows` the share above 500 rows, for `failing` the time in
+failed calls. A statement can be listed under several kinds, so the times don't add up. p95 rules need 20 calls. houston sees the
+client's side only, so these are leads: confirm with `EXPLAIN`.
+
+`queries` has one row per statement: total time, calls, p50, p95 (`~` when it is approximate), max, error rate, average rows
+returned and calls per trace (p95). The server gives the 200 statements with the most time and says when there are more. `transaction` spans are left out, because they
+contain their statements.
+
+With `--all-projects` both lists cover every project together: the most time at stake anywhere comes first, and `--sort p95` starts with the
+slowest statements there are. Each row says whose it is, the same SQL in two projects is two rows, `busy` is a share of the
+statement's own project's time, and the printed commands carry its `--project`. When there are more than 200 statements, the list has the first ones by every sort and some
+of each project, and a note says whose were left out. `db query` works in one project.
+
+Neither list shows SQL. A database span carries the hash of its SQL (`houston.db.query_hash`), not the text; that hash is the statement's id.
+`db query <id>` prints the text, laid out, with every literal as `?`. Spans stored before the hash existed are matched to it by their own
+text; ones too large to read are grouped by span name, with an id like `name-…` and no SQL. `--json` is `{ id, hash, text,
+statement, candidates, meta }`: `text` null when no SQL is stored, `statement` null when it has no calls in the window.
+It exits 3 when there is neither. The hash is also a filter: `houston spans attr.houston.db.query_hash=<hash>` lists
+every run of the statement.
+
+`--json` gives `{ totals, projects, candidates, meta }` and `{ totals, projects, queries, meta }`, durations in nanoseconds; `projects` has
+each project's own totals, and every candidate and query its `project`.
+
+## Model calls
+
+```sh
+houston llm                                                   # cost, latency, errors and tokens per model, last 24 hours
+houston llm --by path --since 7d                              # by what made the calls: a route, a job, a queue; or service
+houston llm --all-projects                                    # over every project; --by project compares them
+houston llm --sort p95 --limit 10                             # or cost (default), tokens, calls, p50, max, errors, truncated, input, cached, output
+```
+
+The window works as in Database (at most 7 days). `--url` prints the link to the app's AI page (same window, grouping and sort)
+instead. Each row has the cost, calls, p50, p95, max, error rate, replies cut at the
+token limit (`CUT`), and the tokens, each counted once: input that wasn't cached, cache reads, cache writes, output. A
+line with the totals follows.
+
+With `--all-projects` a model is one row over every project (the PROJECT column lists which call it), while a path or a service is its
+project's own. `--by project` has one row per project, and needs `--all-projects`.
+
+Costs are list prices in USD on the tokens each call reported, at today's prices, also for past calls. Batch,
+long-context, regional and negotiated rates aren't known. The prices are fetched once a day, with a built-in table for what the
+list lacks ([self-hosting](self-host.md)); a note says how old they are. What has no price is never shown as $0:
+
+- `unpriced`: the model has no known price at that provider. houston doesn't use another provider's.
+- `≥$0.41`: part of it has none (another model in the row, or cached tokens where no cache price is known). A note counts the
+  tokens left out.
+- `-`: the calls reported no tokens, as most failed ones do.
+
+Providers differ on whether the input tokens include the cached ones. houston decides per call: input at least as large as the
+cached tokens includes them. A sender that leaves them out is therefore read wrongly on a call with more uncached input
+than cached, and that call's cost comes out too low.
+
+A model call is a span whose `gen_ai.operation.name` is `chat`, `text_completion`, `generate_content` or `embeddings`, or one
+that names a model and is a `rerank`, a `retrieval` or says no operation. Agent and tool spans hold calls and aren't
+counted. When one call is recorded by two spans, one directly inside the other with the same model, the inner one counts. Spans whose
+attributes are over 2,000 bytes can't be read; a note says how many look like model calls.
+
+`--json` gives the API's answer, `{ totals, models, paths, services, rows, series, prices, meta }`, with the list that
+`--by` names sorted and cut as asked; durations in nanoseconds, `cost` null when nothing has a price.
 
 ## Tail
 

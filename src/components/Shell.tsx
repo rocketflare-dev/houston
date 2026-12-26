@@ -22,6 +22,8 @@ const NAV: { heading?: string; items: NavItem[] }[] = [
       // the dashboard last opened, else Houston overview
       { href: dashboardsHref, label: 'Dashboards', icon: 'squares', match: ['dashboards', 'dashboard'] },
       { href: '/notebooks', label: 'Notebooks', icon: 'bookOpen', match: ['notebooks', 'notebook'] },
+      { href: '/database', label: 'Database', icon: 'database', match: ['database'] },
+      { href: '/llm', label: 'AI', icon: 'sparkles', match: ['llm'] },
     ],
   },
   {

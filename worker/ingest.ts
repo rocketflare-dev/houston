@@ -14,6 +14,7 @@ import { recordIssues } from './lib/issues/record'
 import { recordIngest } from './lib/ingest-stats'
 import { readBody } from './lib/otlp-body'
 import { allowed, RETRY_AFTER_S } from './lib/rate-limit'
+import { hashSql, storeSql } from './lib/sql-texts'
 import { forwardToTail } from './lib/tail/gate'
 
 type IngestEnv = { Bindings: Env }
@@ -78,6 +79,8 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
     if (!(e instanceof DecodeError)) console.error(`ingest ${signal} ${key.projectId}: flatten failed`, e)
     return fail(encoding, 400, INVALID_ARGUMENT, `invalid ${encoding} request: ${why}`)
   }
+  // SQL leaves the spans here, so Basin, the tail and issues all get the same rows
+  const sql = signal === 'traces' ? await hashSql(flat, !!c.env.DATA) : null
   const { valid, rejected: invalid, reasons } = partition(stream.schema, flat)
   const b = batches(valid)
   if (b.tooBig) reasons.push(`${b.tooBig} too large`)
@@ -96,6 +99,8 @@ ingest.post('/:signal{logs|traces|metrics}', async (c) => {
   const delivery = deliver(c.env, signal, key.projectId, b.batches)
   // the errors in the rows become issues, once they are sent; never delays or fails ingest
   c.executionCtx.waitUntil(recordIssues(c.env, key.projectId, signal, delivery, b.batches))
+
+  if (sql?.size) c.executionCtx.waitUntil(storeSql(c.env.DATA, key.projectId, delivery, sql))
 
   if (ingestMode(c.env.INGEST_MODE) === 'fire-and-forget') {
     c.executionCtx.waitUntil(delivery.then(record))

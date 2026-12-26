@@ -33,3 +33,11 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
     </div>
   )
 }
+
+/** A strip across the page: what its numbers leave out. */
+export const Notice = ({ children }: { children: ReactNode }) => (
+  <p className="flex-none border-b border-base-300 bg-base-200 px-3 py-1.5 text-[12px]" role="status">
+    <span className="tone-warning font-semibold">Note: </span>
+    {children}
+  </p>
+)

@@ -457,7 +457,7 @@ textarea::placeholder,
   font-size: 12px;
 }
 
-/* db.query.text in the drawer */
+/* a statement's SQL in the drawer */
 .sql-block {
   background: var(--surface-inset);
   border-block: 1px solid var(--color-base-300);
@@ -1070,4 +1070,64 @@ textarea::placeholder,
 }
 .dash-filters:empty {
   display: none;
+}
+
+/* the Database and AI pages: what stands over or under the table shares its scroller. A wide table scrolls
+   sideways past it, while it stays put at the pane's width */
+.usage-pane {
+  container-type: inline-size;
+  overflow: auto;
+}
+:is(.usage-pane, .drawer-body) .table-dense :is(th, td):first-child {
+  padding-inline-start: 0.75rem;
+}
+.usage-pinned {
+  position: sticky;
+  inset-inline-start: 0;
+  inline-size: 100cqi;
+}
+.usage-head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-block-size: 2rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 12px;
+  font-weight: 600;
+}
+h2.usage-head {
+  position: sticky;
+  inset-inline-start: 0;
+  inline-size: 100cqi;
+  border-block-start: 1px solid var(--color-base-300);
+}
+.db-candidate {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 1rem;
+  padding: 0.375rem 0.75rem;
+  border-block-start: 1px solid var(--color-base-300);
+  font-size: 12px;
+}
+.db-candidate[data-open="true"] {
+  background: var(--surface-active);
+}
+@media (hover: hover) and (pointer: fine) {
+  .db-candidate:not([data-open="true"]):hover {
+    background: var(--surface-hover);
+  }
+}
+/* a sortable column's header: the whole label is the button */
+.sort-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+th[aria-sort] .sort-head,
+.sort-head:hover {
+  color: var(--color-base-content);
 }

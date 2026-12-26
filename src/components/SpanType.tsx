@@ -28,7 +28,7 @@ export function SpanTypeIcon({ category, className = 'size-3.5', labelled = true
 
 const SQL_CLASS: Partial<Record<SqlTokenKind, string>> = { keyword: 'sql-keyword', string: 'json-string', number: 'json-number', param: 'sql-param', comment: 'text-muted italic' }
 
-/** `db.query.text`, laid out (a break before each clause) and highlighted, with a copy button for the text as sent. */
+/** A statement's text, laid out (a break before each clause) and highlighted, with a copy button for the text as sent. */
 export function SqlBlock({ text }: { text: string }) {
   const tokens = useMemo(() => formatSql(text), [text])
   const [copied, setCopied] = useState(false)

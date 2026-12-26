@@ -44,7 +44,7 @@ paths:
 | 0001 | `sessions` | id (SHA-256 of the cookie token), user_id, expires_at, created_at |
 | 0002 | `projects` | id, name, slug (unique). Shared by every signed-in user |
 | 0002 | `api_keys` | project_id, name, prefix (10), key_hash, created_at, last_used_at, revoked_at: ingest keys |
-| 0003 | `app_state` | key/value facts about the install (`admin_bootstrapped_at`), and where the version pruning got to (`issue_versions_pruned_to`) |
+| 0003 | `app_state` | key/value facts about the install (`admin_bootstrapped_at`), and where the version pruning got to (`issue_versions_pruned_to`), and the fetched model prices: `genai_prices` (one JSON value, ~50 KB, written when the source changed), `genai_prices_checked_at`, `genai_prices_due_at` (`worker/lib/prices/store.ts`) |
 | 0004 | `ingest_stats` | per project, day, signal: requests, accepted, rejected, failed, bytes, sent_bytes (one upsert per request) |
 | 0005 | `query_stats` | per Basin query: project (NULL since 0011 = a cross-project cube query), kind, at, ms, bytes/files scanned, rows, error |
 | 0005 | `facet_cache` | top values per project + signal + field + window, `computed_at` (5 min) |
