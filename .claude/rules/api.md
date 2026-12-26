@@ -7,7 +7,7 @@ paths:
 # API Patterns
 
 `worker/index.ts` builds `app` (`new Hono<AppEnv>().basePath('/api')`), mounts the route files and exports the Worker
-(`fetch` sends `/v1/*` to the separate `ingest` app, everything else to `app`; `scheduled` runs the monitors, and issue alerts and pruning) and the
+(`fetch` sends `/v1/*` to the separate `ingest` app, everything else to `app`; `scheduled` runs the monitors, issue alerts and pruning, and the daily model prices) and the
 `Tail` class. Route map and mount order: `worker/CLAUDE.md`.
 
 ## Every route ships with its CLI command
@@ -31,9 +31,9 @@ reports the gap as soon as you save a file under `worker/`; `npm test` fails on 
 ## Project scope
 Query, monitor, issue and tail routes take `?project=<id or slug>`, resolved by the shared `requireProject`
 (`worker/lib/project-scope.ts`) and set as `c.get('projectId')`: missing `400 project_required`, unknown
-`404 project_not_found`. `?project=*` (`ALL_PROJECTS`, `shared/project-scope.ts`) is every project, on `GET /api/issues`
-and `GET /api/monitors` only: their handlers use `projectsOf` and come before the router's `use('*', requireProject)`,
-which answers `*` with `400 project_required`. Items in those lists carry `project` (id, name, slug). `GET /api/overview`
+`404 project_not_found`. `?project=*` (`ALL_PROJECTS`, `shared/project-scope.ts`) is every project, on `GET /api/issues`,
+`GET /api/monitors`, `GET /api/db/queries` and `GET /api/llm/usage` only: their handlers use `projectsOf` (the last two through `insightsOf`) and
+come before the router's `use('*', requireProject)`, if it has one, which answers `*` with `400 project_required`. Items in those lists carry `project` (name, slug; issues and monitors its id too). `GET /api/overview`
 takes no project. Never
 take a project id from a body. Projects are shared by every signed-in user; only settings and keys are admin only.
 The exception is `/api/cube/*` (`worker/cube.ts`): drizzle-cube's client appends paths to one base URL, so scope travels
@@ -50,7 +50,7 @@ Dashboards and notebooks (`worker/dashboards.ts`) are not project routes: their 
   helps (`unanswerable`, `rate_limited`, `busy`). Extra fields are fine (`issues` for a bad AST, `retryAfter`). Codes in
   use: `rate_limited` 429 (with `retryAfter` and `Retry-After`), `unauthorized` 401, `forbidden` 403, `not_found` 404, `invalid_*` 400, `*_taken` / `last_admin` 409, Basin
   kinds (`not_configured` 503, `bad_query` 400, `unauthorized`/`unavailable` 502, `timeout` 504), `internal` 500.
-- Routers with Basin work set `onError` to map `BasinError` (`ERROR_STATUS`) and `CompileError` (400) and log the rest.
+- Routers with Basin work set `onError` to map `BasinError` (`ERROR_STATUS`) and `CompileError` (400) and log the rest. `sql_not_stored` 503 is an install without the `DATA` bucket.
 - Success bodies are named objects (`{ projects }`, `{ rows, meta }`, `{ monitor }`), `201` on create.
 - Bodies: `await c.req.json().catch(() => ({}))`, then validate by hand or with the zod schema from `shared/`.
 - Secrets never leave in a response: Slack URLs are write-only, keys and tokens are shown once on create.

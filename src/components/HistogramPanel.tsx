@@ -35,6 +35,10 @@ export function HistogramPanel({
   onZoom,
   onPick,
   height,
+  label,
+  colors: given,
+  format: asked,
+  note,
 }: {
   hist: Async<HistogramResponse>
   from: number
@@ -44,6 +48,14 @@ export function HistogramPanel({
   onZoom(r: { from: number; to: number }): void
   onPick?(s: Series, exclude: boolean): void
   height: number
+  /** what the chart shows, for screen readers */
+  label?: string
+  /** series colour steps the page has chosen, so that other parts of it can use the same ones */
+  colors?: Map<string, number>
+  /** how the values read, when the aggregate doesn't say (money) */
+  format?: (n: number) => string
+  /** what the chart leaves out or sums up, after the legend */
+  note?: string | null
 }) {
   const d = hist.data
   const mode = !agg ? 'severity' : agg.fn === 'count' || agg.fn === 'sum' ? 'stacked' : 'lines'
@@ -51,13 +63,13 @@ export function HistogramPanel({
     () => toBuckets(d?.buckets ?? [], { from: d?.meta.from ?? from, to: d?.meta.to ?? to, bucketSeconds: d?.bucketSeconds ?? 60, field, gaps: mode === 'lines', order: field === 'severity' ? SEVERITY_ORDER : field === 'status' ? ['ERROR', 'OK', 'UNSET'] : undefined }),
     [d, from, to, field, mode],
   )
-  const colors = useMemo(() => assignSeries(buckets.series.filter((s) => !s.other && !s.none).map((s) => s.key)), [buckets])
+  const colors = useMemo(() => given ?? assignSeries(buckets.series.filter((s) => !s.other && !s.none).map((s) => s.key)), [given, buckets])
   const colorOf = (s: Series) => {
     if (mode === 'severity') return toneVar(field === 'status' ? statusTone(s.key) : severityTone(s.key))
     if (s.other || s.none) return 'var(--text-muted)'
     return field ? seriesVar(colors.get(s.key) ?? 1) : seriesVar(1)
   }
-  const format = aggFormat(agg)
+  const format = asked ?? aggFormat(agg)
   // the band is measured from when the result arrived (≈ when the query ran), not from each re-render
   const asOf = useMemo(() => (d ? Date.now() : 0), [d])
   const cf = d?.meta.from ?? from
@@ -80,7 +92,7 @@ export function HistogramPanel({
         onZoom={onZoom}
         format={format}
         busy={hist.loading}
-        label={`${agg ? 'Aggregate' : 'Event count'} over time${field ? ` by ${field}` : ''}`}
+        label={label ?? `${agg ? 'Aggregate' : 'Event count'} over time${field ? ` by ${field}` : ''}`}
       />
       <div className="flex items-start gap-3">
         <Legend series={buckets.series} colorOf={colorOf} format={mode === 'lines' ? null : format} onPick={onPick} />
@@ -96,6 +108,7 @@ export function HistogramPanel({
         )}
         {hasOther && d?.topN && <span className={`text-muted shrink-0 text-[12px] ${band ? '' : 'ms-auto'}`}>Top {d.topN} by rows; the rest are summed as “other”.</span>}
       </div>
+      {note && <p className="text-muted text-[12px]">{note}</p>}
     </div>
   )
 }

@@ -31,6 +31,7 @@
     "BASIN_NAMESPACE": "houston",
     // "off" stops grouping errors into issues, and their D1 writes. Default "on".
     "ISSUES": "on",
+    // model prices are fetched daily from the URL in wrangler.jsonc; add "GENAI_PRICES_URL": "" here to turn that off
     // Google sign-in (optional: leave both "" to keep it off). The secret is GOOGLE_CLIENT_SECRET (wrangler secret put).
     "GOOGLE_CLIENT_ID": "<google oauth client id, or empty>",
     "GOOGLE_ALLOWED_DOMAINS": "<your-workspace-domain.com, or empty>",

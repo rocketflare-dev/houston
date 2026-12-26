@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatAgo, formatBytes, formatCount, formatDuration, formatPercent, formatTime, fromLocalInput, toLocalInput, toMs } from './format.ts'
+import { formatAgo, formatBytes, formatCount, formatDuration, formatPercent, formatTime, formatUsd, fromLocalInput, toLocalInput, toMs } from './format.ts'
 
 describe('format', () => {
   it('durations pick a readable unit', () => {
@@ -42,5 +42,12 @@ describe('formatAgo', () => {
     expect(formatAgo(now - 3 * 3_600_000, now)).toBe('3h ago')
     expect(formatAgo(now - 2 * 86_400_000, now)).toBe('2d ago')
     expect(formatAgo(now + 40_000, now)).toBe('in 40s')
+  })
+})
+
+describe('formatUsd', () => {
+  it('keeps small amounts apart from nothing', () => {
+    const cases: [number | null, string][] = [[0, '$0'], [1e-9, '<$0.000001'], [0.0000027, '$0.0000027'], [0.0011, '$0.0011'], [0.0123, '$0.012'], [0.256, '$0.26'], [12.3, '$12.30'], [999, '$999.00'], [1234.5, '$1,235'], [1234567, '$1,234,567'], [null, '–'], [NaN, '–']]
+    for (const [n, text] of cases) expect(formatUsd(n), String(n)).toBe(text)
   })
 })

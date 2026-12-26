@@ -93,6 +93,19 @@ describe('recording from spans', () => {
     expect((cost?.points[0] as { value: number }).value).toBeCloseTo((1000 * 3 + 200 * 15) / 1e6, 12)
   })
 
+  it('prices cached tokens, whether or not the input tokens include them, and only at a cache price', () => {
+    const cost = (usage: Record<string, number>, cache: { cacheRead?: number } = { cacheRead: 0.3 }) => {
+      const m = createMetrics({ price: pricingLookup({ 'model-a': { input: 3, output: 15, ...cache } }) })
+      m.recordSpan(span({ kind: 'client', attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.request.model': 'model-a', ...usage } }))
+      return (byName(m.collect(5_000), 'houston.gen_ai.cost')?.points[0] as { value: number } | undefined)?.value
+    }
+    const usd = (100 * 3 + 20_000 * 0.3) / 1e6
+    expect(cost({ 'gen_ai.usage.input_tokens': 100, 'gen_ai.usage.cache_read.input_tokens': 20_000 })).toBeCloseTo(usd, 12)
+    expect(cost({ 'gen_ai.usage.input_tokens': 20_100, 'gen_ai.usage.cache_read.input_tokens': 20_000 })).toBeCloseTo(usd, 12)
+    expect(cost({ 'gen_ai.usage.input_tokens': 20_100, 'gen_ai.usage.cache_read.input_tokens': 20_000 }, {})).toBeCloseTo(300 / 1e6, 12)
+    expect(cost({ 'gen_ai.usage.input_tokens': 0, 'gen_ai.usage.cache_creation.input_tokens': 500 })).toBeUndefined()
+  })
+
   it('an unknown model records tokens but no cost', () => {
     const m = createMetrics({ price: pricingLookup() })
     m.recordSpan(span({ kind: 'client', attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.request.model': 'model-unknown', 'gen_ai.usage.input_tokens': 10 } }))

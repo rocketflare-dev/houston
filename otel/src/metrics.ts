@@ -2,7 +2,7 @@
 // HTTP, SQL and gen_ai durations, gen_ai tokens and (when the model's price is known) cost. Attributes are the semconv ones read off
 // the span, never its text: no query, prompt or path. Pure: `collect` hands back what to send and starts a new period.
 import type { Attributes, SpanData } from './otlp.ts'
-import { costOf, type GenAiPrice } from './pricing.ts'
+import { costOf, splitTokens, type GenAiPrice } from './pricing.ts'
 
 /** The semconv advisory buckets, in seconds (HTTP and gen_ai) and tokens. */
 export const HTTP_DURATION_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]
@@ -201,9 +201,12 @@ export function createMetrics(options: MetricsOptions = {}): Metrics {
     const output = count(span.attributes['gen_ai.usage.output_tokens'])
     if (input !== undefined) observe(INSTRUMENTS.genAiTokens, { ...base, 'gen_ai.token.type': 'input' }, input)
     if (output !== undefined) observe(INSTRUMENTS.genAiTokens, { ...base, 'gen_ai.token.type': 'output' }, output)
-    if (input === undefined && output === undefined) return
+    const cacheRead = count(span.attributes['gen_ai.usage.cache_read.input_tokens'])
+    const cacheWrite = count(span.attributes['gen_ai.usage.cache_creation.input_tokens'])
+    if ([input, output, cacheRead, cacheWrite].every((n) => n === undefined)) return
     const price = options.price?.(text(span.attributes['gen_ai.response.model'])) ?? options.price?.(text(span.attributes['gen_ai.request.model']))
-    if (price) add(INSTRUMENTS.genAiCost, base, costOf(price, input ?? 0, output ?? 0))
+    const usd = price && costOf(price, splitTokens(input, output, cacheRead, cacheWrite)).usd
+    if (usd) add(INSTRUMENTS.genAiCost, base, usd)
   }
 
   return {

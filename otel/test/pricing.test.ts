@@ -1,6 +1,6 @@
 // Model prices: the built-in table, the app's table over it, id matching (exact, then normalised) and no guesses.
 import { describe, expect, it } from 'vitest'
-import { costOf, DEFAULT_GEN_AI_PRICING, normaliseModel, pricingLookup } from '../src/pricing.ts'
+import { costOf, DEFAULT_GEN_AI_PRICING, normaliseModel, pricingLookup, splitTokens } from '../src/pricing.ts'
 
 describe('normaliseModel', () => {
   it('cuts date and version suffixes', () => {
@@ -49,23 +49,35 @@ describe('pricingLookup', () => {
   })
 
   it('ignores a malformed price', () => {
-    const own = pricingLookup({ broken: { input: Number.NaN, output: 1 }, negative: { input: -1, output: 1 } })
+    const own = pricingLookup({ broken: { input: Number.NaN, output: 1 }, negative: { input: -1, output: 1 }, cache: { input: 1, output: 1, cacheRead: Number.NaN } })
     expect(own('broken')).toBeUndefined()
     expect(own('negative')).toBeUndefined()
+    expect(own('cache')).toBeUndefined()
   })
 
   it('every built-in price is a finite, non-negative USD per 1M tokens', () => {
     for (const [id, p] of Object.entries(DEFAULT_GEN_AI_PRICING)) {
-      expect(Number.isFinite(p.input) && p.input >= 0, id).toBe(true)
-      expect(Number.isFinite(p.output) && p.output >= 0, id).toBe(true)
+      expect(pricingLookup()(id), id).toBe(p) // a malformed one is ignored
+      expect(p.cacheRead ?? 0, id).toBeLessThan(p.input)
       expect(normaliseModel(id), id).toBe(id) // keys are already in normal form
     }
   })
 })
 
 describe('costOf', () => {
-  it('prices input and output tokens per million', () => {
-    expect(costOf({ input: 3, output: 15 }, 1_000_000, 0)).toBe(3)
-    expect(costOf({ input: 3, output: 15 }, 1000, 2000)).toBeCloseTo(0.003 + 0.03, 10)
+  const price = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 }
+
+  it('prices each kind of token per million', () => {
+    expect(costOf(price, splitTokens(1_000_000, 0)).usd).toBe(3)
+    expect(costOf(price, splitTokens(1000, 2000)).usd).toBeCloseTo(0.003 + 0.03, 10)
+    expect(costOf(price, splitTokens(2, 100, 20_000, 1000))).toEqual({ usd: expect.closeTo((2 * 3 + 100 * 15 + 20_000 * 0.3 + 1000 * 3.75) / 1e6, 12), unpriced: 0 })
+  })
+
+  it('never bills cached tokens at a price it doesn’t have', () => {
+    const plain = { input: 3, output: 15 }
+    expect(costOf(plain, splitTokens(1000, 100, 800, 0))).toEqual({ usd: expect.closeTo((200 * 3 + 100 * 15) / 1e6, 12), unpriced: 800 })
+    expect(costOf({ ...plain, cacheRead: 0.3 }, splitTokens(0, 0, 100, 50))).toEqual({ usd: expect.closeTo(30 / 1e6, 12), unpriced: 50 })
+    expect(costOf(plain, splitTokens(800, 0, 800, 0))).toEqual({ usd: null, unpriced: 800 })
+    expect(costOf(plain, splitTokens(0, 0))).toEqual({ usd: 0, unpriced: 0 })
   })
 })

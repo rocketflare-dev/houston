@@ -3,7 +3,7 @@ import { assignSeries, seriesVar } from '../../shared/colors'
 import { niceTicks } from '../../shared/chart'
 import { DEFAULT_COLUMNS } from '../../shared/columns'
 import { formatDuration, formatMs, formatPercent, formatTime, toMs } from '../../shared/format'
-import { CATEGORY_INFO, categoryBreakdown, SPAN_CATEGORIES, categoryVar, spanCategory, spanChips, spanSuffix, splitAttributes, type CategoryShare, type SpanCategory } from '../../shared/span-types'
+import { CATEGORY_INFO, categoryBreakdown, SPAN_CATEGORIES, categoryVar, spanCategory, spanChips, spanSql, spanSuffix, splitAttributes, type CategoryShare, type SpanCategory } from '../../shared/span-types'
 import { EXPLORER_PATH, parseTraceSearch, stateToSearch, defaultState, traceHref, valueFilter, type ExplorerState } from '../../shared/query/url'
 import type { TraceResponse } from '../../shared/query/responses'
 import { isError } from '../../shared/signals'
@@ -15,7 +15,8 @@ import { IssueLink, useIssueIdentity } from '../components/IssueParts'
 import { ResultsTable, Service, shownColumns, spanTarget, type Column, type Row } from '../components/Results'
 import { RowDetail } from '../components/RowDetail'
 import { PageHeader, useRefreshControl } from '../components/PageChrome'
-import { Chips, SpanTypeIcon, SqlBlock } from '../components/SpanType'
+import { SpanSql } from '../components/SpanSql'
+import { Chips, SpanTypeIcon } from '../components/SpanType'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { api, ApiError, withProject } from '../lib/api'
 import { useProjectParam } from '../lib/project'
@@ -397,12 +398,12 @@ function Waterfall({
                 )}
                 <SpanTypeIcon category={cat} />
                 <span className="swatch" style={{ background: serviceVar }} title={String(s.service ?? '')} aria-hidden />
-                <span className={`min-w-0 shrink truncate font-mono text-[12px] ${err ? 'tone-error font-semibold' : ''}`} title={suffix.title}>
+                <span className={`min-w-0 shrink truncate font-mono text-[12px] ${err ? 'tone-error font-semibold' : ''}`}>
                   {String(s.name ?? '')}
                 </span>
                 {err && <span className="sr-only">(error)</span>}
                 {suffix.text && (
-                  <span className="text-muted min-w-0 shrink-[2] truncate font-mono text-[11px]" title={suffix.title ?? suffix.text}>
+                  <span className="text-muted min-w-0 shrink-[2] truncate font-mono text-[11px]" title={suffix.text}>
                     {suffix.text}
                   </span>
                 )}
@@ -470,8 +471,7 @@ function SpanDetail({ row, traceStart, project, onFilter, onLogFilter, onClose, 
   const fields = pick(['name', 'kind', ...(s.status === 'UNSET' ? [] : ['status']), 'status_message', 'http_method', 'http_route', 'http_status'])
   const details = pick(['service', 'env', 'host', 'service_version', 'scope', 'span_id', 'parent_span_id'])
   const { typed, rest } = splitAttributes(s, cat)
-  const attrs = (s.attributes && typeof s.attributes === 'object' ? s.attributes : {}) as Record<string, unknown>
-  const query = cat === 'db' && typeof attrs['db.query.text'] === 'string' ? attrs['db.query.text'] : null
+  const sql = cat === 'db' ? spanSql(s) : null
   const chips = spanChips(s, cat)
   const issue = useIssueIdentity('spans', s, project)
   return (
@@ -507,9 +507,9 @@ function SpanDetail({ row, traceStart, project, onFilter, onLogFilter, onClose, 
           <span className="text-muted text-[12px]">Every time this error happened</span>
         </div>
       )}
-      {(query || chips.length > 0) && (
+      {(sql || chips.length > 0) && (
         <div className="border-b border-base-300">
-          {query && <SqlBlock text={query} />}
+          {sql && <SpanSql sql={sql} project={project} />}
           <Chips chips={chips} />
         </div>
       )}

@@ -38,6 +38,18 @@ export function formatCount(n: number | null | undefined): string {
 
 export const formatPercent = (r: number | null | undefined) => (r == null || !Number.isFinite(r) ? '–' : `${trim(r * 100)}%`)
 
+/** USD with enough digits to tell small amounts apart: `$1,234`, `$12.30`, `$0.25`, `$0.0011`; `–` for none. */
+export function formatUsd(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return '–'
+  const a = Math.abs(n)
+  if (a === 0) return '$0'
+  if (a < 1e-6) return '<$0.000001'
+  // two significant digits below a dollar, never fewer than the cents
+  const digits = a >= 999.5 ? 0 : a >= 0.1 ? 2 : 1 - Math.floor(Math.log10(a))
+  const text = n.toFixed(digits)
+  return `$${digits ? text : text.replace(/\B(?=(\d{3})+$)/g, ',')}`
+}
+
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
   const units = ['KB', 'MB', 'GB', 'TB']

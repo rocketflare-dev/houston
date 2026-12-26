@@ -1,6 +1,7 @@
 // What kind of work a span is (database, gen AI, HTTP in/out, queue, scheduled, RPC, internal), read from OTel semconv
 // attributes and the span kind. Pure, so the SPA's waterfall and the CLI's text waterfall agree.
 import { formatCount, formatDuration } from './format.ts'
+import { isSqlText, QUERY_HASH, QUERY_HASH_RE, SQL_TEXT_KEYS } from './sql-keys.ts'
 
 export type SpanCategory = 'db' | 'ai' | 'http-server' | 'http-client' | 'messaging' | 'scheduled' | 'rpc' | 'internal'
 
@@ -73,20 +74,18 @@ export function tokenText(row: SpanRow): string {
 }
 
 /**
- * The muted text after a span's name, per category, and the hover text: db the `db.query.summary` (when the name
- * isn't it) with the query text on hover; ai the model and tokens; HTTP the route or path and the status; queue the
+ * The muted text after a span's name, per category: db the `db.query.summary` (when the name isn't it), never the
+ * SQL; ai the model and tokens; HTTP the route or path and the status; queue the
  * destination and batch size; scheduled the cron expression. Parts the name already says are left out.
  */
-export function spanSuffix(row: SpanRow, cat: SpanCategory = spanCategory(row)): { text: string; title?: string } {
+export function spanSuffix(row: SpanRow, cat: SpanCategory = spanCategory(row)): { text: string } {
   const a = attrsOf(row)
   const name = String(row.name ?? '')
   const notIn = (s: string) => (s && !name.includes(s) ? s : '')
   const join = (...xs: string[]) => xs.filter(Boolean).join(' · ')
   switch (cat) {
-    case 'db': {
-      const text = str(a['db.query.text'])
-      return { text: notIn(str(a['db.query.summary'])), title: text || undefined }
-    }
+    case 'db':
+      return { text: notIn(str(a['db.query.summary'])) }
     case 'ai':
       return { text: join(notIn(str(a['gen_ai.response.model'] ?? a['gen_ai.request.model'])), tokenText(row)) }
     case 'http-server':
@@ -105,6 +104,14 @@ export function spanSuffix(row: SpanRow, cat: SpanCategory = spanCategory(row)):
     default:
       return { text: '' }
   }
+}
+
+/** A span's SQL for a details panel: its text when the span still carries it, else the hash to fetch it by. */
+export function spanSql(row: SpanRow): { text: string } | { hash: string } | null {
+  const a = attrsOf(row)
+  for (const k of SQL_TEXT_KEYS) if (typeof a[k] === 'string' && a[k]) return { text: a[k] }
+  const hash = a[QUERY_HASH]
+  return typeof hash === 'string' && QUERY_HASH_RE.test(hash) ? { hash } : null
 }
 
 export type Chip = { label: string; value: string }
@@ -147,7 +154,7 @@ export function spanChips(row: SpanRow, cat: SpanCategory = spanCategory(row)): 
 }
 
 const TYPE_KEYS: Record<SpanCategory, RegExp> = {
-  db: /^(db\.|server\.|network\.peer\.|error\.type$)/,
+  db: /^(db\.|houston\.db\.|server\.|network\.peer\.|error\.type$)/,
   ai: /^(gen_ai\.|server\.|error\.type$)/,
   'http-server': /^(http\.|url\.|client\.|server\.|user_agent\.|network\.protocol\.)/,
   'http-client': /^(http\.|url\.|server\.|network\.protocol\.)/,
@@ -157,11 +164,11 @@ const TYPE_KEYS: Record<SpanCategory, RegExp> = {
   internal: /^$/,
 }
 
-/** Attributes split into the type's own semconv keys (shown first) and the rest; `db.query.text` has its own block. */
+/** Attributes split into the type's own semconv keys (shown first) and the rest; the SQL has its own block. */
 export function splitAttributes(row: SpanRow, cat: SpanCategory = spanCategory(row)): { typed: [string, unknown][]; rest: [string, unknown][] } {
   const entries = Object.entries(attrsOf(row)).sort(([x], [y]) => x.localeCompare(y))
   const re = TYPE_KEYS[cat]
-  const typed = cat === 'internal' ? [] : entries.filter(([k]) => re.test(k) && k !== 'db.query.text')
+  const typed = cat === 'internal' ? [] : entries.filter(([k]) => re.test(k) && !isSqlText(k))
   return { typed, rest: entries.filter(([k]) => !(cat !== 'internal' && re.test(k))) }
 }
 

@@ -1,6 +1,6 @@
 ---
 name: houston
-description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, list or triage issues (grouped errors), find what's failing in production, look at a slow endpoint, follow a trace, tail live logs or spans, check a deploy, set up a repo or CI workflow to record its deploys in houston, send events, create or check monitors and alerts, chart metrics or compare numbers across projects, read or edit dashboards and notebooks, ask a notebook a question, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
+description: Use the houston CLI to look at production telemetry. Use when asked to search logs or traces, check errors, list or triage issues (grouped errors), find what's failing in production, look at a slow endpoint, optimise a database or find slow, repeated (N+1) or failing queries, follow a trace, tail live logs or spans, check a deploy, set up a repo or CI workflow to record its deploys in houston, send events, create or check monitors and alerts, chart metrics or compare numbers across projects, read or edit dashboards and notebooks, ask a notebook a question, or verify that instrumentation (OpenTelemetry, OTLP) actually sends data to houston.
 ---
 
 # houston CLI
@@ -82,6 +82,10 @@ houston facets service --window 1h --json                   # top values of a fi
 houston services --window 1h --json                         # per service: spans, errors, p50/p95, logs
 houston trace <trace_id> --ts <time of a row in it> --json   # a root span's ts + --dur <its ms>: a narrower search
 houston trace-errors <id> <id> … --since 1h --json
+houston db candidates [--kind repeated,slow] [--all-projects] --since 24h --json   # what to optimise in the database, most time at stake first (≤ 7d)
+houston db queries --sort total|p95|calls|repeats [--all-projects] --json    # every statement's numbers, no SQL (also p50, max, errors, rows; --url: the page)
+houston db query <id> --json                                # its SQL, numbers, callers; id from those lists or a db span's attributes["houston.db.query_hash"]
+houston llm [--by model|path|service] [--all-projects [--by project]] [--sort cost|tokens|calls|p95|errors] --since 24h --json   # model calls: cost (USD), tokens, latency, errors, cut replies (≤ 7d; --url: the page)
 houston tail [filters] --signal logs|spans --for 30s --count 50 --json   # live NDJSON, then exits
 houston ask "slow checkout requests in the last hour" --json            # proposes a query; add --run
 houston saved list|save|run|update|delete
@@ -125,6 +129,28 @@ houston logs 'severity=ERROR,FATAL' service=<worst> --since 15m --limit 20 --fie
 houston agg p95:duration_ns 'kind=SERVER' --signal spans --by http_route --since 1h --json
 houston spans 'kind=SERVER' http_route=/api/checkout 'duration_ns>1s' --since 1h --limit 10 --json
 ```
+
+**Optimise my database**
+```sh
+houston db candidates --since 24h --json                     # kind, evidence, next, trace, timeAtStakeNs (an upper estimate)
+houston db query <candidate id> --json                       # text (the SQL), statement.callers (which routes and jobs run it)
+houston trace <trace.traceId> --ts <trace.ts> --json         # it in context
+```
+Take them in order. Find the SQL in the code through its `callers` and table, then act by kind: `repeated` → one query for
+all items instead of one each; `slow` → `EXPLAIN (ANALYZE, BUFFERS)` before proposing an index (ask before running it on
+production); `connection` → pooling and idle suspend, not the SQL; `busy` → cache or call less; `rows` → limit or
+paginate; `failing` → the error on the trace's span. houston sees the client's timing only: say "likely" until a plan confirms it.
+With `--all-projects` it is one list over every project: each entry's `project.slug` is what `--project` takes for `db query` and `trace`.
+After the fix is deployed, compare `houston db query <id>` over a window before and one after. Changed SQL gets a new id.
+
+**What do our model calls cost, and where?**
+```sh
+houston llm --since 7d --json                                # models[], paths[], services[], rows[] (the finest), totals, prices
+houston trace <slowest.traceId> --ts <slowest.ts> --json     # an entry's slowest call in context
+```
+`cost` is list prices; null means no price is known, not free, and with `unpriced.tokens` > 0 it is a floor: say so. Never add up or
+average the `p95Ns` of several entries. Look for a large `tokens.input` with little `cacheRead` (prompt caching), `truncated` replies
+(the token limit), and an expensive model on a path that a smaller one could serve (suggest a comparison, don't assume).
 
 **From an error log to its trace**
 ```sh
@@ -176,7 +202,7 @@ errors before and after its `ts`. For product questions, `houston events --json`
    ```yaml
    - id: deploy
      run: npm run deploy                # the repo's own deploy step, given an id
-   - uses: rocketflare-dev/houston/actions/deploy@cli-v0.6.0
+   - uses: rocketflare-dev/houston/actions/deploy@cli-v0.7.0
      if: always() && steps.deploy.outcome != 'skipped'   # records a failed deploy, but not a job that never got to it
      with:
        url: https://<their houston server>

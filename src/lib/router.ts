@@ -14,6 +14,8 @@ export type Route =
   | { name: 'issues' }
   | { name: 'issue'; id: string }
   | { name: 'services' }
+  | { name: 'database' }
+  | { name: 'llm' }
   | { name: 'tail' }
   | { name: 'monitors' }
   | { name: 'monitorNew' }
@@ -52,6 +54,8 @@ export function parse(path: string, search = ''): Route {
   const issue = path.match(/^\/issues\/([0-9a-fA-F]{32})$/)
   if (issue) return { name: 'issue', id: issue[1].toLowerCase() }
   if (path === '/services') return { name: 'services' }
+  if (path === '/database') return { name: 'database' }
+  if (path === '/llm') return { name: 'llm' }
   if (path === '/tail') return { name: 'tail' }
   if (path === '/monitors') return { name: 'monitors' }
   if (path === '/monitors/new') return { name: 'monitorNew' }

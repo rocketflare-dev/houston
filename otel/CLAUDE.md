@@ -11,7 +11,8 @@ imports neither pino build). It speaks OTLP/HTTP JSON by hand over `fetch`, and 
   logger and spans, the batch per invocation and the backlog, the pending exports (`background`, `shutdown`), the
   runtime resource (Workers or Node) and the metrics export. `metrics.ts` is the delta
   aggregator fed by every finished span (instruments, semconv attributes, buckets, the cardinality cap), `pricing.ts`
-  the gen_ai price table and model id matching. `otlp.ts` is the encoders, `ids.ts` the ids and
+  the gen_ai price table, model id matching, and the cached-token and cost rules (pure: the Worker imports it for
+  `/api/llm/usage`, `worker/lib/prices/`). `otlp.ts` is the encoders, `ids.ts` the ids and
   `traceparent`, and `attributes.ts` handles flattening, `exception.*` and `withoutBoundValues`.
   `invocations.ts` has `withRequest`, `withScheduled`, `withQueue`, `withStep` and `tracedStep`. `http.ts` is the
   SERVER span shared by `withRequest` and `/hono`.
@@ -42,7 +43,7 @@ imports neither pino build). It speaks OTLP/HTTP JSON by hand over `fetch`, and 
   call: a function `./fetch` made carries the fetch it wraps under `UNTRACED_FETCH`, so a patched global never
   traces houston's POSTs (a test checks it with an export made under an active span).
 - **No values leave.** SQL params are never read. Inlined literals are redacted (`redactSql`) and the text is capped
-  at 2048 characters. A database error's message is redacted (`redactErrorMessage`) and has no stack. An ORM's
+  at 32,768 characters (houston keeps the text apart from the span, `shared/otlp/CLAUDE.md`). A database error's message is redacted (`redactErrorMessage`) and has no stack. An ORM's
   `params:` line is cut from every exception message, stack and status (`withoutBoundValues`). `/genai` drops
   content-looking keys (`isContentAttribute`) and never forwards a foreign span's events. `/fetch` never reads
   headers or bodies, drops a URL's userinfo, query and fragment, redacts id-looking path segments (`redactUrlPath`),
@@ -52,7 +53,7 @@ imports neither pino build). It speaks OTLP/HTTP JSON by hand over `fetch`, and 
 - **Metrics come from spans.** `createMetrics().recordSpan` runs on every span `end()` (never on `exportSpans`): a
   SERVER span with `http.request.method` → `http.server.request.duration`; a CLIENT span with `gen_ai.operation.name`
   → `gen_ai.client.operation.duration`, `gen_ai.client.token.usage` and `houston.gen_ai.cost` (only for a priced
-  model); a CLIENT span with `db.system.name` → `db.client.operation.duration`; any other CLIENT span with
+  model; cached tokens without a cache price are left out, never billed at another one); a CLIENT span with `db.system.name` → `db.client.operation.duration`; any other CLIENT span with
   `http.request.method` (`./fetch`) → `http.client.request.duration` (method, `server.address`, `server.port`,
   status, `error.type`; never the path). Attributes are picked by name from a
   fixed list per metric (`http.route` only as given, never `url.path`), so no text or value a span carries can reach

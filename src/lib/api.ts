@@ -36,6 +36,8 @@ export const errorText = (e: unknown): string => {
     expired: 'This link has expired. Ask for a new one.',
     invalid: 'This link isn’t valid. Ask for a new one.',
     not_configured: 'Basin SQL isn’t configured on this server (CF_ACCOUNT_ID, BASIN_BUCKET, BASIN_SQL_TOKEN), so there is nothing to search yet.',
+    invalid_hash: 'That isn’t a query hash.',
+    sql_not_stored: 'This server has no bucket for query texts (the DATA binding).',
     timeout: 'The query took too long. Narrow the time range or add filters.',
     bad_query: 'Basin couldn’t run that query.',
     unavailable: 'Basin SQL is unavailable right now. Try again shortly.',

@@ -5,6 +5,10 @@ paths:
   - worker/cube.ts
   - worker/lib/basin.ts
   - worker/query.ts
+  - worker/db.ts
+  - worker/lib/db-queries.ts
+  - worker/llm.ts
+  - worker/lib/llm-usage.ts
   - worker/lib/monitors/measure.ts
   - worker/lib/facets.ts
   - worker/lib/ask/**
@@ -22,6 +26,8 @@ Measurements behind these rules: `docs/basin-spike.md`. Subsystem guides: `share
 - `worker/lib/query/compile.ts` writes Basin SQL for the query pages, monitors, Ask and the CLI's searches: they build
   an AST (`querySchema`, `shared/query/ast.ts`) and ask the compiler. Request bodies are ASTs, never SQL; the model in
   Ask fills a tool call that becomes an AST.
+  `insights.ts` beside it holds the fixed queries of the Database and AI pages (joins, window functions, grouping sets), from the same helpers and
+  with the same bounds on every table reference.
 - drizzle-cube, through `worker/lib/cube/` only, is the second writer: the `/api/cube/*` routes take cube queries
   (JSON, never SQL), and the cubes' `sql()` WHERE is `scopedWhere` (`worker/lib/cube/scope.ts`), the same three bounds
   compile.ts `scope()` puts on its own: both render `scopeBounds` (`shared/signals.ts`, with `INGEST_MARGIN`).
@@ -40,8 +46,10 @@ Measurements behind these rules: `docs/basin-spike.md`. Subsystem guides: `share
 ## Every query is bounded
 - `project_id = <the request's project>`: from `?project=` via middleware, never from the AST or a body. All projects
   share one table per signal (the sink can't partition by project), so a missing filter leaks other projects' rows.
-  Cube queries use `project_id IN (<projects>)`: the `X-Houston-Project` project, or every project in D1.
-- A `ts` window: AST ranges are ≤ 30 days; facets and services look back ≤ 7 days; a trace lookup is ± 1 h
+  Cube queries use `project_id IN (<projects>)`: the `X-Houston-Project` project, or every project in D1. So do the queries of
+  `insights.ts` for `?project=*` (`ProjectsCtx`, `scopeProjects`; the ids from D1, none is no query): there every group, window and join
+  on a trace goes by `project_id` too. Every other compile function takes one project (`Ctx`): keep it so.
+- A `ts` window: AST ranges are ≤ 30 days; facets, services, database statements and model calls look back ≤ 7 days; a trace lookup is ± 1 h
   (`TRACE_WINDOW_MS`) around a time hint, or the root span's minutes (2 min before it to 5 min past its end) when the
   link knows them; the trace-errors lookup covers the listed roots plus 5 min; a cube request's window is what its
   queries state, else 24 h, ≤ 30 days (`worker/lib/cube/window.ts`), snapped out to a step by length (1 min / 5 min /

@@ -78,7 +78,8 @@ export function TimeChart({
     return i >= 0 && i < buckets.starts.length ? i : null
   }
 
-  const h = hover ?? null
+  // a new range can have fewer buckets than the one hovered
+  const h = hover !== null && hover < buckets.starts.length ? hover : null
   const total = h === null ? 0 : buckets.series.reduce((a, s) => a + (s.values[h] || 0), 0)
   return (
     <div ref={ref} className="relative select-none">
@@ -144,7 +145,7 @@ export function TimeChart({
             ))}
             {ticks.map((t) => (
               <text key={t} className="chart-axis" x={x(t)} y={ph + 12} textAnchor="middle">
-                {formatTime(t, { millis: false, date: false }).slice(0, dateTicks ? 5 : t % 60_000 ? 8 : 5)}
+                {tickLabel(t, dateTicks)}
               </text>
             ))}
             {marks.map((m) => (
@@ -195,6 +196,13 @@ export function TimeChart({
       )}
     </div>
   )
+}
+
+/** `HH:mm` (with seconds when it has some); over more than a day, midnight is its date, `MM-DD`. */
+function tickLabel(t: number, dates: boolean): string {
+  const [day, time] = formatTime(t, { millis: false, date: true }).split(' ')
+  if (dates) return time === '00:00:00' ? day.slice(5) : time.slice(0, 5)
+  return time.slice(0, t % 60_000 ? 8 : 5)
 }
 
 /** A line through the buckets that have a value; empty buckets break it (a lone point is a dot). */

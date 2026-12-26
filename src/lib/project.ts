@@ -6,7 +6,7 @@ import { ALL_PROJECTS } from '../../shared/project-scope'
 /** What the page shows: a slug, ALL_PROJECTS (list pages only), or null (no project yet). */
 export const ProjectContext = createContext<string | null>(null)
 
-/** List pages (Issues, Monitors, Dashboards, Notebooks): a slug, or ALL_PROJECTS. */
+/** List pages (Issues, Monitors, Dashboards, Notebooks, Database, AI): a slug, or ALL_PROJECTS. */
 export const useProjectScope = (): string | null => useContext(ProjectContext)
 
 /** Every other page: the project's slug, never ALL_PROJECTS. */

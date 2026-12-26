@@ -42,6 +42,9 @@ const toInvalid = <T,>(fn: () => T): T => {
   }
 }
 
+/** --since / --from / --to as a range; a bad one is exit 4. */
+export const rangeOf = (o: { since?: string; from?: string; to?: string }) => toInvalid(() => parseTimeRange(o))
+
 export function signalOf(s: string | undefined): ExplorerSignal {
   if (s === undefined || s === 'logs' || s === 'spans') return (s ?? 'logs') as ExplorerSignal
   throw new CliError(`--signal ${s}: logs or spans`, { exitCode: EXIT.invalid })

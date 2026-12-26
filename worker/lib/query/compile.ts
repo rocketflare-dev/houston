@@ -18,6 +18,8 @@ export const TRACE_ROOT_PAD = { beforeMs: 2 * 60_000, afterMs: 5 * 60_000 } as c
 export const TRACE_ROOT_MAX_MS = 24 * 60 * 60_000
 
 export type Ctx = { projectId: string; now: number; namespace: string }
+/** One project or several, for the queries of insights.ts alone: everything here takes one. The ids come from D1. */
+export type ProjectsCtx = Omit<Ctx, 'projectId'> & { projectIds: readonly string[] }
 export type Compiled = { sql: string; from: number; to: number }
 
 export class CompileError extends Error {}
@@ -113,14 +115,17 @@ const boundSql = (b: Bound) =>
   b.column === 'project_id' ? (b.value.length === 1 ? `${ident(b.column)} = ${str(b.value[0])}` : `${ident(b.column)} IN (${b.value.map(str).join(', ')})`) : `${ident(b.column)} ${OP_SQL[b.op]} ${ts(b.value)}`
 
 /** project, ts window, __ingest_ts window (shared/signals.ts scopeBounds): on every query. */
-function scope(ctx: Ctx, from: number, to: number): string[] {
-  if (!ctx.projectId) throw new CompileError('no project')
+export const scope = (ctx: Ctx, from: number, to: number): string[] => scopeProjects({ projectIds: [ctx.projectId], now: ctx.now }, from, to)
+
+/** The same bounds over several projects (insights.ts). None is an error: without projects there is no query to run. */
+export function scopeProjects(ctx: Pick<ProjectsCtx, 'projectIds' | 'now'>, from: number, to: number): string[] {
+  if (!ctx.projectIds.length || !ctx.projectIds.every(Boolean)) throw new CompileError('no project')
   if (!(to > from)) throw new CompileError('empty window')
-  return scopeBounds([ctx.projectId], { from, to }, ctx.now).map(boundSql)
+  return scopeBounds(ctx.projectIds, { from, to }, ctx.now).map(boundSql)
 }
 
 /** The signal's error rule (shared/signals.ts ERROR_WHEN) as SQL. */
-function errorSql(signal: Signal): string {
+export function errorSql(signal: Signal): string {
   const e = ERROR_WHEN[signal]
   if (!e) throw new CompileError(`${signal} have no errors`)
   return filterSql(signal, e)
@@ -138,7 +143,7 @@ function where(q: Pick<Query, 'signal' | 'filters' | 'search'>, ctx: Ctx, from: 
   return 'WHERE ' + w.join('\n  AND ')
 }
 
-const limit = (n: number, cap = MAX_LIMIT) => `LIMIT ${Math.max(1, Math.min(Math.floor(n), cap, HARD_LIMIT))}`
+export const limit = (n: number, cap = MAX_LIMIT) => `LIMIT ${Math.max(1, Math.min(Math.floor(n), cap, HARD_LIMIT))}`
 
 /** Every column a row view needs (the stream schema minus project_id). */
 export const rowColumns = (signal: Signal) => [...Object.keys(COLUMNS[signal]), ...JSON_COLUMNS[signal]]

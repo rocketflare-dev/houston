@@ -22,6 +22,8 @@ import { legacyExplorerRedirect } from '../shared/query/url'
 import { Traces } from './pages/Traces'
 import { Trace } from './pages/Trace'
 import { Services } from './pages/Services'
+import { Database } from './pages/Database'
+import { Llm } from './pages/Llm'
 import { Tail } from './pages/Tail'
 import { Monitors } from './pages/Monitors'
 import { Monitor } from './pages/Monitor'
@@ -49,6 +51,8 @@ const PROJECT_PAGES: Partial<Record<Route['name'], PageProject>> = {
   trace: { page: 'one', title: 'Traces' },
   events: { page: 'one', title: 'Events' },
   services: { page: 'one', title: 'Services' },
+  database: { page: 'list', title: 'Database' },
+  llm: { page: 'list', title: 'AI' },
   tail: { page: 'one', title: 'Live tail' },
   monitorNew: { page: 'one', title: 'New monitor' },
 }
@@ -79,6 +83,10 @@ function Page({ route }: { route: Route }) {
       return <Issue key={route.id} id={route.id} />
     case 'services':
       return <Services />
+    case 'database':
+      return <Database />
+    case 'llm':
+      return <Llm />
     case 'tail':
       return <Tail />
     case 'monitors':

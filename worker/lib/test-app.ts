@@ -2,6 +2,8 @@
 import worker, { app } from '../index'
 import { d1, migratedDb, type Sqlite } from './test-d1'
 import { resetIssues, timer } from './issues/record'
+import { resetSqlTexts } from './sql-texts'
+import { resetPrices } from './prices/store'
 import { randomToken, sha256Hex } from './auth-utils'
 
 /** A stand-in Basin stream binding: keeps what was sent; `fail` makes the next sends throw. */
@@ -41,17 +43,40 @@ export const fakeTail = (): FakeTail => {
   return t
 }
 
-export type TestEnv = { sqlite: Sqlite; env: Env; pending: Promise<unknown>[]; streams: { LOGS: FakeStream; SPANS: FakeStream; METRICS: FakeStream }; tail: FakeTail }
+/** A stand-in R2 bucket (get text, put with `etagDoesNotMatch: '*'`): counts the puts; `fail` makes every call throw. */
+export type FakeR2 = { objects: Map<string, string>; puts: string[]; fail: boolean; get(key: string): Promise<{ text(): Promise<string> } | null>; put(key: string, value: string | Uint8Array, o?: { onlyIf?: { etagDoesNotMatch?: string } }): Promise<{ key: string } | null> }
+export const fakeR2 = (): FakeR2 => ({
+  objects: new Map(),
+  puts: [],
+  fail: false,
+  async get(key) {
+    if (this.fail) throw new Error('bucket unavailable')
+    const v = this.objects.get(key)
+    return v === undefined ? null : { text: async () => v }
+  },
+  async put(key, value, o) {
+    this.puts.push(key)
+    if (this.fail) throw new Error('bucket unavailable')
+    if (o?.onlyIf?.etagDoesNotMatch === '*' && this.objects.has(key)) return null
+    this.objects.set(key, typeof value === 'string' ? value : new TextDecoder().decode(value))
+    return { key }
+  },
+})
+
+export type TestEnv = { sqlite: Sqlite; env: Env; pending: Promise<unknown>[]; streams: { LOGS: FakeStream; SPANS: FakeStream; METRICS: FakeStream }; tail: FakeTail; data: FakeR2 }
 
 /** A fresh isolate on an empty database. Issues are flushed without the wait (set `timer.sleep` to hold them). */
 export function testEnv(vars: Partial<Env> = {}): TestEnv {
   resetIssues()
+  resetSqlTexts()
+  resetPrices()
   timer.sleep = async () => {}
   const sqlite = migratedDb()
   const streams = { LOGS: fakeStream(), SPANS: fakeStream(), METRICS: fakeStream() }
   const tail = fakeTail()
-  const env = { DB: d1(sqlite), ...streams, TAIL: tail, APP_URL: 'http://localhost:5299', EMAIL_FROM: 'test <t@example.com>', ADMIN_EMAIL: 'root@example.com', RESEND_API_KEY: '', CF_ACCOUNT_ID: 'acct', BASIN_BUCKET: 'bucket', BASIN_NAMESPACE: 'houston', BASIN_SQL_TOKEN: 'token', ...vars } as unknown as Env
-  return { sqlite, env, pending: [], streams, tail }
+  const data = fakeR2()
+  const env = { DB: d1(sqlite), ...streams, TAIL: tail, DATA: data, APP_URL: 'http://localhost:5299', EMAIL_FROM: 'test <t@example.com>', ADMIN_EMAIL: 'root@example.com', RESEND_API_KEY: '', CF_ACCOUNT_ID: 'acct', BASIN_BUCKET: 'bucket', BASIN_NAMESPACE: 'houston', BASIN_SQL_TOKEN: 'token', ...vars } as unknown as Env
+  return { sqlite, env, pending: [], streams, tail, data }
 }
 
 /** An OTLP exporter: raw requests to the Worker's fetch (so /v1 routing is covered), waiting for work after the response. */

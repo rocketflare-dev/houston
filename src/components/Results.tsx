@@ -11,7 +11,7 @@ import { SpanTypeIcon } from './SpanType'
 export type Row = Record<string, unknown>
 
 /** Row navigation: Up/Down move focus (and the selection, with `follow`), Enter/Space selects. */
-function onRowKey(e: React.KeyboardEvent<HTMLTableRowElement>, select: () => void, follow: boolean) {
+export function onRowKey(e: React.KeyboardEvent<HTMLTableRowElement>, select: () => void, follow: boolean) {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault()
     select()

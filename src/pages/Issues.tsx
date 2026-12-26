@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { assignSeries } from '../../shared/colors'
 import { formatAgo, formatCount, formatTime } from '../../shared/format'
 import { ANY_ENV, LIST_LIMIT_MAX, type IssuesResponse } from '../../shared/issues/api'
@@ -10,7 +10,7 @@ import { IssueAlerts } from '../components/IssueAlerts'
 import { IssueSpark, IssueStatusBadge, IssueTags } from '../components/IssueParts'
 import { PageBar, PageTitle, useRefreshControl, useTimeControl } from '../components/PageChrome'
 import { Service } from '../components/Results'
-import { Empty, ErrorState, Loading } from '../components/States'
+import { Empty, ErrorState, Loading, Notice } from '../components/States'
 import { rangeLabel } from '../components/TimeRangePicker'
 import { api, withProject } from '../lib/api'
 import { useGlobalRange } from '../lib/explorer'
@@ -184,13 +184,6 @@ const Seen = ({ at }: { at: number }) => (
   <td className="text-muted text-end font-mono whitespace-nowrap" title={formatTime(at, { date: true, millis: false })}>
     {formatAgo(at)}
   </td>
-)
-
-const Notice = ({ children }: { children: ReactNode }) => (
-  <p className="flex-none border-b border-base-300 bg-base-200 px-3 py-1.5 text-[12px]" role="status">
-    <span className="tone-warning font-semibold">Note: </span>
-    {children}
-  </p>
 )
 
 /** A link's value stays pickable when the project has no issue with it. */

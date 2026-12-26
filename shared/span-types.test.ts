@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CATEGORY_INFO, categoryBreakdown, coveredMs, SPAN_CATEGORIES, spanCategory, spanChips, spanSuffix, splitAttributes } from './span-types.ts'
+import { CATEGORY_INFO, categoryBreakdown, coveredMs, SPAN_CATEGORIES, spanCategory, spanChips, spanSql, spanSuffix, splitAttributes } from './span-types.ts'
 
 const span = (kind: string, attributes: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({ kind, name: 'x', attributes, ...extra })
 
@@ -53,9 +53,9 @@ describe('spanCategory', () => {
 })
 
 describe('spanSuffix', () => {
-  it('db: the query summary unless the name is it, the query text on hover', () => {
+  it('db: the query summary unless the name is it, and never the SQL', () => {
     const s = span('CLIENT', { 'db.system.name': 'postgresql', 'db.query.summary': 'SELECT families', 'db.query.text': 'select * from families' }, { name: 'SELECT families' })
-    expect(spanSuffix(s)).toEqual({ text: '', title: 'select * from families' })
+    expect(spanSuffix(s)).toEqual({ text: '' })
     expect(spanSuffix({ ...s, name: 'postgresql' }).text).toBe('SELECT families')
   })
 
@@ -67,6 +67,17 @@ describe('spanSuffix', () => {
   it('http: the route (when the name lacks it) and the status', () => {
     expect(spanSuffix(span('SERVER', {}, { name: 'GET', http_route: '/a/:id', http_status: 404 })).text).toBe('/a/:id 404')
     expect(spanSuffix(span('SERVER', {}, { name: 'GET /a/:id', http_route: '/a/:id', http_status: 200 })).text).toBe('200')
+  })
+})
+
+describe('spanSql', () => {
+  const hash = '0123456789abcdef0123456789abcdef'
+  it('the inline text, under either key, before the hash; else the hash; else nothing', () => {
+    expect(spanSql(span('CLIENT', { 'db.query.text': 'select 1', 'houston.db.query_hash': hash }))).toEqual({ text: 'select 1' })
+    expect(spanSql(span('CLIENT', { 'db.statement': 'select 2' }))).toEqual({ text: 'select 2' })
+    expect(spanSql(span('CLIENT', { 'houston.db.query_hash': hash }))).toEqual({ hash })
+    expect(spanSql(span('CLIENT', { 'houston.db.query_hash': 'nope' }))).toBeNull()
+    expect(spanSql(span('CLIENT'))).toBeNull()
   })
 })
 
@@ -88,6 +99,7 @@ describe('splitAttributes', () => {
     const { typed, rest } = splitAttributes(span('CLIENT', { 'db.system.name': 'pg', 'db.query.text': 'q', 'server.address': 'h', 'user.id': 'u' }))
     expect(typed.map(([k]) => k)).toEqual(['db.system.name', 'server.address'])
     expect(rest.map(([k]) => k)).toEqual(['user.id'])
+    expect(splitAttributes(span('CLIENT', { 'db.system': 'pg', 'db.statement': 'q', 'houston.db.query_hash': 'h' })).typed.map(([k]) => k)).toEqual(['db.system', 'houston.db.query_hash'])
   })
 
   it('internal spans have no typed group', () => {
