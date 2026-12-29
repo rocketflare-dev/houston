@@ -39,7 +39,10 @@ or by Google; either works.
 
 ### Connected apps
 
-AI clients can sign in to houston's MCP server (`https://<your houston>/mcp`) as you; you approve each one in the browser.
+AI clients can sign in to houston's MCP server (`https://<your houston>/mcp`) as you; you approve each one in the browser
+([mcp.md](mcp.md) says how to connect them). Its tools are this CLI's commands: `houston issues get` is `issues_get`, with the flags as
+arguments (`--all-projects` is `all_projects`) and the `--json` output as the answer. Row searches give 20 rows there, not 100. Commands about this
+machine, admin changes, `tail`, `notebooks ask`, `send` and `deploy` have no tool.
 
 ```sh
 houston connections list            # app, host, access, last use; ended ones stay for 30 days
@@ -429,10 +432,11 @@ repo).
 
 - The CLI is `cli/` (the `@rocketflare/houston` package, a workspace). `npm run build` bundles it, with the `shared/`
   code it uses, into `cli/dist/cli.js`. `node cli/dist/cli.js` runs it, and so does `npm run cli -- <args>`.
-- **Every API route ships with its CLI command in the same change.** `cli/src/routes.ts` maps each route (method + path,
+- **Every API route ships with its CLI command and its MCP tool in the same change.** `cli/src/routes.ts` maps each route (method + path,
   as Hono registers it) to its command. A few browser-only routes (OAuth, the magic-link, `login` confirm and app consent pages)
   are listed in `NO_COMMAND` with the reason. `cli/src/parity.test.ts` reads the real app's routes and fails on a route
-  that isn't mapped, an entry for a route that's gone, or a command that doesn't exist. `npm run cli:parity` runs the
+  that isn't mapped, an entry for a route that's gone, or a command that doesn't exist. `cli/src/tools.ts` maps each command to
+  its tool, or says why it has none, and the test also fails on a command, tool, flag or argument that only one side has. `npm run cli:parity` runs the
   same check in about 0.3 s, and the repo's Claude Code hook (`.claude/settings.json`) runs it after every edit
   under `worker/` or `cli/src/`.
 

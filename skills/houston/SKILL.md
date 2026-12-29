@@ -33,6 +33,13 @@ houston projects list --json
 houston projects use <slug>        # saved; or pass --project <slug> on any command, or set HOUSTON_PROJECT
 ```
 
+## CLI or MCP tools
+
+houston also has an MCP server, whose tools are these commands: `houston issues get` is `issues_get`, `--all-projects` is
+`all_projects`, and the answer is the `--json` output. If you have those tools, use them when the CLI isn't installed or
+signed in; everything below about windows, filters and what to ask first holds for them too. Use the CLI when it works and
+you want to pipe or save output, and for what has no tool: `tail`, `notebook ask`, `send`, `deploy`, and admin changes.
+
 ## Rules
 
 - Always pass `--json`. The output keeps a stable shape: the API's JSON. Errors go to stderr as JSON, with a non-zero

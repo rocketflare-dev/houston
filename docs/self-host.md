@@ -72,8 +72,19 @@ is stored all the same. Counts are per Cloudflare location. Their `namespace_id`
 Worker there uses them, give `deploy.jsonc` a `ratelimits` list of its own (it replaces the whole list; keep every
 name; an install that already has such a list must add `ISSUES_LIMIT` to it). Without a binding there is no limit and the Worker logs a warning.
 
-A fourth, `MCP_LIMIT` (`1004`), allows 120 requests a minute per client IP on the MCP server's token routes; `AUTH_LIMIT` also
-covers `/oauth/authorize`. A `ratelimits` list of your own must have it too.
+A fourth, `MCP_LIMIT` (`1004`), allows the MCP server's apps 120 tool calls a minute per connection or CLI token, and 120 requests a
+minute per client IP on its token routes; `AUTH_LIMIT` also covers `/oauth/authorize`. A `ratelimits` list of your own must have it
+too: without `MCP_LIMIT` the MCP server has no limit.
+
+## MCP server
+AI clients can connect at `<APP_URL>/mcp` ([mcp.md](mcp.md)). It needs no setup beyond migration 0017, and **it is on by
+default**, on a new install and on an upgraded one. Each person approves their own apps, which can do what that person can, except admin changes.
+- To turn it off for everyone: Settings > MCP server, or `houston mcp disable`. The switch is in D1, not in `deploy.jsonc`, so a
+  deploy doesn't change it.
+- Upgrading: run `npm run db:migrate:remote` before the deploy. Without 0017's tables no app can connect, and disabling or
+  deleting a user fails.
+- claude.ai, Claude Desktop and ChatGPT connect from their vendor's servers, so `APP_URL` must be a public https address. A
+  firewall or login proxy in front must let `/mcp`, `/oauth/*` and `/.well-known/*` through.
 
 ## Security headers
 Every response carries a strict Content-Security-Policy (no inline scripts, nothing loaded from another origin; images

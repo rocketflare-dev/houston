@@ -119,6 +119,12 @@ use the CLI.
 
 More: [docs/cli.md](docs/cli.md).
 
+## MCP server
+
+AI clients that can't run the CLI, such as claude.ai, Claude Desktop and ChatGPT, connect to `https://<your houston>/mcp`. Its tools are the CLI's
+commands, without the admin changes; each person approves their own apps, and an admin can turn it off. How to connect one:
+[docs/mcp.md](docs/mcp.md).
+
 ## What it costs
 
 A best guess, not a quote. houston runs on your Cloudflare account, so you pay Cloudflare's usage prices on the
@@ -187,6 +193,7 @@ bucket of your own and seeds them (`scripts/seed.ts`).
 - Sending data from your apps, and first monitors: [docs/sending-data.md](docs/sending-data.md)
 - The Workers client (`@rocketflare/houston-otel`: logs, request, SQL and AI spans): [otel/README.md](otel/README.md)
 - The CLI and the agent skill: [docs/cli.md](docs/cli.md)
+- Connecting AI clients over MCP: [docs/mcp.md](docs/mcp.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Licence

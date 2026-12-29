@@ -32,6 +32,7 @@ parity check loads it (elsewhere: `import type`).
 - The icons are files in `public/` on the install's own origin; a test holds them to the type and size stated.
 
 ## Tools
+The checklist for adding one, and how to describe it: `.claude/rules/mcp.md`.
 - The rule: a command and its tool ship together (`cli/src/tools.ts`: `COMMAND_TOOLS`, `NO_TOOL` with a reason, `CLI_ONLY_OPTIONS`;
   checked by `cli/src/parity.test.ts` and the edit hook). Named after the command, arguments after its flags in snake_case.
 - Same request, defaults and kept answer as the command's `--json`: put what they share in `shared/`, not in both. The one
