@@ -14,7 +14,10 @@ export const COMMAND_TOOLS: Record<string, string | readonly string[]> = {
 
   'issues list': 'issues_list',
   'issues get': 'issues_get',
-  'issues alerts': 'issues_alerts',
+  'issues resolve': 'issues_resolve',
+  'issues reopen': 'issues_reopen',
+  'issues ignore': 'issues_ignore',
+  'issues alerts': ['issues_alerts', 'issues_alerts_set'], // with a flag it changes the settings
 
   logs: 'logs',
   spans: 'spans',
@@ -28,6 +31,9 @@ export const COMMAND_TOOLS: Record<string, string | readonly string[]> = {
   'trace-errors': 'trace_errors',
   'saved list': 'saved_list',
   'saved run': 'saved_run',
+  'saved save': 'saved_save',
+  'saved update': 'saved_update',
+  'saved delete': 'saved_delete',
   ask: 'ask',
 
   'db candidates': 'db_candidates',
@@ -41,6 +47,11 @@ export const COMMAND_TOOLS: Record<string, string | readonly string[]> = {
   'monitors events': 'monitors_events',
   'monitors test': 'monitors_test',
   'monitors series': 'monitors_series',
+  'monitors create': 'monitors_create',
+  'monitors edit': 'monitors_edit',
+  'monitors delete': 'monitors_delete',
+  'monitors mute': 'monitors_mute',
+  'monitors unmute': 'monitors_unmute',
 
   'cube meta': 'cube_meta',
   'cube query': 'cube_query',
@@ -49,15 +60,21 @@ export const COMMAND_TOOLS: Record<string, string | readonly string[]> = {
 
   'dashboards list': 'dashboards_list',
   'dashboards get': 'dashboards_get',
+  'dashboards create': 'dashboards_create',
+  'dashboards update': 'dashboards_update',
+  'dashboards delete': 'dashboards_delete',
+  'dashboards reset': 'dashboards_reset',
   'notebooks list': 'notebooks_list',
   'notebooks get': 'notebooks_get',
+  'notebooks create': 'notebooks_create',
+  'notebooks update': 'notebooks_update',
+  'notebooks delete': 'notebooks_delete',
 }
 
 const MACHINE = 'about the CLI’s own machine or sign-in'
 const INGEST = 'needs an ingest key, not a user'
 const ADMIN = 'an admin write: left out by decision'
 const SELF = 'a connection shouldn’t manage connections or the server’s own switch'
-const NEXT = 'phase 4'
 
 /** Commands with no tool, and why. */
 export const NO_TOOL: Record<string, string> = {
@@ -100,25 +117,6 @@ export const NO_TOOL: Record<string, string> = {
   'mcp status': SELF,
   'mcp enable': SELF,
   'mcp disable': SELF,
-
-  'saved save': NEXT,
-  'saved update': NEXT,
-  'saved delete': NEXT,
-  'dashboards create': NEXT,
-  'dashboards update': NEXT,
-  'dashboards delete': NEXT,
-  'dashboards reset': NEXT,
-  'notebooks create': NEXT,
-  'notebooks update': NEXT,
-  'notebooks delete': NEXT,
-  'monitors create': NEXT,
-  'monitors edit': NEXT,
-  'monitors delete': NEXT,
-  'monitors mute': NEXT,
-  'monitors unmute': NEXT,
-  'issues resolve': NEXT,
-  'issues reopen': NEXT,
-  'issues ignore': NEXT,
 }
 
 /** Flags without a tool argument, and why: `--flag` on every command, or `<command> --flag` on one. */
@@ -127,10 +125,4 @@ export const CLI_ONLY_OPTIONS: Record<string, string> = {
   '--spec': 'reads a file or stdin; a tool takes the fields themselves',
   'dashboards get --config': 'only changes what a terminal shows; the tool’s answer has the config',
   'notebooks get --config': 'only changes what a terminal shows; the tool’s answer has the config',
-  'issues alerts --channel': NEXT,
-  'issues alerts --no-channel': NEXT,
-  'issues alerts --logs': NEXT,
-  'issues alerts --no-logs': NEXT,
-  'issues alerts --env': NEXT,
-  'issues alerts --all-envs': NEXT,
 }

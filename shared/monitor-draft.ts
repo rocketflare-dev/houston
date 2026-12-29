@@ -159,6 +159,7 @@ export type SpecArgs = {
   every?: string
   /** `none`: no reminders */
   renotify?: string
+  /** replaces the base's; none for an empty list */
   channel?: string[]
   enabled?: boolean
   disabled?: boolean
@@ -202,7 +203,7 @@ export function specFrom(args: readonly string[], o: SpecArgs, base?: PartialSpe
   if (o.every) s.intervalMs = pickMs('--every', o.every, INTERVALS)
   s.intervalMs ??= DEFAULT_INTERVAL_MS
   if (o.renotify !== undefined) s.renotifyMs = o.renotify === 'none' ? null : pickMs('--renotify', o.renotify, RENOTIFY)
-  if (o.channel?.length) s.channelIds = o.channel
+  if (o.channel) s.channelIds = o.channel
   const enabled = o.disabled ? false : o.enabled
   if (enabled !== undefined) s.enabled = enabled
   return s

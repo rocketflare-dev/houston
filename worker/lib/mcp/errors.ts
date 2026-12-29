@@ -36,6 +36,8 @@ export const forTools = (s: string) =>
 const HINTS: Record<string, string> = {
   project_required: 'Pass project; projects_list has the slugs.',
   timeout: 'Use a shorter window (since: 15m) or more filters.',
+  unknown_channel: 'channels_list has the ids.',
+  invalid_mute: 'At most 30d; leave for out to mute until unmuted.',
 }
 
 export function apiFailure(status: number, body: unknown, method: string, path: string): ToolApiError {

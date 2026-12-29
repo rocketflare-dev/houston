@@ -66,8 +66,9 @@ export function Consent() {
       </AuthFrame>
     )
 
-  const can: [IconName, string][] = [['search', 'Read telemetry, issues, monitors, dashboards and notebooks in every project']]
-  if (canWrite(r.scopes)) can.push(['bolt', 'Make changes: create, edit and delete monitors, dashboards, notebooks and saved queries, and triage issues'])
+  const can: [IconName, string][] = [['search', 'Read telemetry, issues, monitors, dashboards, notebooks and saved queries in every project']]
+  if (user?.isAdmin) can.push(['users', 'As you are an admin: list users, ingest keys (names and prefixes only) and notification channels'])
+  if (canWrite(r.scopes)) can.push(['bolt', 'Make changes: create, edit and delete monitors, dashboards, notebooks and saved queries, triage issues, and set where issue alerts go'])
   return (
     <AuthFrame>
       <h1 className="mb-1 text-center text-lg font-semibold tracking-tight break-words">Connect “{r.clientName}” to houston?</h1>

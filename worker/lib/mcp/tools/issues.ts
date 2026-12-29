@@ -1,6 +1,20 @@
-// Issues (errors, grouped): list, get, and where a project's alerts go.
-import { ISSUE_STATUSES, issuesQuery, issueWindow, LIST_LIMIT } from '../../../../shared/issues/api'
-import { allProjectsArg, enc, number, projectArg, projectOf, projectsOf, text, tool, windowArgs } from '../tool'
+// Issues (errors, grouped): list, get, triage, and where a project's alerts go. `issues alerts` is two tools: reading the
+// settings, and changing them.
+import { alertsFrom, changesAlerts, ISSUE_STATUSES, issuesQuery, issueWindow, LIST_LIMIT, type IssueAlertsResponse, type IssueStatus } from '../../../../shared/issues/api'
+import { ToolError } from '../errors'
+import { allProjectsArg, enc, flag, number, ON_REQUEST, projectArg, projectOf, projectsOf, strings, text, tool, windowArgs } from '../tool'
+
+/** Undone by another of them, so not destructive. */
+const triage = (name: string, title: string, status: IssueStatus, does: string) =>
+  tool({
+    name,
+    title,
+    description: `${does} ${ON_REQUEST}`,
+    input: { id: text('from issues_list or overview'), ...projectArg },
+    writes: true,
+    idempotent: true,
+    run: (api, a) => api.request('PATCH', `/api/issues/${enc(a.id)}`, { query: { project: projectOf(a) }, body: { status } }),
+  })
 
 export const issueTools = [
   tool({
@@ -35,5 +49,31 @@ export const issueTools = [
     input: { ...projectArg },
     writes: false,
     run: (api, a) => api.request('GET', '/api/issue-alerts', { query: { project: projectOf(a) } }),
+  }),
+  triage('issues_resolve', 'Resolve an issue', 'resolved', 'Marks an issue fixed. It reopens as regressed when it is seen in a version it wasn’t seen in before.'),
+  triage('issues_reopen', 'Reopen an issue', 'open', 'Puts a resolved or ignored issue back to open.'),
+  triage('issues_ignore', 'Ignore an issue', 'ignored', 'Ignores an issue: it never reopens or alerts, but is still counted. issues_reopen undoes it.'),
+  tool({
+    name: 'issues_alerts_set',
+    title: 'Set issue alerts',
+    description: `Changes where a project’s issue alerts are sent, and for which issues. Only the arguments given change; channel replaces the whole list, so read issues_alerts first. ${ON_REQUEST}`,
+    input: {
+      ...projectArg,
+      channel: strings('channel ids, from channels_list, replacing the current ones; [] for none, which turns alerts off').optional(),
+      logs: flag('new error logs without an exception too (false: new exceptions only)').optional(),
+      env: text('only this environment').optional(),
+      all_envs: flag('every environment, instead of env').optional(),
+    },
+    writes: true,
+    destructive: true,
+    idempotent: true,
+    run: async (api, a) => {
+      const query = { project: projectOf(a) }
+      // all_envs: false says nothing: which one is env's to say
+      const change = { channel: a.channel, logs: a.logs, env: a.env, allEnvs: a.all_envs || undefined }
+      if (!changesAlerts(change)) throw new ToolError('invalid_arguments', 'Nothing to change.', 'Give channel, logs, env or all_envs; issues_alerts reads the settings.')
+      const now = await api.request<IssueAlertsResponse>('GET', '/api/issue-alerts', { query })
+      return api.request('PUT', '/api/issue-alerts', { query, body: alertsFrom(now.alerts, change) })
+    },
   }),
 ]

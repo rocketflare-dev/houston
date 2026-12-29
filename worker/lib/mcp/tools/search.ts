@@ -1,12 +1,13 @@
-// Search: logs, spans, events, count, agg, histogram, facets, services, trace, trace_errors, saved_list, saved_run, ask.
+// Search: logs, spans, events, count, agg, histogram, facets, services, trace, trace_errors, saved_list, saved_run, saved_save, saved_update,
+// saved_delete, ask.
 import type { QueryInput } from '../../../../shared/query/ast'
 import { cliCommand, parseFieldList, parseTimeRange } from '../../../../shared/query/cli-filters'
-import { aggFrom, askBody, checked, eventArgs, EVENTS_SINCE, findSaved, histogramFrom, LOOKBACK, pickRows, rowsFrom, signalOf, stateFrom, traceErrorsBody, traceParams, windowParams, withLimit, withWindow, type QueryArgs } from '../../../../shared/query/cli-query'
+import { aggFrom, askBody, checked, eventArgs, EVENTS_SINCE, findSaved, histogramFrom, LOOKBACK, pickRows, rowsFrom, savedPatch, savedQuery, signalOf, stateFrom, traceErrorsBody, traceParams, windowParams, withLimit, withWindow, type QueryArgs } from '../../../../shared/query/cli-query'
 import type { RowsResponse, TraceResponse } from '../../../../shared/query/responses'
 import type { ExplorerSignal } from '../../../../shared/query/url'
 import type { Api } from '../api'
 import { ToolApiError, ToolError } from '../errors'
-import { commas, enc, filtersArg, flag, number, projectArg, projectOf, searchArg, signalArg, strings, text, tool, windowArgs } from '../tool'
+import { commas, enc, filtersArg, flag, number, ON_REQUEST, projectArg, projectOf, searchArg, signalArg, strings, text, tool, windowArgs } from '../tool'
 
 /** Rows a search gives unless asked for more. The CLI gives 100: here every row lands in a model's context. */
 export const ROWS_LIMIT = 20
@@ -30,6 +31,14 @@ const savedList = (api: Api, project: string) => api.request<{ queries: Saved[] 
 const limitArg = (def: number) => ({ limit: number(`rows (default ${def}, at most 1000)`).optional() })
 const fieldsArg = { fields: commas('only these fields of each row, e.g. ts,service,body,attr.user.id').optional() }
 const rowArgs = { ...projectArg, ...filtersArg, ...searchArg, ...windowArgs('15m'), ...limitArg(ROWS_LIMIT), ...fieldsArg }
+/** The query a saved one holds, besides its signal and filters. */
+const savedQueryArgs = {
+  ...searchArg,
+  ...windowArgs('15m'),
+  agg: text('save an aggregate instead of rows, as agg’s fn: p95:duration_ns').optional(),
+  by: commas('with agg: group by up to 3 fields').optional(),
+  limit: number('rows or groups it gives (default 100, at most 1000)').optional(),
+}
 const groupBy = { by: commas('group by up to 3 fields, e.g. service,http_route').optional() }
 
 export const searchTools = [
@@ -170,6 +179,39 @@ export const searchTools = [
       const limit = a.limit ?? (s.query.agg ? undefined : String(Math.min(s.query.limit ?? ROWS_LIMIT, ROWS_LIMIT)))
       return runQuery(api, project, withLimit(s.query, { limit }), parseFieldList(s.query.signal, a.fields))
     },
+  }),
+  tool({
+    name: 'saved_save',
+    title: 'Save a query',
+    description: `Saves a query under a name in a project. Give the window as since, so that it counts back from whenever it is run. Run it with logs, spans or agg first. ${ON_REQUEST}`,
+    input: { name: text('its name'), signal: text('logs or spans'), ...projectArg, ...filtersArg, ...savedQueryArgs },
+    writes: true,
+    run: (api, a) => api.request('POST', '/api/saved-queries', { query: { project: projectOf(a) }, body: { name: a.name, query: savedQuery(a.signal, a.filters ?? [], a) } }),
+  }),
+  tool({
+    name: 'saved_update',
+    title: 'Change a saved query',
+    description: `Renames a saved query (name), or replaces its query: then signal is required, and the query is built from these arguments alone, keeping nothing of the old one. ${ON_REQUEST}`,
+    input: { id: text('from saved_list'), ...projectArg, name: text('new name').optional(), signal: text('logs or spans: replaces the query').optional(), ...filtersArg, ...savedQueryArgs },
+    writes: true,
+    destructive: true,
+    idempotent: true,
+    run: async (api, a) => {
+      // the command drops these without a word; a model would take the answer for a change made
+      const { id, project: _, name: __, signal, ...query } = a
+      if (!signal && Object.values(query).some((v) => v !== undefined)) throw new ToolError('invalid_arguments', 'A new query needs signal.', 'Give signal (logs or spans) with the whole new query.')
+      return api.request('PATCH', `/api/saved-queries/${enc(id)}`, { query: { project: projectOf(a) }, body: savedPatch(a.filters ?? [], a) })
+    },
+  }),
+  tool({
+    name: 'saved_delete',
+    title: 'Delete a saved query',
+    description: `Deletes a saved query for good. ${ON_REQUEST}`,
+    input: { id: text('from saved_list'), ...projectArg },
+    writes: true,
+    destructive: true,
+    idempotent: true,
+    run: (api, a) => api.request('DELETE', `/api/saved-queries/${enc(a.id)}`, { query: { project: projectOf(a) } }),
   }),
   tool({
     name: 'ask',

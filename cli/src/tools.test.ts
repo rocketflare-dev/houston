@@ -71,6 +71,9 @@ const issues = { issues: [], truncated: false, filters: { status: 'open', servic
 const query = { measures: ['Logs.count'], dimensions: ['Logs.service'] }
 const savedRows = { id: 's1', name: 'Slow', query: { signal: 'spans', timeRange: { last: '1h' }, filters: [], limit: 500 } }
 const shop = ['--project', 'shop']
+/** What a saved monitor has that an edit must keep, and what it must not send back. */
+const kept = { id: MONITOR, groupBy: 'service', recovery: 0.5, renotifyMs: 3_600_000, channelIds: ['c1'], filters: [{ field: 'env', op: 'eq', value: 'production' }], search: 'boom', mutedUntil: 5, status: { state: 'ok' } }
+const alerts = { alerts: { channelIds: ['c1'], includeLogs: true, env: 'production' } }
 
 type Case = [argv: string[], tool: string, args: Record<string, unknown>, answers: unknown]
 const cases: Case[] = [
@@ -109,6 +112,40 @@ const cases: Case[] = [
   [['cube', 'explain', JSON.stringify(query)], 'cube_explain', { query }, { raw: 'plan' }],
   [['dashboards', 'list', '--mine', ...shop], 'dashboards_list', { project: 'shop', mine: true }, { mine: [], others: [] }],
   [['notebooks', 'list', '--cross'], 'notebooks_list', { cross: true }, { mine: [], others: [] }],
+
+  [['saved', 'save', '5xx', 'spans', 'http_status>=500', '--since', '1h', ...shop], 'saved_save', { project: 'shop', name: '5xx', signal: 'spans', filters: ['http_status>=500'], since: '1h' }, { query: savedRows }],
+  [['saved', 'update', 's1', '--name', 'Slower', ...shop], 'saved_update', { project: 'shop', id: 's1', name: 'Slower' }, { query: savedRows }],
+  [
+    ['saved', 'update', 's1', 'kind=SERVER', '--signal', 'spans', '--agg', 'p95:duration_ns', '--by', 'service', '--limit', '5', ...shop],
+    'saved_update',
+    { project: 'shop', id: 's1', signal: 'spans', filters: ['kind=SERVER'], agg: 'p95:duration_ns', by: ['service'], limit: 5 },
+    { query: savedRows },
+  ],
+  [['saved', 'delete', 's1', ...shop], 'saved_delete', { project: 'shop', id: 's1' }, { ok: true }],
+  [['dashboards', 'create', '--name', 'New', '--config', '{"portlets":[]}'], 'dashboards_create', { name: 'New', config: { portlets: [] } }, { dashboard: {} }],
+  [['dashboards', 'create', '--name', 'New', ...shop], 'dashboards_create', { name: 'New', project: 'shop' }, { dashboard: {} }],
+  [['dashboards', 'update', 'd1', '--description', 'x', '--config', '{"portlets":[]}', '--cross'], 'dashboards_update', { id: 'd1', description: 'x', config: '{"portlets":[]}', cross: true }, { dashboard: {} }],
+  [['dashboards', 'reset', 'overview'], 'dashboards_reset', { id: 'overview' }, { dashboard: {} }],
+  [['notebooks', 'update', 'n1', '--name', 'x', ...shop], 'notebooks_update', { id: 'n1', name: 'x', project: 'shop' }, { notebook: {} }],
+  [['notebooks', 'delete', 'n1'], 'notebooks_delete', { id: 'n1' }, { ok: true }],
+  [
+    ['monitors', 'create', 'service=api', '--name', 'New', '--threshold', '3', '--op', '<', '--recovery', '4', '--renotify', '1h', '--channel', 'c1', 'c2', '--disabled', ...shop],
+    'monitors_create',
+    { project: 'shop', filters: ['service=api'], name: 'New', threshold: 3, op: '<', recovery: 4, renotify: '1h', channel: ['c1', 'c2'], disabled: true },
+    { monitor: { ...spec, id: MONITOR } },
+  ],
+  [['monitors', 'edit', MONITOR, '--threshold', '7', '--search', '', ...shop], 'monitors_edit', { project: 'shop', id: MONITOR, threshold: 7, search: '' }, { monitor: { ...spec, ...kept } }],
+  [['monitors', 'edit', MONITOR, 'service=web', '--channel', 'c2', '--window', '1h', ...shop], 'monitors_edit', { project: 'shop', id: MONITOR, filters: ['service=web'], channel: ['c2'], window: '1h' }, { monitor: { ...spec, ...kept } }],
+  [['monitors', 'delete', MONITOR, ...shop], 'monitors_delete', { project: 'shop', id: MONITOR }, { ok: true }],
+  [['monitors', 'mute', MONITOR, '--for', '2h', ...shop], 'monitors_mute', { project: 'shop', id: MONITOR, for: '2h' }, { monitor: { ...spec, mutedUntil: 1 } }],
+  [['monitors', 'mute', MONITOR, ...shop], 'monitors_mute', { project: 'shop', id: MONITOR }, { monitor: { ...spec, mutedUntil: 1 } }],
+  [['monitors', 'unmute', MONITOR, ...shop], 'monitors_unmute', { project: 'shop', id: MONITOR }, { monitor: { ...spec, mutedUntil: null } }],
+  [['issues', 'resolve', TRACE, ...shop], 'issues_resolve', { project: 'shop', id: TRACE }, { issue: { title: 'x' } }],
+  [['issues', 'reopen', TRACE, ...shop], 'issues_reopen', { project: 'shop', id: TRACE }, { issue: { title: 'x' } }],
+  [['issues', 'ignore', TRACE, ...shop], 'issues_ignore', { project: 'shop', id: TRACE }, { issue: { title: 'x' } }],
+  [['issues', 'alerts', '--no-channel', ...shop], 'issues_alerts_set', { project: 'shop', channel: [] }, alerts],
+  [['issues', 'alerts', '--channel', 'c2', '--no-logs', ...shop], 'issues_alerts_set', { project: 'shop', channel: ['c2'], logs: false }, alerts],
+  [['issues', 'alerts', '--all-envs', ...shop], 'issues_alerts_set', { project: 'shop', all_envs: true }, alerts],
 ]
 
 describe('a command and its tool', () => {

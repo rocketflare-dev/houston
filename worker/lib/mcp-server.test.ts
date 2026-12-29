@@ -1,16 +1,15 @@
 // The MCP server end to end: /mcp through the Worker's own fetch, its tools on the real API and migrations, Basin faked
 // at fetch and Workers AI at the binding.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { z } from 'zod'
 import { createToken } from './cli-tokens'
 import { randomToken, sha256Hex } from './auth-utils'
-import { RESULT_MAX } from './mcp/server'
+import { annotationsOf, RESULT_MAX } from './mcp/server'
 import { ACCESS_TTL, GRANT_IDLE, setMcpEnabled } from './mcp/store'
-import { tool, type Tool } from './mcp/tool'
+import { tool } from './mcp/tool'
 import { TOOLS } from './mcp/tools'
 import { MAX_BODY } from '../mcp'
 import { SECURITY_HEADERS } from './security-headers'
-import { addUser, fakeBasin, signedIn, testEnv, visitor, type TestEnv } from './test-app'
+import { addUser, fakeBasin, testEnv, visitor, type TestEnv } from './test-app'
 
 const SITE = 'http://localhost:5299'
 const RESOURCE = `${SITE}/mcp`
@@ -239,10 +238,6 @@ describe('the in-process sign-in', () => {
 
 describe('the tools a caller has', () => {
   const ADMIN = ['keys_list', 'users_list']
-  const written = vi.fn(async () => ({ ok: true }))
-  const write: Tool = tool({ name: 'stand_in_write', title: 'Write', description: 'Writes.', input: { id: z.string() }, writes: true, destructive: true, run: written })
-  beforeEach(() => void (written.mockClear(), TOOLS.push(write)))
-  afterEach(() => void TOOLS.splice(TOOLS.indexOf(write), 1))
 
   it('hides admin tools from everyone else, and refuses them', async () => {
     const mine = (await list(cli)).map((x) => x.name)
@@ -259,24 +254,15 @@ describe('the tools a caller has', () => {
     expect(all.json()).toMatchObject({ error: 'not_found' })
   })
 
-  it('shows a read-only connection the write tools, and asks for more when it calls one', async () => {
-    const reader = await connect('mcp:read')
-    expect((await list(reader)).find((x) => x.name === write.name)?.annotations).toEqual({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false })
-    const res = await post(reader, message('tools/call', { name: write.name, arguments: { id: 'x' } }))
-    expect(res.status).toBe(403)
-    const challenge = res.headers.get('www-authenticate')!
-    for (const part of ['error="insufficient_scope"', 'mcp:read mcp:write', `${SITE}/.well-known/oauth-protected-resource/mcp`]) expect(challenge).toContain(part)
-    expect(written).not.toHaveBeenCalled()
-    expect((await call(reader, 'whoami')).error).toBe(false)
-    for (const token of [cli, await connect('mcp:read mcp:write', 'u1', 'g2')]) expect((await call(token, write.name, { id: 'x' })).error).toBe(false)
-    expect(written).toHaveBeenCalledTimes(2)
-  })
-
   it('all have a title, a description, a strict schema and a hint', async () => {
     for (const x of await list(await adminToken())) {
       expect(x.title && x.description, x.name).toBeTruthy()
       expect(x.inputSchema.additionalProperties, x.name).toBe(false)
-      if (x.name !== write.name) expect(x.annotations, x.name).toEqual({ readOnlyHint: true, openWorldHint: false })
+      const t = TOOLS.find((y) => y.name === x.name)!
+      expect(x.annotations, x.name).toEqual(annotationsOf(t))
+      expect(x.annotations.readOnlyHint, x.name).toBe(!t.writes)
+      // a hint that says nothing on a tool that only reads is a mistake in one or the other
+      if (!t.writes) expect(t.destructive || t.idempotent, x.name).toBeFalsy()
     }
   })
 })
@@ -351,6 +337,20 @@ describe('a call', () => {
   })
 })
 
+/** One of everything a tool can name. */
+function seed() {
+  const run = (sql: string, ...v: (string | number)[]) => t.sqlite.prepare(sql).run(...v)
+  run("INSERT INTO issues (id, project_id, service, env, kind, title, fingerprint_version, status, first_seen, last_seen, message) VALUES (?, 'p1', 'api', 'production', 'log', 'Boom', 1, 'open', ?, ?, 'boom')", ISSUE, NOW - 1000, NOW - 1000)
+  run("INSERT INTO monitors (id, project_id, name, query_json, agg_fn, op, threshold, window_ms, interval_ms, enabled, created_at, updated_at) VALUES (?, 'p1', 'm', '{\"signal\":\"logs\",\"filters\":[]}', 'count', 'gt', 5, 300000, 300000, 1, 0, 0)", MONITOR)
+  run("INSERT INTO monitor_state (monitor_id, state, since, next_eval_at) VALUES (?, 'ok', 0, 0)", MONITOR)
+  run(`INSERT INTO channels (id, name, kind, config_json, created_at, updated_at) VALUES ('c1', 'Mail', 'email', '{"kind":"email","to":["a@example.com"]}', 0, 0)`)
+  run("INSERT INTO monitor_channels (monitor_id, channel_id) VALUES (?, 'c1')", MONITOR)
+  run(`INSERT INTO saved_queries (id, project_id, name, query_json, created_at, updated_at) VALUES ('s1', 'p1', 'Errors', '{"signal":"logs","timeRange":{"last":"1h"},"filters":[],"limit":100}', 0, 0)`)
+  run("INSERT INTO dashboards (id, name, config_json, created_at, updated_at) VALUES ('d1', 'D', '{\"portlets\":[]}', 0, 0)")
+  run("INSERT INTO dashboards (id, name, config_json, builtin, created_at, updated_at) VALUES ('b1', 'Changed', '{\"portlets\":[]}', 'overview', 0, 0)")
+  run("INSERT INTO notebooks (id, name, config_json, created_at, updated_at) VALUES ('n1', 'N', '{\"blocks\":[],\"messages\":[]}', 0, 0)")
+}
+
 describe('every read tool', () => {
   const at = { project: 'shop' }
   const spec = { ...at, agg: 'count', threshold: 5 }
@@ -400,10 +400,7 @@ describe('every read tool', () => {
   }
 
   beforeEach(() => {
-    const run = (sql: string, ...v: (string | number)[]) => t.sqlite.prepare(sql).run(...v)
-    run("INSERT INTO issues (id, project_id, service, env, kind, title, fingerprint_version, status, first_seen, last_seen, message) VALUES (?, 'p1', 'api', 'production', 'log', 'Boom', 1, 'open', ?, ?, 'boom')", ISSUE, NOW - 1000, NOW - 1000)
-    run("INSERT INTO monitors (id, project_id, name, query_json, agg_fn, op, threshold, window_ms, interval_ms, enabled, created_at, updated_at) VALUES (?, 'p1', 'm', '{\"signal\":\"logs\",\"filters\":[]}', 'count', 'gt', 5, 300000, 300000, 1, 0, 0)", MONITOR)
-    run("INSERT INTO monitor_state (monitor_id, state, since, next_eval_at) VALUES (?, 'ok', 0, 0)", MONITOR)
+    seed()
     t.data.objects.set(`sql/p1/${HASH}`, 'SELECT ?')
     t.env.AI = { run: async () => ({ response: { query: { signal: 'logs', timeRange: { last: '1h' }, filters: [] }, explanation: 'x' } }) } as never
   })
@@ -413,11 +410,131 @@ describe('every read tool', () => {
   })
 
   it.each(Object.entries(calls))('%s', async (name, [args, has]) => {
-    if (name === 'saved_run') await (await signedIn(t, 'u2', 'b@example.com'))('/saved-queries?project=shop', { body: { name: 'Errors', query: { signal: 'logs', timeRange: { last: '1h' }, filters: [] } }, headers: { origin: SITE } })
-    if (name === 'notebooks_get') t.sqlite.prepare("INSERT INTO notebooks (id, name, config_json, created_at, updated_at) VALUES ('n1', 'N', '{\"blocks\":[],\"messages\":[]}', 0, 0)").run()
-    if (name === 'dashboards_get') await call(cli, 'dashboards_list')
     const r = await call(await adminToken(), name, args)
     expect(r.error, r.text).toBe(false)
     expect(r.json()).toHaveProperty(has)
+  })
+})
+
+describe('every write tool', () => {
+  const at = { project: 'shop' }
+  const issue = { ...at, id: ISSUE }
+  const monitor = { ...at, id: MONITOR }
+  const saved = { ...at, id: 's1' }
+  const portlets = [{ id: 'x', title: 'X', w: 1, h: 1, x: 0, y: 0 }]
+  const statusOf = 'SELECT status FROM issues'
+  const nameOf = (table: string, id: string) => `SELECT name FROM ${table} WHERE id = '${id}'`
+  /** name → arguments, what to read before and after, and what it is then (it was not that before) */
+  const calls: Record<string, [args: Record<string, unknown>, sql: string, after: unknown]> = {
+    issues_resolve: [issue, statusOf, { status: 'resolved' }],
+    issues_reopen: [issue, statusOf, { status: 'open' }],
+    issues_ignore: [issue, statusOf, { status: 'ignored' }],
+    issues_alerts_set: [{ ...at, channel: ['c1'], logs: true }, 'SELECT c.channel_id, a.include_logs FROM issue_alerts a JOIN issue_channels c USING (project_id)', { channel_id: 'c1', include_logs: 1 }],
+    saved_save: [{ ...at, name: 'New', signal: 'spans', filters: ['service=api'] }, "SELECT project_id, created_by FROM saved_queries WHERE name = 'New'", { project_id: 'p1', created_by: 'u1' }],
+    saved_update: [{ ...saved, name: 'Renamed' }, nameOf('saved_queries', 's1'), { name: 'Renamed' }],
+    saved_delete: [saved, nameOf('saved_queries', 's1'), undefined],
+    monitors_create: [{ ...at, name: 'New', threshold: 3, channel: 'c1' }, "SELECT m.threshold, m.created_by, c.channel_id FROM monitors m JOIN monitor_channels c ON c.monitor_id = m.id WHERE m.name = 'New'", { threshold: 3, created_by: 'u1', channel_id: 'c1' }],
+    monitors_edit: [{ ...monitor, threshold: 9 }, 'SELECT name, threshold FROM monitors', { name: 'm', threshold: 9 }],
+    monitors_delete: [monitor, 'SELECT id FROM monitors', undefined],
+    monitors_mute: [{ ...monitor, for: '2h' }, 'SELECT muted_until FROM monitors', { muted_until: NOW + 7_200_000 }],
+    monitors_unmute: [monitor, 'SELECT muted_until FROM monitors', { muted_until: null }],
+    dashboards_create: [{ ...at, name: 'New', config: { portlets } }, "SELECT project_id, created_by FROM dashboards WHERE name = 'New'", { project_id: 'p1', created_by: 'u1' }],
+    dashboards_update: [{ id: 'd1', project: 'shop' }, "SELECT name, project_id FROM dashboards WHERE id = 'd1'", { name: 'D', project_id: 'p1' }],
+    dashboards_delete: [{ id: 'd1' }, nameOf('dashboards', 'd1'), undefined],
+    dashboards_reset: [{ id: 'overview' }, "SELECT name <> 'Changed' AS reset FROM dashboards WHERE id = 'b1'", { reset: 1 }],
+    notebooks_create: [{ name: 'New' }, "SELECT project_id, created_by FROM notebooks WHERE name = 'New'", { project_id: null, created_by: 'u1' }],
+    notebooks_update: [{ id: 'n1', description: 'About' }, 'SELECT name, description FROM notebooks', { name: 'N', description: 'About' }],
+    notebooks_delete: [{ id: 'n1' }, 'SELECT id FROM notebooks', undefined],
+  }
+  /** What has to be so first, for the call to change anything. */
+  const before: Record<string, string> = {
+    issues_reopen: "UPDATE issues SET status = 'ignored'",
+    monitors_unmute: 'UPDATE monitors SET muted_until = 9e15',
+  }
+  const written = TOOLS.filter((x) => x.writes).map((x) => x.name)
+  const read = (sql: string) => {
+    const row = t.sqlite.prepare(sql).get()
+    return row && { ...(row as object) }
+  }
+  /** Every row there is, but for who is calling (when each was last seen). */
+  const everything = () => {
+    const tables = (t.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'mcp%' AND name NOT LIKE 'sqlite%' AND name NOT IN ('users', 'cli_tokens')").all() as { name: string }[]).map((x) => x.name)
+    return tables.map((name) => [name, t.sqlite.prepare(`SELECT * FROM ${name}`).all()])
+  }
+  beforeEach(seed)
+
+  it('has a call here', () => {
+    expect(Object.keys(calls).sort()).toEqual([...written].sort())
+  })
+
+  it.each(Object.entries(calls))('%s changes it, for a connection that may write', async (name, [args, sql, after]) => {
+    if (before[name]) t.sqlite.prepare(before[name]).run()
+    expect(read(sql)).not.toEqual(after)
+    const r = await call(await connect(), name, args)
+    expect(r.error, r.text).toBe(false)
+    expect(read(sql)).toEqual(after)
+  })
+
+  it.each(written)('%s is listed for a read-only connection, but refused with nothing written', async (name) => {
+    const reader = await connect('mcp:read')
+    expect((await list(reader)).map((x) => x.name)).toContain(name)
+    await Promise.all(t.pending.splice(0))
+    const was = everything()
+    const res = await post(reader, message('tools/call', { name, arguments: calls[name]?.[0] ?? {} }))
+    expect(res.status).toBe(403)
+    const challenge = res.headers.get('www-authenticate')!
+    for (const part of ['error="insufficient_scope"', 'mcp:read mcp:write', `${SITE}/.well-known/oauth-protected-resource/mcp`]) expect(challenge).toContain(part)
+    await Promise.all(t.pending.splice(0))
+    expect(everything()).toEqual(was)
+    expect((await call(reader, 'whoami')).error).toBe(false)
+  })
+
+  it('takes a CLI token', async () => {
+    expect((await call(cli, 'issues_resolve', issue)).json().issue).toMatchObject({ status: 'resolved' })
+    expect(read('SELECT resolved_by FROM issues')).toEqual({ resolved_by: 'u1' })
+  })
+
+  it('refuses a change of nothing, and arguments that would be dropped', async () => {
+    const was = everything()
+    for (const [name, args] of [
+      ['issues_alerts_set', at],
+      ['issues_alerts_set', { ...at, all_envs: false }],
+      ['issues_alerts_set', { ...at, env: 'production', all_envs: true }],
+      ['dashboards_update', { id: 'd1' }],
+      ['dashboards_update', { id: 'd1', project: 'shop', cross: true }],
+      ['dashboards_update', { id: 'd1', config: [] }],
+      ['notebooks_update', { id: 'n1', cross: false }],
+      ['saved_update', saved],
+      ['saved_update', { ...saved, name: 'x', filters: ['service=api'] }],
+      ['monitors_create', { ...at, threshold: 1 }],
+      ['monitors_mute', { ...monitor, for: 'soon' }],
+    ] as const) {
+      const r = await call(cli, name, args)
+      expect(r.json().error, `${name} ${r.text}`).toBe('invalid_arguments')
+      expect(r.text).not.toMatch(/--[a-z]|houston /)
+    }
+    expect(everything()).toEqual(was)
+  })
+
+  it('passes on what the API refuses, with where to look', async () => {
+    expect((await call(cli, 'monitors_create', { ...at, name: 'x', threshold: 1, channel: ['nope'] })).json()).toMatchObject({ error: 'unknown_channel', hint: expect.stringContaining('channels_list') })
+    expect((await call(cli, 'dashboards_delete', { id: 'b1' })).json()).toMatchObject({ error: 'builtin', hint: expect.stringContaining('dashboards_reset') })
+    expect((await call(cli, 'monitors_mute', { ...monitor, for: '90d' })).json()).toMatchObject({ error: 'invalid_mute' })
+    for (const [name, args] of [['monitors_edit', { ...at, id: 'gone', threshold: 1 }], ['issues_ignore', { ...at, id: 'gone' }], ['saved_delete', { ...at, id: 'gone' }]] as const) expect((await call(cli, name, args)).json(), name).toMatchObject({ error: 'not_found' })
+  })
+
+  it('empties a monitor’s lists for [], and leaves them when they aren’t given', async () => {
+    const edit = async (args: object) => (await call(cli, 'monitors_edit', { ...monitor, ...args })).json().monitor as { filters: unknown[]; channelIds: string[] }
+    expect(await edit({ filters: ['service=api'] })).toMatchObject({ filters: [{}], channelIds: ['c1'] })
+    expect(await edit({ channel: [] })).toMatchObject({ filters: [{}], channelIds: [] })
+    expect(await edit({ filters: [] })).toMatchObject({ filters: [] })
+  })
+
+  it('turns issue alerts off for no channels, and keeps the channels when they aren’t given', async () => {
+    const set = async (args: object) => (await call(cli, 'issues_alerts_set', { ...at, ...args })).json().alerts
+    expect(await set({ channel: ['c1'], env: 'production' })).toEqual({ channelIds: ['c1'], includeLogs: false, env: 'production' })
+    expect(await set({ logs: true })).toEqual({ channelIds: ['c1'], includeLogs: true, env: 'production' })
+    expect(await set({ all_envs: true })).toEqual({ channelIds: ['c1'], includeLogs: true, env: null })
+    expect(await set({ channel: [] })).toEqual({ channelIds: [], includeLogs: true, env: null })
   })
 })

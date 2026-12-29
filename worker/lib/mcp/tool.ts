@@ -27,6 +27,9 @@ export type Tool = {
 
 export const tool = <S extends z.ZodRawShape>(t: Omit<Tool, 'input' | 'run'> & { input: S; run(api: Api, args: z.output<z.ZodObject<S>>): Promise<unknown> }): Tool => ({ ...t, input: z.strictObject(t.input) }) as Tool
 
+/** Ends every write's description. */
+export const ON_REQUEST = 'The whole team shares this: only when the user asked for it.'
+
 // --- arguments: what the shared code takes is text, as typed in a shell; a model may send numbers and arrays ---
 
 const orNumber = (v: unknown) => (typeof v === 'number' ? String(v) : v)

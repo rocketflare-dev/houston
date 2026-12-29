@@ -1,7 +1,9 @@
-// Monitors: list, get, events, test, series. A test stores nothing and notifies nobody, of a saved monitor or not.
-import { EVENTS_LIMIT, isMonitorId, SERIES_DEFAULT_HOURS, seriesSpec, testSpec } from '../../../../shared/monitor-draft'
+// Monitors: list, get, events, test, series, create, edit, delete, mute, unmute. A test stores nothing and notifies
+// nobody, of a saved monitor or not.
+import { EVENTS_LIMIT, isMonitorId, muteBody, newSpec, SERIES_DEFAULT_HOURS, seriesSpec, specFrom, specOf, testSpec } from '../../../../shared/monitor-draft'
+import type { MonitorSpecInput } from '../../../../shared/monitors'
 import { ToolError } from '../errors'
-import { allProjectsArg, enc, filtersArg, flag, number, projectArg, projectOf, projectsOf, strings, text, tool } from '../tool'
+import { allProjectsArg, enc, filtersArg, flag, number, ON_REQUEST, projectArg, projectOf, projectsOf, strings, text, tool } from '../tool'
 
 /** A monitor's spec, field by field. */
 export const specArgs = {
@@ -21,6 +23,7 @@ export const specArgs = {
   enabled: flag('evaluate it').optional(),
   disabled: flag('don’t evaluate it').optional(),
 }
+const monitorId = { id: text('from monitors_list or overview'), ...projectArg }
 const savedId = { id: text('a saved monitor (monitors_list); the spec’s arguments are then ignored').optional() }
 
 /** The saved monitor asked about, or null for a spec. */
@@ -43,7 +46,7 @@ export const monitorTools = [
     name: 'monitors_get',
     title: 'Monitor',
     description: 'One monitor: its condition, its state, and the state of each group. For what it did over time, monitors_events and monitors_series.',
-    input: { id: text('from monitors_list or overview'), ...projectArg },
+    input: monitorId,
     writes: false,
     run: (api, a) => api.request('GET', `/api/monitors/${enc(a.id)}`, { query: { project: projectOf(a) } }),
   }),
@@ -81,5 +84,55 @@ export const monitorTools = [
         ? api.request('GET', `/api/monitors/${enc(id)}/series`, { query: { ...query, hours } })
         : api.request('POST', '/api/monitors/series', { query, body: { spec: seriesSpec(a.filters ?? [], a), hours: Number(hours) } })
     },
+  }),
+  tool({
+    name: 'monitors_create',
+    title: 'Create a monitor',
+    description: `Creates a monitor, which is checked from now on and notifies its channels when it fires. Needs name and threshold. Try the same arguments with monitors_test first (monitors_series helps pick the threshold); channel ids come from channels_list, and without any nobody is notified. ${ON_REQUEST}`,
+    input: { ...projectArg, ...specArgs },
+    writes: true,
+    run: (api, a) => api.request('POST', '/api/monitors', { query: { project: projectOf(a) }, body: newSpec(a.filters ?? [], a) }),
+  }),
+  tool({
+    name: 'monitors_edit',
+    title: 'Edit a monitor',
+    description: `Changes a monitor: only the arguments given change, the defaults named are for new ones. filters and channel replace the whole list ([] empties it); search and by are cleared by "". A new query or window starts its state again from ok. ${ON_REQUEST}`,
+    input: { ...monitorId, ...specArgs },
+    writes: true,
+    destructive: true,
+    idempotent: true,
+    run: async (api, a) => {
+      const query = { project: projectOf(a) }
+      const path = `/api/monitors/${enc(a.id)}`
+      const saved = specOf((await api.request<{ monitor: MonitorSpecInput }>('GET', path, { query })).monitor)
+      return api.request('PUT', path, { query, body: specFrom(a.filters ?? [], a, a.filters ? { ...saved, filters: [] } : saved) })
+    },
+  }),
+  tool({
+    name: 'monitors_delete',
+    title: 'Delete a monitor',
+    description: `Deletes a monitor and its history for good. To silence it, monitors_mute; to stop it, monitors_edit with disabled. ${ON_REQUEST}`,
+    input: monitorId,
+    writes: true,
+    destructive: true,
+    idempotent: true,
+    run: (api, a) => api.request('DELETE', `/api/monitors/${enc(a.id)}`, { query: { project: projectOf(a) } }),
+  }),
+  tool({
+    name: 'monitors_mute',
+    title: 'Mute a monitor',
+    description: `Stops a monitor’s notifications, for a time or until monitors_unmute; it is still checked. ${ON_REQUEST}`,
+    input: { ...monitorId, for: text('for this long: 30m, 2h, 1d… (at most 30d; default until unmuted)').optional() },
+    writes: true,
+    run: (api, a) => api.request('POST', `/api/monitors/${enc(a.id)}/mute`, { query: { project: projectOf(a) }, body: muteBody(a.for) }),
+  }),
+  tool({
+    name: 'monitors_unmute',
+    title: 'Unmute a monitor',
+    description: `Lets a muted monitor notify again. ${ON_REQUEST}`,
+    input: monitorId,
+    writes: true,
+    idempotent: true,
+    run: (api, a) => api.request('POST', `/api/monitors/${enc(a.id)}/unmute`, { query: { project: projectOf(a) }, body: {} }),
   }),
 ]

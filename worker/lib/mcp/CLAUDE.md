@@ -38,6 +38,16 @@ parity check loads it (elsewhere: `import type`).
   difference: row searches (`logs`, `spans`, `events` of a name, `saved_run`, `ask` with `run`) give 20 rows, not 100 (`ROWS_LIMIT`).
 - To add one: `tool({ name, title, description, input, writes, run })` in the command's file under `tools/`, add it to that file's list, name
   it in `COMMAND_TOOLS`, and add a case to `cli/src/tools.test.ts` and `../mcp-server.test.ts`. `writes: true` (with `destructive` or `idempotent` where so) is all the scope check needs.
+- A write says in its description what it changes, and ends with `ON_REQUEST` (shared with the team, only when asked). `destructive`:
+  it overwrites or deletes (deletes, updates, edits, resets, `issues_alerts_set`); not creates, mutes or triage, which can be undone.
+  `idempotent`: a second identical call changes nothing more (so not creates, nor a mute, whose `for` counts from now).
+- One request like the command's, or two where the command reads first: `monitors_edit` lays its arguments over the saved spec,
+  `issues_alerts_set` over the current settings. A file-reading flag (`--config @file`, `--spec`) is the value itself.
+- `issues alerts` is two tools, as its flags turn a read into a write; `channel: []` is `--no-channel`.
+- Where a model could take silence for success, a tool says more than its command: `[]` empties `monitors_edit`'s `filters` and
+  `channel` (the CLI needs `--spec` for that), `saved_update` refuses query arguments without `signal` (the CLI drops them), and
+  `issues_alerts_set` refuses a call that changes nothing (there the command reads).
+- `../mcp-server.test.ts` runs every write tool and refuses each on a read-only connection, from the list: a new one needs a case there.
 - `input` is strict: an unknown argument is refused. Descriptions are one or two sentences for a model choosing among all of them.
 
 ## Flow
