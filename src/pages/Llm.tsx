@@ -300,7 +300,11 @@ function PriceNotes({ t, prices }: { t: LlmTotals; prices: LlmPrices }) {
         {f
           ? `List prices from ${f.host}, fetched ${dateOf(f.at)}${f.checkedAt > f.at ? ` and unchanged on ${dateOf(f.checkedAt)}` : ''}; built-in ones of ${prices.builtIn} where it has none.`
           : `Only the built-in list prices of ${prices.builtIn} are in use.`}{' '}
-        They apply to past calls too, without discounts. Providers differ on whether input tokens include the cached ones: they are taken to when there are at least as many.
+        They apply to past calls too, without discounts.{' '}
+        <a className="link" href="/settings/prices" onClick={onLinkClick}>
+          All model prices
+        </a>
+        . Providers differ on whether input tokens include the cached ones: they are taken to when there are at least as many.
       </p>
     </div>
   )

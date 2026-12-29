@@ -2,6 +2,7 @@
 // lookup over it, then over the table in the code (otel/src/pricing.ts). A failed or suspicious fetch changes nothing.
 import { DEFAULT_GEN_AI_PRICING, GEN_AI_PRICING_DATE, normaliseModel } from '../../../otel/src/pricing'
 import type { LlmPrice, LlmPrices } from '../../../shared/llm-usage'
+import type { ModelPrice, ModelPricesResponse } from '../../../shared/model-prices'
 import { parsePrices, PriceFileError, type PriceTable } from './parse'
 import { familyOf, ownerOf, type Family } from './providers'
 
@@ -125,20 +126,26 @@ export type Prices = { priceOf: PriceOf; info: LlmPrices }
 
 const BUILT_IN = new Map(Object.entries(DEFAULT_GEN_AI_PRICING).map(([id, p]) => [id, { ...p, from: 'built-in' } as LlmPrice]))
 
-function lookup(stored: Stored | null): PriceOf {
+/** The price of `model` at one family: fetched, else built in. */
+function familyLookup(stored: Stored | null): (family: Family, model: string) => LlmPrice | null {
   const fetched = new Map<Family, Map<string, LlmPrice>>()
   for (const [f, rows] of Object.entries(stored?.table ?? {}))
     fetched.set(f as Family, new Map(rows.map(([id, input, output, r, w]) => [id, { input, output, ...(r !== null && { cacheRead: r }), ...(w !== null && { cacheWrite: w }), from: 'fetched' }])))
-  return (provider, model) => {
-    if (!model) return null
-    const owner = ownerOf(model)
-    const family = provider ? familyOf(provider) : owner
-    if (!family) return null
+  return (family, model) => {
     const id = model.trim().toLowerCase()
     const bare = normaliseModel(model)
     const at = fetched.get(family)
     // the table in the code has the makers' own prices only
     return at?.get(id) ?? at?.get(bare) ?? (family === ownerOf(bare) ? (BUILT_IN.get(id) ?? BUILT_IN.get(bare)) : undefined) ?? null
+  }
+}
+
+function lookup(stored: Stored | null): PriceOf {
+  const priceAt = familyLookup(stored)
+  return (provider, model) => {
+    if (!model) return null
+    const family = provider ? familyOf(provider) : ownerOf(model)
+    return family ? priceAt(family, model) : null
   }
 }
 
@@ -161,3 +168,26 @@ export async function loadPrices(env: Env, now = Date.now()): Promise<Prices> {
   return prices
 }
 
+
+/** Every price a call can get, and when they were last synced. From D1 each time: it is asked for after a sync. */
+export async function listPrices(env: Env): Promise<ModelPricesResponse> {
+  const url = priceUrl(env)
+  const [value, checked, due] = url ? await Promise.all([PRICES_KEY, CHECKED_KEY, DUE_KEY].map((k) => read(env.DB, k))) : []
+  const stored = parseStored(value)
+  const priceAt = familyLookup(stored)
+  const prices: ModelPrice[] = []
+  const add = (family: Family, model: string, from?: LlmPrice['from']) => {
+    const price = priceAt(family, model)
+    if (price && (!from || price.from === from)) prices.push({ provider: family, model, ...price })
+  }
+  for (const [family, rows] of Object.entries(stored?.table ?? {})) for (const [model] of rows) add(family as Family, model)
+  // the built-in ones the fetched list has no answer for
+  for (const model of BUILT_IN.keys()) {
+    const family = ownerOf(model)
+    if (family) add(family, model, 'built-in')
+  }
+  return {
+    prices,
+    sync: { host: url && new URL(stored?.url ?? url).host, checkedAt: stored && (Number(checked) || stored.fetchedAt), nextAt: stored && (Number(due) || null), builtIn: GEN_AI_PRICING_DATE },
+  }
+}

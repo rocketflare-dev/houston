@@ -147,6 +147,7 @@ After the fix is deployed, compare `houston db query <id>` over a window before 
 ```sh
 houston llm --since 7d --json                                # models[], paths[], services[], rows[] (the finest), totals, prices
 houston trace <slowest.traceId> --ts <slowest.ts> --json     # an entry's slowest call in context
+houston prices <words in the model name> --json              # its list price (USD per 1M tokens), and sync.checkedAt
 ```
 `cost` is list prices; null means no price is known, not free, and with `unpriced.tokens` > 0 it is a floor: say so. Never add up or
 average the `p95Ns` of several entries. Look for a large `tokens.input` with little `cacheRead` (prompt caching), `truncated` replies

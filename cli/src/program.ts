@@ -8,6 +8,7 @@ import { registerDb } from './commands/db.ts'
 import { registerDeploy } from './commands/deploy.ts'
 import { registerIssues } from './commands/issues.ts'
 import { registerLlm } from './commands/llm.ts'
+import { registerPrices } from './commands/prices.ts'
 import { registerMonitors } from './commands/monitors.ts'
 import { registerOverview } from './commands/overview.ts'
 import { registerSearch } from './commands/search.ts'
@@ -39,6 +40,7 @@ Exit:    0 ok · 1 error · 2 not signed in · 3 not found · 4 invalid input ·
   registerSearch(program)
   registerDb(program)
   registerLlm(program)
+  registerPrices(program)
   registerTail(program)
   registerIssues(program)
   registerMonitors(program)

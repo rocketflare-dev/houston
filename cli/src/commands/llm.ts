@@ -66,7 +66,7 @@ function notes(ctx: Ctx, r: LlmUsageResponse, shown: number, of: number, by: Llm
   metaNote(ctx, shown, r.meta)
 }
 
-function oneOf<T extends string>(flag: string, v: string, of: readonly T[]): T {
+export function oneOf<T extends string>(flag: string, v: string, of: readonly T[]): T {
   if (!(of as readonly string[]).includes(v)) throw new CliError(`${flag} ${v}: ${of.join(', ')}`, { exitCode: EXIT.invalid })
   return v as T
 }

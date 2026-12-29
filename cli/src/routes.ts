@@ -52,6 +52,7 @@ export const ROUTE_COMMANDS: Record<string, string> = {
 
   // model calls
   'GET /api/llm/usage': 'llm',
+  'GET /api/llm/prices': 'prices',
 
   // semantic layer (X-Houston-Project from --project; without it every project)
   'GET /api/cube/meta': 'cube meta',

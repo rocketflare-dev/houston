@@ -1,8 +1,9 @@
 // The daily price file: what is taken from it, when it is asked for, and which price a call gets.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_GEN_AI_PRICING } from '../../../otel/src/pricing'
+import type { ModelPricesResponse } from '../../../shared/model-prices'
 import worker from '../../index'
-import { testEnv, type TestEnv } from '../test-app'
+import { browser, signedIn, testEnv, type TestEnv } from '../test-app'
 import { MAX_ENTRIES, parsePrices } from './parse'
 import { familyOf } from './providers'
 import { CHECKED_KEY, DEPLOY_KEY, DUE_KEY, loadPrices, MAX_FILE_BYTES, MEMO_MS, PRICES_KEY, refreshPrices, REFRESH_MS, resetPrices, RETRY_MS } from './store'
@@ -259,6 +260,39 @@ describe('the price of a call', () => {
     expect(prepare.mock.calls.length).toBe(n)
     await loadPrices(t.env, NOW + MEMO_MS)
     expect(prepare.mock.calls.length).toBeGreaterThan(n)
+  })
+})
+
+describe('GET /api/llm/prices', () => {
+  let b: Awaited<ReturnType<typeof signedIn>>
+  beforeEach(async () => {
+    b = await signedIn(t, 'u1', 'a@example.com')
+  })
+  const get = async () => (await (await b('/llm/prices')).json()) as ModelPricesResponse
+  const find = (r: ModelPricesResponse, provider: string, model: string) => r.prices.filter((p) => p.provider === provider && p.model === model)
+
+  it('needs a sign-in, not an admin or a project', async () => {
+    expect((await browser(t)('/llm/prices')).status).toBe(401)
+    expect((await get()).prices.length).toBeGreaterThan(0)
+  })
+
+  it('lists each price a call would get once, and the last sync', async () => {
+    const both = Object.keys(DEFAULT_GEN_AI_PRICING).find((m) => m.startsWith('claude-'))!
+    await refreshPrices(t.env, NOW, source(() => ok({ ...FILE, [both]: entry('anthropic', 9e-6) })).f)
+    const r = await get()
+    expect(r.sync).toMatchObject({ host: 'prices.example.com', checkedAt: NOW, nextAt: NOW + REFRESH_MS })
+    expect(find(r, 'vertex', 'claude-new')).toEqual([{ provider: 'vertex', model: 'claude-new', input: 5, output: 25, from: 'fetched' }])
+    expect(find(r, 'anthropic', both)).toMatchObject([{ input: 9, from: 'fetched' }])
+    expect(find(r, 'openai', 'gpt-4o')).toMatchObject([{ from: 'built-in' }])
+    expect(new Set(r.prices.map((p) => `${p.provider} ${p.model}`)).size).toBe(r.prices.length)
+  })
+
+  it('before the first sync, or with syncing off, has the built-in ones', async () => {
+    const r = await get()
+    expect(r.sync).toMatchObject({ host: 'prices.example.com', checkedAt: null, nextAt: null })
+    expect(r.prices.every((p) => p.from === 'built-in')).toBe(true)
+    t.env.GENAI_PRICES_URL = ''
+    expect((await get()).sync.host).toBeNull()
   })
 })
 

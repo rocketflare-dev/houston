@@ -75,7 +75,7 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/cli` (confirms `houston login`: the user types the code),
   `/login`, `/auth/verify`. `?project=<slug>` selects that project; `?project=*` is every project on `/issues`, `/monitors`,
   `/database`, `/llm`, `/dashboards` and `/notebooks`, and the other project pages ask for one (`shared/project-scope.ts`). Settings (`/settings` opens `/settings/account`), with their own nav
-  (`components/SettingsLayout.tsx`): `/settings/account` (your CLI sessions); admin only (others are sent to
+  (`components/SettingsLayout.tsx`): `/settings/account` (your CLI sessions), `/settings/prices` (model prices, last sync); admin only (others are sent to
   `/settings/account`): `/settings/users`, `/settings/projects`, `/settings/projects/:slug` (settings and keys),
   `/settings/channels` (notification channels). The old `/account`, `/admin`, `/admin/users`, `/projects`,
   `/projects/:slug` and `/monitors/channels` redirect there (`shared/settings.ts`). Query pages keep their state in the

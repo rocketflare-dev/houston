@@ -26,6 +26,7 @@ import { Database } from './pages/Database'
 import { Llm } from './pages/Llm'
 import { Tail } from './pages/Tail'
 import { Monitors } from './pages/Monitors'
+import { ModelPrices } from './pages/ModelPrices'
 import { Monitor } from './pages/Monitor'
 import { MonitorEdit } from './pages/MonitorEdit'
 import { Channels } from './pages/Channels'
@@ -99,6 +100,8 @@ function Page({ route }: { route: Route }) {
       return <MonitorEdit key={route.id} id={route.id} />
     case 'channels':
       return <Channels />
+    case 'modelPrices':
+      return <ModelPrices />
     case 'projects':
       return <Projects />
     case 'project':

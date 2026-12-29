@@ -5,12 +5,15 @@ import type { LlmUsageResponse } from '../shared/query/responses'
 import type { AppEnv } from './auth'
 import { insightsOf, onError } from './lib/insights-route'
 import { llmUsage } from './lib/llm-usage'
-import { loadPrices } from './lib/prices/store'
+import { listPrices, loadPrices } from './lib/prices/store'
 import { pickBucket } from './lib/query/compile'
 import { compileLlmUsage } from './lib/query/insights'
 
 export const llm = new Hono<AppEnv>()
 llm.onError(onError('llm'))
+
+// every price in use (some 1,200) and the last sync; no project, no Basin
+llm.get('/prices', async (c) => c.json(await listPrices(c.env)))
 
 // ?last=24h (the default) or ?from=&to= (epoch ms), ≤ 7d; ?project=* is every project
 llm.get('/usage', async (c) => {

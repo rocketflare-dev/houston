@@ -58,7 +58,8 @@ only, no resellers'. A failed or odd-looking download keeps the last one and is 
 install, but like every request from a Worker it has the `CF-Worker` header that Cloudflare adds, which names the zone.
 
 `GENAI_PRICES_URL` in `deploy.jsonc`'s `vars` names another file in the same format (https, no redirects), or `""` to
-fetch nothing and use the table in the code alone. A new URL is read at the next daily refresh.
+fetch nothing and use the table in the code alone. A new URL is read within a minute or two of the
+deploy. Settings > Model prices in the app lists every price in use and when they were last synced.
 
 ## Rate limits
 Three Workers Rate Limiting bindings in `wrangler.jsonc` (`ratelimits`), nothing to create: `AUTH_LIMIT` allows 10 sign-in

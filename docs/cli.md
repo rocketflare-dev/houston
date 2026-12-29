@@ -203,6 +203,15 @@ Providers differ on whether the input tokens include the cached ones. houston de
 cached tokens includes them. A sender that leaves them out is therefore read wrongly on a call with more uncached input
 than cached, and that call's cost comes out too low.
 
+```sh
+houston prices clef                                           # what a model is priced at, and when prices were last synced
+houston prices --provider openai --sort output                # or model (default), provider, input, cacheRead, cacheWrite
+```
+
+`houston prices` lists the prices in use, in USD per million tokens, and needs no project. Words match the model or provider name. `–` is a price that
+isn't known. `--url` prints the link to the same list in the app (Settings > Model prices). `--json` gives `{ prices, sync }`, where `sync` has the source's
+`host`, `checkedAt` (the last sync that worked) and `nextAt`.
+
 A model call is a span whose `gen_ai.operation.name` is `chat`, `text_completion`, `generate_content` or `embeddings`, or one
 that names a model and is a `rerank`, a `retrieval` or says no operation. Agent and tool spans hold calls and aren't
 counted. When one call is recorded by two spans, one directly inside the other with the same model, the inner one counts. Spans whose

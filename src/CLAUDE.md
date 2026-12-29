@@ -126,8 +126,9 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   section links admins to `/settings/channels`), channels (`/settings/channels`, admins: add, edit, test, delete; what uses each: monitors, projects' issue alerts). `/monitors/new` takes the Explorer's query string. The form's state and its conversions (query string
   → draft, monitor → draft, draft → spec, thresholds typed in % or ms; `specOf` for PUT) are `shared/monitor-draft.ts`;
   the charts show the groups the evaluator checks (`worker/lib/monitors/CLAUDE.md`).
-- Settings (the rail's Settings item; every page in `components/SettingsLayout.tsx`, the settings nav: You, then Admin
-  for admins): `Account.tsx` (`/settings/account`, also the rail's address): your CLI sessions. Admin only:
+- Settings (the rail's Settings item; every page in `components/SettingsLayout.tsx`, the settings nav: You, Reference, then Admin
+  for admins): `Account.tsx` (`/settings/account`, also the rail's address): your CLI sessions. `ModelPrices.tsx` (`/settings/prices`):
+  every model price in use and the last sync, `GET /api/llm/prices` once, searched and sorted here (`shared/model-prices.ts`, state in the URL). Admin only:
   `AdminUsers.tsx` (`/settings/users`), `Projects.tsx` and `ProjectSettings.tsx` (`/settings/projects[/:slug]`),
   `Channels.tsx` (`/settings/channels`).
 - `CliConfirm.tsx` (`/cli`): the person types the code `houston login` shows (never from the URL: an old

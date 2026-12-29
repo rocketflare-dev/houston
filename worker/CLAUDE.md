@@ -33,6 +33,7 @@ Every route and its CLI command: `cli/src/routes.ts`.
 | `cube.ts` | `GET /api/cube/meta`, `GET\|POST /api/cube/load`, `POST /api/cube/batch`, `GET /api/cube/sql`, `POST /api/cube/dry-run`, `POST /api/cube/explain`, `POST /api/cube/agent/chat` | drizzle-cube's REST surface; scope from the optional `X-Houston-Project` header (404 `project_not_found`), else every project; `X-Houston-Range` is the window for queries stating none; 400 `window_too_large`; `/agent/chat` is the notebook agent (SSE; `{ message, history? }`, 400 `invalid_message`; 429 `rate_limited` past `ASK_RATE_PER_MIN`, logged in `ask_calls` as kind `notebook`); `worker/lib/cube/CLAUDE.md` |
 | `db.ts` | `GET /api/db/queries`, `GET /api/db/statements/:hash` | `/queries` (also `?project=*`): "Database" below; `/statements` (`requireProject`): `{ hash, text }`, a statement's SQL without its literals, `Cache-Control: private`; 400 `invalid_hash`, 404 `not_found` (never seen in this project, or not written yet), 503 `sql_not_stored` without `DATA`; `lib/sql-texts.ts` |
 | `llm.ts` | `GET /api/llm/usage` | also `?project=*`; "Model calls" below |
+| `llm.ts` | `GET /api/llm/prices` | `{ prices, sync }`, no project: every price a call can get, and the last sync; "Model prices" below |
 | `dashboards.ts` | `GET\|POST /api/dashboards`, `GET\|PATCH\|DELETE /api/dashboards/:id`, `POST /api/dashboards/:id/reset`; the same for `/api/notebooks` (no reset) | shared by every user; list `?scope=project\|cross\|all`, `?project=` (filter, 404 `project_not_found`), `?owner=me\|others\|all` → `{ mine, others }`; scope is `projectId` in the body (400 `project_not_found`); `invalid_name`, `invalid_config`; a dashboard's config states no time of its own (`shared/dashboards/normalize.ts` `ownTimeless`, on create, update and read: no date-range filters or `dateRange`s, no time dashboard filter; the top bar's range is the window); builtin dashboards (`builtin` name, e.g. `overview`, also usable as `:id`) are created on the first list, reset (409 `not_builtin` otherwise) and never deleted (409 `builtin`); D1 in `lib/cube-items.ts`, `lib/dashboards.ts` |
 | `ingest.ts` | `POST /v1/logs\|traces\|metrics` | below; pipeline in `shared/otlp/CLAUDE.md` |
 | `email.ts` | (none) | `sendEmail` (Resend) and the email templates (inline colours: mail clients can't read tokens) |
@@ -107,7 +108,9 @@ paths, services, rows, series, prices, meta }`, for the AI page and `houston llm
 - `priceOf(provider, model)`: the fetched price of that provider (exact id, then `normaliseModel`), then the table in
   `otel/src/pricing.ts` when the provider is the model's maker, else null. Without a provider only a bare id counts, as its
   maker's. Never another provider's price: a call through a gateway houston doesn't know is unpriced.
-- Parsed prices are kept 5 min per isolate. `GENAI_PRICES_URL` empty: no fetching, and the table in the code alone.
+- `listPrices` (`GET /api/llm/prices`; types in `shared/model-prices.ts`): the fetched prices, the built-in ones they have no answer for,
+  and `sync` (`checkedAt`, `nextAt`), read from D1 each time.
+- Parsed prices are kept 5 min per isolate for `loadPrices`. `GENAI_PRICES_URL` empty: no fetching, and the table in the code alone.
 
 ## Projects and keys (`projects.ts`, `lib/projects.ts`, `lib/api-keys.ts`)
 Projects are shared by every signed-in user; `GET /api/projects` returns id, name and slug only (the switcher). A
