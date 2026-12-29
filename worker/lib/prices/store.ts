@@ -1,30 +1,35 @@
-// Model prices: a public price file fetched by the cron, once a day and after each deploy, and kept, cut down, in D1's app_state; and the
-// lookup over it, then over the table in the code (otel/src/pricing.ts). A failed or suspicious fetch changes nothing.
-import { DEFAULT_GEN_AI_PRICING, GEN_AI_PRICING_DATE, normaliseModel } from '../../../otel/src/pricing'
+// Model prices: Cloudflare's own page for Workers AI and a public price file for every other provider, fetched by the cron
+// once a day and after each deploy, and kept, cut down, in D1's app_state; and the lookup over them. There is no table in the
+// code to fall back on: a model they lack has no price. A failed or suspicious fetch changes nothing.
+import { normaliseModel } from '../../../otel/src/pricing'
 import type { LlmPrice, LlmPrices } from '../../../shared/llm-usage'
-import type { ModelPrice, ModelPricesResponse } from '../../../shared/model-prices'
-import { parsePrices, PriceFileError, type PriceTable } from './parse'
+import type { ModelPricesResponse, PriceSource } from '../../../shared/model-prices'
+import { parsePrices, parseWorkersAi, PriceFileError, type PriceRow, type PriceTable } from './parse'
 import { familyOf, ownerOf, type Family } from './providers'
 
-/** app_state: the prices (Stored, JSON), when the source was last asked with success (ms), when to ask next (ms), and the newest deploy that has asked (ms). */
+/** app_state: the price file's prices (Stored, JSON) and when it was last asked with success (ms), the same of Cloudflare's page, when to ask next (ms), and the newest deploy that has asked (ms). */
 export const PRICES_KEY = 'genai_prices'
 export const CHECKED_KEY = 'genai_prices_checked_at'
+export const CF_PRICES_KEY = 'genai_prices_cloudflare'
+export const CF_CHECKED_KEY = 'genai_prices_cloudflare_checked_at'
 export const DUE_KEY = 'genai_prices_due_at'
 export const DEPLOY_KEY = 'genai_prices_deploy'
 
 export const REFRESH_MS = 24 * 3600_000
 export const RETRY_MS = 3600_000
-/** The file is about 7 MB. */
+/** What Cloudflare charges for Workers AI, as markdown: the price file is behind on these. Off with GENAI_PRICES_URL. */
+export const WORKERS_AI_URL = 'https://developers.cloudflare.com/workers-ai/platform/pricing/index.md'
+/** The price file is about 7 MB. */
 export const MAX_FILE_BYTES = 16 * 1024 * 1024
 export const FETCH_TIMEOUT_MS = 30_000
 
-/** `deploy`: the deploy whose parsePrices cut `table` down. */
+/** `deploy`: the deploy whose parser cut `table` down. */
 type Stored = { url: string; etag: string | null; fetchedAt: number; count: number; table: PriceTable; deploy?: number }
 
 /** When the running version was uploaded (ms); 0 without the binding. A time, not the id: in a gradual deploy the old and new versions take turns, and only the newer one counts. */
 const deployOf = (env: Partial<Pick<Env, 'CF_VERSION_METADATA'>>) => Date.parse(env.CF_VERSION_METADATA?.timestamp ?? '') || 0
 
-/** The source, or null when it is off (empty) or not https. */
+/** The price file, or null when it is off (empty) or not https. */
 export function priceUrl(env: Pick<Env, 'GENAI_PRICES_URL'>): URL | null {
   if (!env.GENAI_PRICES_URL) return null
   const url = URL.parse(env.GENAI_PRICES_URL)
@@ -80,39 +85,58 @@ async function bodyText(res: Response): Promise<string> {
   }
 }
 
-/** Fetches and stores the prices when due (the cron asks every minute). Throws when that fails; the old ones stay. */
-export async function refreshPrices(env: Env, now = Date.now(), f: typeof fetch = fetch): Promise<'off' | 'not_due' | 'unchanged' | 'stored'> {
-  const url = priceUrl(env)
-  if (!url) return 'off'
-  const deploy = deployOf(env)
-  if (!(await claim(env.DB, now, deploy))) return 'not_due'
-  const last = parseStored(await read(env.DB, PRICES_KEY))
-  const same = last?.url === url.href ? last : null
-  // what is stored was cut down by an older parsePrices: the whole file again, changed or not
+type Source = { url: string; key: string; checkedKey: string; parse(text: string): { count: number; table: PriceTable } }
+const sourcesOf = (file: URL): Source[] => [
+  { url: file.href, key: PRICES_KEY, checkedKey: CHECKED_KEY, parse: parsePrices },
+  { url: WORKERS_AI_URL, key: CF_PRICES_KEY, checkedKey: CF_CHECKED_KEY, parse: parseWorkersAi },
+]
+
+/** Fetches and stores one source's prices. Throws when that fails; the old ones stay. */
+async function refresh(db: D1Database, src: Source, now: number, deploy: number, f: typeof fetch): Promise<'unchanged' | 'stored'> {
+  const last = parseStored(await read(db, src.key))
+  const same = last?.url === src.url ? last : null
+  // what is stored was cut down by an older parser: the whole file again, changed or not
   const etag = same && (same.deploy ?? 0) >= deploy ? same.etag : null
-  const done = [write(env.DB, CHECKED_KEY, String(now)), write(env.DB, DUE_KEY, String(now + REFRESH_MS))]
+  const checked = write(db, src.checkedKey, String(now))
   // nothing in the request says whose install it is
-  const res = await f(url.href, {
-    headers: { accept: 'application/json, text/plain', 'user-agent': 'price-refresh', ...(etag ? { 'if-none-match': etag } : {}) },
+  const res = await f(src.url, {
+    headers: { accept: 'application/json, text/markdown, text/plain', 'user-agent': 'price-refresh', ...(etag ? { 'if-none-match': etag } : {}) },
     redirect: 'manual', // it could leave https
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
   if (res.status === 304 && etag) {
-    await env.DB.batch(done)
+    await checked.run()
     return 'unchanged'
   }
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => {})
     throw new PriceFileError(`HTTP ${res.status}`)
   }
-  const { count, table } = parsePrices(await bodyText(res))
+  const { count, table } = src.parse(await bodyText(res))
   if (same && count < same.count / 2) throw new PriceFileError(`${count} entries, had ${same.count}`)
   const tag = res.headers.get('etag')
-  const next: Stored = { url: url.href, etag: tag && tag.length <= 200 ? tag : null, fetchedAt: now, count, table, deploy }
-  await env.DB.batch([write(env.DB, PRICES_KEY, JSON.stringify(next)), ...done])
+  const next: Stored = { url: src.url, etag: tag && tag.length <= 200 ? tag : null, fetchedAt: now, count, table, deploy }
+  await db.batch([write(db, src.key, JSON.stringify(next)), checked])
   memo = null
-  console.log(`genai prices: ${count} models`)
+  console.log(`genai prices: ${count} models from ${new URL(src.url).host}`)
   return 'stored'
+}
+
+/**
+ * Refreshes both sources when due (the cron asks every minute); one failing leaves the other's result in place. Throws when
+ * either did, and both are asked again in RETRY_MS.
+ */
+export async function refreshPrices(env: Env, now = Date.now(), f: typeof fetch = fetch): Promise<'off' | 'not_due' | 'unchanged' | 'stored'> {
+  const url = priceUrl(env)
+  if (!url) return 'off'
+  const deploy = deployOf(env)
+  if (!(await claim(env.DB, now, deploy))) return 'not_due'
+  const sources = sourcesOf(url)
+  const results = await Promise.allSettled(sources.map((src) => refresh(env.DB, src, now, deploy, f)))
+  const failed = results.flatMap((x, i) => (x.status === 'rejected' ? [`${new URL(sources[i].url).host}: ${x.reason instanceof Error ? x.reason.message : x.reason}`] : []))
+  if (failed.length) throw new PriceFileError(failed.join('; '))
+  await write(env.DB, DUE_KEY, String(now + REFRESH_MS)).run()
+  return results.some((x) => x.status === 'fulfilled' && x.value === 'stored') ? 'stored' : 'unchanged'
 }
 
 /** The cron's call: a failure is logged, never thrown. */
@@ -124,24 +148,35 @@ export const runPrices = (env: Env): Promise<unknown> => refreshPrices(env).catc
 export type PriceOf = (provider: string | null, model: string | null) => LlmPrice | null
 export type Prices = { priceOf: PriceOf; info: LlmPrices }
 
-const BUILT_IN = new Map(Object.entries(DEFAULT_GEN_AI_PRICING).map(([id, p]) => [id, { ...p, from: 'built-in' } as LlmPrice]))
+const priceOfRow = ([, input, output, r, w]: PriceRow): LlmPrice => ({ input, output, ...(r !== null && { cacheRead: r }), ...(w !== null && { cacheWrite: w }) })
 
-/** The price of `model` at one family: fetched, else built in. */
-function familyLookup(stored: Stored | null): (family: Family, model: string) => LlmPrice | null {
+type Loaded = { table: PriceTable; sources: PriceSource[] }
+/** What is stored of each source, as one table: Workers AI is Cloudflare's own page alone once there is one. */
+async function load(env: Env): Promise<Loaded & { on: boolean }> {
+  const url = priceUrl(env)
+  if (!url) return { on: false, table: {}, sources: [] }
+  const all = await Promise.all(
+    sourcesOf(url).map(async (src) => {
+      const [value, checked] = await Promise.all([read(env.DB, src.key), read(env.DB, src.checkedKey)])
+      const stored = parseStored(value)
+      return { table: stored?.table, source: { host: new URL(stored?.url ?? src.url).host, checkedAt: stored && (Number(checked) || stored.fetchedAt) } }
+    }),
+  )
+  return { on: true, table: Object.assign({}, ...all.map((x) => x.table)) as PriceTable, sources: all.map((x) => x.source) }
+}
+
+/** The price of `model` at one family: its exact id, else `normaliseModel`'s. */
+function familyLookup(table: PriceTable): (family: Family, model: string) => LlmPrice | null {
   const fetched = new Map<Family, Map<string, LlmPrice>>()
-  for (const [f, rows] of Object.entries(stored?.table ?? {}))
-    fetched.set(f as Family, new Map(rows.map(([id, input, output, r, w]) => [id, { input, output, ...(r !== null && { cacheRead: r }), ...(w !== null && { cacheWrite: w }), from: 'fetched' }])))
+  for (const [f, rows] of Object.entries(table)) fetched.set(f as Family, new Map(rows.map((r) => [r[0], priceOfRow(r)])))
   return (family, model) => {
-    const id = model.trim().toLowerCase()
-    const bare = normaliseModel(model)
     const at = fetched.get(family)
-    // the table in the code has the makers' own prices only
-    return at?.get(id) ?? at?.get(bare) ?? (family === ownerOf(bare) ? (BUILT_IN.get(id) ?? BUILT_IN.get(bare)) : undefined) ?? null
+    return at?.get(model.trim().toLowerCase()) ?? at?.get(normaliseModel(model)) ?? null
   }
 }
 
-function lookup(stored: Stored | null): PriceOf {
-  const priceAt = familyLookup(stored)
+function lookup(table: PriceTable): PriceOf {
+  const priceAt = familyLookup(table)
   return (provider, model) => {
     if (!model) return null
     const family = provider ? familyOf(provider) : ownerOf(model)
@@ -154,40 +189,21 @@ export const MEMO_MS = 5 * 60_000
 let memo: { at: number; url: string | null; prices: Prices } | null = null
 export const resetPrices = () => void (memo = null)
 
-/** The prices to use now. Off, never fetched or unreadable: the table in the code alone. */
+/** The prices to use now. Off, never fetched or unreadable: none. */
 export async function loadPrices(env: Env, now = Date.now()): Promise<Prices> {
   const url = priceUrl(env)?.href ?? null
   if (memo && memo.url === url && now - memo.at < MEMO_MS && now >= memo.at) return memo.prices
-  const [value, checked] = url ? await Promise.all([read(env.DB, PRICES_KEY), read(env.DB, CHECKED_KEY)]) : []
-  const stored = parseStored(value)
-  const prices: Prices = {
-    priceOf: lookup(stored),
-    info: { fetched: stored && { host: new URL(stored.url).host, at: stored.fetchedAt, checkedAt: Number(checked) || stored.fetchedAt, models: stored.count }, builtIn: GEN_AI_PRICING_DATE },
-  }
+  const { table, sources } = await load(env)
+  const prices: Prices = { priceOf: lookup(table), info: { sources } }
   memo = { at: now, url, prices }
   return prices
 }
 
-
-/** Every price a call can get, and when they were last synced. From D1 each time: it is asked for after a sync. */
+/** Every price in use, and when they were last synced. From D1 each time: it is asked for after a sync. */
 export async function listPrices(env: Env): Promise<ModelPricesResponse> {
-  const url = priceUrl(env)
-  const [value, checked, due] = url ? await Promise.all([PRICES_KEY, CHECKED_KEY, DUE_KEY].map((k) => read(env.DB, k))) : []
-  const stored = parseStored(value)
-  const priceAt = familyLookup(stored)
-  const prices: ModelPrice[] = []
-  const add = (family: Family, model: string, from?: LlmPrice['from']) => {
-    const price = priceAt(family, model)
-    if (price && (!from || price.from === from)) prices.push({ provider: family, model, ...price })
-  }
-  for (const [family, rows] of Object.entries(stored?.table ?? {})) for (const [model] of rows) add(family as Family, model)
-  // the built-in ones the fetched list has no answer for
-  for (const model of BUILT_IN.keys()) {
-    const family = ownerOf(model)
-    if (family) add(family, model, 'built-in')
-  }
+  const [{ on, table, sources }, due] = await Promise.all([load(env), read(env.DB, DUE_KEY)])
   return {
-    prices,
-    sync: { host: url && new URL(stored?.url ?? url).host, checkedAt: stored && (Number(checked) || stored.fetchedAt), nextAt: stored && (Number(due) || null), builtIn: GEN_AI_PRICING_DATE },
+    prices: Object.entries(table).flatMap(([provider, rows]) => rows.map((r) => ({ provider, model: r[0], ...priceOfRow(r) }))),
+    sync: { sources, nextAt: on ? Number(due) || null : null },
   }
 }

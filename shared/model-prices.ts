@@ -1,20 +1,14 @@
 // The model price list (`GET /api/llm/prices`): what Settings > Model prices and `houston prices` show, and how it is
 // searched and sorted. Pure.
 import { formatUsd } from './format.ts'
-import type { LlmPrice } from './llm-usage.ts'
+import type { LlmPrice, PriceSource } from './llm-usage.ts'
 import { matchesWords, MAX_TEXT, parseSort, sortParam, withParams, type SortState } from './table-view.ts'
 
 /** One provider's own price for a model, in USD per 1M tokens. */
 export type ModelPrice = LlmPrice & { provider: string; model: string }
-export type PriceSync = {
-  /** Where the fetched prices come from; null when fetching is off. */
-  host: string | null
-  /** The last sync that worked, and when the next one is due (epoch ms); null before the first, or with fetching off. */
-  checkedAt: number | null
-  nextAt: number | null
-  /** The day the built-in table was read from the providers' pages. */
-  builtIn: string
-}
+export type { PriceSource }
+/** `nextAt`: when the next sync is due (epoch ms); null before the first, or with syncing off (no `sources`). */
+export type PriceSync = { sources: PriceSource[]; nextAt: number | null }
 export type ModelPricesResponse = { prices: ModelPrice[]; sync: PriceSync }
 
 const LABELS: Record<string, string> = {
@@ -40,10 +34,14 @@ export function pricesHref(v: PriceView): string {
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
+/** `5.6`, `5-6` and `5_6` are the same in a search. */
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]+/g, '-')
+
 /** Names A to Z, prices highest first (or `reverse`); a price that isn't known is last either way. */
 export function viewPrices(list: readonly ModelPrice[], v: PriceView): ModelPrice[] {
   const sign = v.reverse ? -1 : 1
   const { sort } = v
+  const q = v.q.split(/\s+/).map((w) => plain(w).replace(/^-+|-+$/g, '')).join(' ').trim()
   const compare = (a: ModelPrice, b: ModelPrice) => {
     if (sort === 'model') return sign * byText(a.model, b.model)
     if (sort === 'provider') return sign * byText(providerLabel(a.provider), providerLabel(b.provider))
@@ -52,7 +50,7 @@ export function viewPrices(list: readonly ModelPrice[], v: PriceView): ModelPric
     return x === undefined || y === undefined ? Number(x === undefined) - Number(y === undefined) : sign * (y - x)
   }
   return list
-    .filter((p) => (!v.provider || p.provider === v.provider) && matchesWords(`${p.model} ${p.provider} ${providerLabel(p.provider)}`, v.q))
+    .filter((p) => (!v.provider || p.provider === v.provider) && matchesWords(plain(`${p.model} ${p.provider} ${providerLabel(p.provider)}`), q))
     .sort((a, b) => compare(a, b) || byText(a.model, b.model) || byText(a.provider, b.provider))
 }
 
@@ -60,5 +58,8 @@ export function viewPrices(list: readonly ModelPrice[], v: PriceView): ModelPric
 export const priceText = (n: number | undefined) => formatUsd(n)
 
 const DAY_MS = 24 * 3600_000
-/** No sync has worked for over a day (they are daily, with an hour's grace): the prices are older than they should be. */
-export const syncOverdue = (s: PriceSync, now: number) => s.checkedAt !== null && now - s.checkedAt > DAY_MS + 3600_000
+/** The sources no sync has worked for in over a day (they are daily, with an hour's grace): their prices are older than they should be. */
+export const overdueSources = (sources: readonly PriceSource[], now: number) => sources.filter((s) => s.checkedAt !== null && now - s.checkedAt > DAY_MS + 3600_000)
+/** When every source had been synced: the oldest of them. null while one never has. */
+export const syncedAt = (sources: readonly PriceSource[]) => (sources.length && sources.every((s) => s.checkedAt !== null) ? Math.min(...sources.map((s) => s.checkedAt!)) : null)
+export const hostsOf = (sources: readonly PriceSource[]) => sources.map((s) => s.host).join(' and ')

@@ -191,8 +191,8 @@ With `--all-projects` a model is one row over every project (the PROJECT column 
 project's own. `--by project` has one row per project, and needs `--all-projects`.
 
 Costs are list prices in USD on the tokens each call reported, at today's prices, also for past calls. Batch,
-long-context, regional and negotiated rates aren't known. The prices are fetched once a day and after each deploy, with a built-in table for what the
-list lacks ([self-hosting](self-host.md)); a note says how old they are. What has no price is never shown as $0:
+long-context, regional and negotiated rates aren't known. The prices are fetched once a day and after each deploy, and a model the
+list lacks has none ([self-hosting](self-host.md)); a note says how old they are. What has no price is never shown as $0:
 
 - `unpriced`: the model has no known price at that provider. houston doesn't use another provider's.
 - `≥$0.41`: part of it has none (another model in the row, or cached tokens where no cache price is known). A note counts the
@@ -209,8 +209,8 @@ houston prices --provider openai --sort output                # or model (defaul
 ```
 
 `houston prices` lists the prices in use, in USD per million tokens, and needs no project. Words match the model or provider name. `–` is a price that
-isn't known. `--url` prints the link to the same list in the app (Settings > Model prices). `--json` gives `{ prices, sync }`, where `sync` has the source's
-`host`, `checkedAt` (the last sync that worked) and `nextAt`.
+isn't known. `--url` prints the link to the same list in the app (Settings > Model prices). `--json` gives `{ prices, sync }`, where `sync` has `sources` (each
+`host`, and `checkedAt`, its last sync that worked) and `nextAt`. In a search `5.6` and `5-6` are the same.
 
 A model call is a span whose `gen_ai.operation.name` is `chat`, `text_completion`, `generate_content` or `embeddings`, or one
 that names a model and is a `rerank`, a `retrieval` or says no operation. Agent and tool spans hold calls and aren't

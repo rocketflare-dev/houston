@@ -14,10 +14,10 @@ beforeEach(() => {
   out = err = ''
   body = {
     prices: [
-      { provider: 'openai', model: 'model-a\u001b[2J', input: 2, output: 10, from: 'built-in' },
-      { provider: 'cloudflare', model: '@cf/x/judge', input: 0.24, output: 0, from: 'fetched' },
+      { provider: 'openai', model: 'model-a\u001b[2J', input: 2, output: 10 },
+      { provider: 'cloudflare', model: '@cf/x/judge', input: 0.24, output: 0 },
     ],
-    sync: { host: 'prices.example.com', checkedAt: Date.now() - 3 * 3600_000, nextAt: Date.now() + 21 * 3600_000, builtIn: '2026-12-26' },
+    sync: { sources: [{ host: 'prices.example.com', checkedAt: Date.now() - 3 * 3600_000 }], nextAt: Date.now() + 21 * 3600_000 },
   }
   for (const [k, v] of Object.entries({ HOUSTON_CONFIG: '/nonexistent/houston.json', HOUSTON_URL: 'https://houston.example.com', HOUSTON_TOKEN: 'hsc_test', HOUSTON_PROJECT: '', HOUSTON_PROFILE: '' })) vi.stubEnv(k, v)
   vi.stubGlobal('fetch', async (url: URL) => (requests.push(url), Response.json(body)))
@@ -59,7 +59,7 @@ it('--url asks nothing; a sort it doesn’t know is invalid', async () => {
 })
 
 it('says so when no sync has worked for over a day', async () => {
-  body.sync.checkedAt = Date.now() - 30 * 3600_000
+  body.sync.sources[0].checkedAt = Date.now() - 30 * 3600_000
   await run()
   expect(err).toContain('over a day')
 })

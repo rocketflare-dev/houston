@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { seriesVar } from '../../shared/colors'
 import { formatCount, formatDuration, formatPercent, formatTime, formatUsd, toMs } from '../../shared/format'
+import { hostsOf, syncedAt } from '../../shared/model-prices'
 import { cacheShare, costText, inputTokens, LLM_BY, LLM_BY_ALL, type LlmBy, type LlmPrices, type LlmProject, type LlmRow, type LlmStats, type LlmTotals } from '../../shared/llm-usage'
 import { callFilters, callsOf, FEW_CALLS, groupsOf, llmHistogram, matchesGroup, modelSeries, narrowLlm, openGroup, parseLlmView, partsOf, pricesOf, projectOf, sortGroups, withLlmView, type LlmChart, type LlmGroup, type LlmView, type LlmViewSort, type PriceUsed } from '../../shared/llm-view'
 import { ALL_PROJECTS } from '../../shared/project-scope'
@@ -292,14 +293,12 @@ const dateOf = (ms: number) => formatTime(ms, { date: true, millis: false }).sli
 
 function PriceNotes({ t, prices }: { t: LlmTotals; prices: LlmPrices }) {
   const left = [t.unpriced.tokens && `${plural(t.unpriced.tokens, 'token')} without a known price${t.unpriced.calls ? ` (${plural(t.unpriced.calls, 'call')} to models without one)` : ''}`, t.noUsage && `${plural(t.noUsage, 'call')} that reported no tokens`].filter(Boolean)
-  const f = prices.fetched
+  const synced = syncedAt(prices.sources)
   return (
     <div className="usage-pinned text-muted flex flex-col gap-1 p-3 text-[12px]">
       {left.length > 0 && <p>Not in the cost: {left.join('; ')}.</p>}
       <p className="max-w-[100ch]">
-        {f
-          ? `List prices from ${f.host}, fetched ${dateOf(f.at)}${f.checkedAt > f.at ? ` and unchanged on ${dateOf(f.checkedAt)}` : ''}; built-in ones of ${prices.builtIn} where it has none.`
-          : `Only the built-in list prices of ${prices.builtIn} are in use.`}{' '}
+        {synced === null ? 'Model prices haven’t all been synced, so some calls may have no cost.' : `List prices from ${hostsOf(prices.sources)}, synced ${dateOf(synced)}; a model they don’t have is unpriced.`}{' '}
         They apply to past calls too, without discounts.{' '}
         <a className="link" href="/settings/prices" onClick={onLinkClick}>
           All model prices
@@ -486,7 +485,7 @@ function Tokens({ g, prices }: { g: LlmGroup; prices: PriceUsed[] }) {
                   <td className="w-full max-w-0 min-w-40">
                     <span className="flex min-w-0 flex-col" title={provider ?? undefined}>
                       <Name name={model} />
-                      <span className="text-muted text-[11px]">{price ? (price.from === 'fetched' ? 'fetched' : 'built in') : 'no known price'}</span>
+                      <span className="text-muted text-[11px]">{!price && 'no known price'}</span>
                     </span>
                   </td>
                   {price ? (

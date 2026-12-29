@@ -54,11 +54,12 @@ install upgraded from before dashboards needs this namespace before its next dep
 The AI page and `houston llm` price model calls from a public list, [LiteLLM's](https://github.com/BerriAI/litellm), which the cron fetches
 once a day (about 7 MB when it changed, nothing when it didn't) and in full after each deploy, and cuts down to about 50 KB in D1: the providers' own prices
 only, no resellers'. A failed or odd-looking download keeps the last one and is tried again an hour later; the Worker logs
-`genai prices: …`. Models the list lacks come from a table in the code. The request carries no key and nothing about your
-install, but like every request from a Worker it has the `CF-Worker` header that Cloudflare adds, which names the zone.
+`genai prices: …`. Workers AI prices come from
+Cloudflare's own [pricing page](https://developers.cloudflare.com/workers-ai/platform/pricing/) instead, fetched at the same times. Models neither has show as unpriced. The requests carry no key and nothing about your
+install, but like every request from a Worker they have the `CF-Worker` header that Cloudflare adds, which names the zone.
 
 `GENAI_PRICES_URL` in `deploy.jsonc`'s `vars` names another file in the same format (https, no redirects), or `""` to
-fetch nothing and use the table in the code alone. A new URL is read within a minute or two of the
+fetch nothing (from Cloudflare either), which leaves every call unpriced. A new URL is read within a minute or two of the
 deploy. Settings > Model prices in the app lists every price in use and when they were last synced.
 
 ## Rate limits

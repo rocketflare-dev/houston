@@ -1,7 +1,7 @@
 // prices: the list prices model calls are costed with, searched, and when they were last synced.
 import type { Command } from 'commander'
 import { formatAgo, formatTime } from '../../../shared/format.ts'
-import { PRICE_SORTS, pricesHref, priceText, syncOverdue, viewPrices, type ModelPrice, type ModelPricesResponse, type PriceView } from '../../../shared/model-prices.ts'
+import { PRICE_SORTS, pricesHref, priceText, hostsOf, overdueSources, syncedAt, viewPrices, type ModelPrice, type ModelPricesResponse, type PriceView } from '../../../shared/model-prices.ts'
 import { act, type Ctx } from '../context.ts'
 import { cell, table } from '../output.ts'
 import { oneOf } from './llm.ts'
@@ -11,8 +11,7 @@ const pricesTable = (list: ModelPrice[]) =>
   table(
     list,
     [
-      ...(['input', 'cacheRead', 'cacheWrite', 'output'] as const).map((k) => ({ header: { input: 'INPUT', cacheRead: 'CACHE READ', cacheWrite: 'CACHE WRITE', output: 'OUTPUT' }[k], value: (p: ModelPrice) => priceText(p[k]), right: true })),
-      { header: 'FROM', value: (p) => (p.from === 'fetched' ? 'synced' : 'built in') },
+      ...(['input', 'cacheRead', 'cacheWrite', 'output'] as const).map((k) => ({ header: { input: 'INPUT/1M', cacheRead: 'CACHE READ/1M', cacheWrite: 'CACHE WRITE/1M', output: 'OUTPUT/1M' }[k], value: (p: ModelPrice) => priceText(p[k]), right: true })),
       { header: 'PROVIDER', value: (p) => p.provider },
       { header: 'MODEL', value: (p) => p.model },
     ],
@@ -23,14 +22,13 @@ function notes(ctx: Ctx, { sync: s }: ModelPricesResponse, shown: number, of: nu
   if (ctx.json) return
   if (shown < of) ctx.note(`${shown} of ${of} models: --limit shows more`)
   const time = (ms: number) => formatTime(ms, { date: true, millis: false })
-  ctx.note(
-    !s.host
-      ? `syncing is off: built-in prices of ${cell(s.builtIn)}`
-      : s.checkedAt === null
-        ? `not synced yet from ${cell(s.host)}: built-in prices of ${cell(s.builtIn)}`
-        : `USD per 1M tokens; last synced ${formatAgo(s.checkedAt)} (${time(s.checkedAt)}) from ${cell(s.host)}${s.nextAt === null ? '' : `, next ${s.nextAt > Date.now() ? time(s.nextAt) : 'due now'}`}`,
-  )
-  if (syncOverdue(s, Date.now())) ctx.note('no sync has worked for over a day: these are the last prices that came through')
+  const last = syncedAt(s.sources)
+  const next = s.nextAt === null ? '' : `, next ${s.nextAt > Date.now() ? time(s.nextAt) : 'due now'}`
+  if (!s.sources.length) ctx.note('syncing is off: no model has a price')
+  else if (last === null) ctx.note(`not synced yet from ${cell(hostsOf(s.sources.filter((x) => x.checkedAt === null)))}${next}`)
+  else ctx.note(`USD per 1M tokens; last synced ${formatAgo(last)} (${time(last)}) from ${cell(hostsOf(s.sources))}${next}`)
+  const late = overdueSources(s.sources, Date.now())
+  if (late.length) ctx.note(`no sync from ${cell(hostsOf(late))} has worked for over a day: these are the last prices that came through`)
 }
 
 export function registerPrices(program: Command) {

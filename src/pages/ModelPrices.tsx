@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
 import { formatAgo, formatTime } from '../../shared/format'
-import { parsePriceView, priceText, providerLabel, syncOverdue, viewPrices, withPriceView, type ModelPricesResponse, type PriceSort, type PriceSync, type PriceView } from '../../shared/model-prices'
+import { parsePriceView, priceText, providerLabel, hostsOf, overdueSources, syncedAt, viewPrices, withPriceView, type ModelPricesResponse, type PriceSort, type PriceSync, type PriceView } from '../../shared/model-prices'
 import type { SortState } from '../../shared/table-view'
 import { PageBar, PageTitle, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
@@ -61,7 +61,7 @@ export function ModelPrices() {
         ) : (
           <>
             <Sync sync={data.sync} />
-            {shown.length ? (
+            {!data.prices.length ? null : shown.length ? (
               <div className="panel overflow-x-auto">
                 <table className="table-dense" aria-label="Model prices, US dollars per million tokens">
                   <thead>
@@ -73,11 +73,10 @@ export function ModelPrices() {
                         Provider
                       </SortHead>
                       {COLUMNS.map((c) => (
-                        <SortHead key={c.by} by={c.by} view={view} onSort={sortBy}>
-                          {c.label}
+                        <SortHead key={c.by} by={c.by} view={view} onSort={sortBy} title="US dollars per 1 million tokens">
+                          {c.label} <span className="text-muted font-normal">/ 1M</span>
                         </SortHead>
                       ))}
-                      <th scope="col">From</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -90,7 +89,6 @@ export function ModelPrices() {
                             {priceText(p[c.by as 'input'])}
                           </td>
                         ))}
-                        <td className="text-muted whitespace-nowrap">{p.from === 'fetched' ? 'Synced' : 'Built in'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -108,29 +106,33 @@ export function ModelPrices() {
 
 const at = (ms: number) => formatTime(ms, { date: true, millis: false }).slice(0, 16)
 
-function Sync({ sync: s }: { sync: PriceSync }) {
+function Sync({ sync: { sources, nextAt } }: { sync: PriceSync }) {
   const now = Date.now()
+  const last = syncedAt(sources)
+  const late = overdueSources(sources, now)
+  const waiting = sources.filter((s) => s.checkedAt === null)
   return (
     <div className="flex max-w-[100ch] flex-col gap-1">
       <p>
-        {!s.host ? (
-          `Syncing is off. Only the built-in prices of ${s.builtIn} are in use.`
-        ) : s.checkedAt === null ? (
-          `Not synced yet. The built-in prices of ${s.builtIn} are in use until the first sync from ${s.host}.`
+        {!sources.length ? (
+          'Syncing is off, so no model has a price.'
+        ) : last === null ? (
+          `Not synced yet from ${hostsOf(waiting)}.`
         ) : (
           <>
-            Last synced <strong title={at(s.checkedAt)}>{formatAgo(s.checkedAt, now)}</strong> ({at(s.checkedAt)}) from {s.host}.
-            {s.nextAt !== null && ` Next sync ${s.nextAt > now ? at(s.nextAt) : 'is due now'}.`}
+            Last synced <strong>{formatAgo(last, now)}</strong> ({at(last)}) from {hostsOf(sources)}.
           </>
         )}
+        {nextAt !== null && ` Next sync ${nextAt > now ? at(nextAt) : 'is due now'}.`}
       </p>
-      {syncOverdue(s, now) && (
+      {late.length > 0 && (
         <p className="tone-warning" role="status">
-          Syncs are daily, and none has worked for over a day. These are the last prices that came through.
+          Syncs are daily, and none from {hostsOf(late)} has worked for over a day. These are the last prices that came through.
         </p>
       )}
       <p className="text-muted text-[12px]">
-        List prices in US dollars per million tokens, synced once a day and after each deploy. – means no known price.{s.host && s.checkedAt !== null && ` Built-in prices, of ${s.builtIn}, fill in for models the synced list doesn’t have.`}
+        List prices in US dollars for 1 million (1M) tokens, synced once a day and after each deploy: Workers AI from Cloudflare’s pricing page, every other provider from LiteLLM’s list or the one this install is set to. – means no known price. Calls to a model
+        that isn’t listed show as unpriced.
       </p>
     </div>
   )
