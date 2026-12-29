@@ -29,6 +29,7 @@ For other wrangler commands against production pass `--config wrangler.productio
 `npx wrangler d1 create houston` and put the id in `deploy.jsonc` (`d1_databases[0].database_id`), then
 `npm run db:migrate:remote`. Run it again after pulling new files in `migrations/` (0011–0013 add cross-project query
 stats, dashboards, notebooks and notebook question logging, 0014 and 0015 issues); deploy after migrating, never before.
+0017 adds the MCP server's sign-in.
 
 ### Issues in D1
 Errors in the logs and traces that arrive are grouped into issues, kept in D1 with the latest message and stack trace of
@@ -70,6 +71,9 @@ starts a minute per client IP (`houston login` and the emailed-link request; pas
 is stored all the same. Counts are per Cloudflare location. Their `namespace_id`s (`1001`, `1002`, `1003`) only need to be unique in the account: if another
 Worker there uses them, give `deploy.jsonc` a `ratelimits` list of its own (it replaces the whole list; keep every
 name; an install that already has such a list must add `ISSUES_LIMIT` to it). Without a binding there is no limit and the Worker logs a warning.
+
+A fourth, `MCP_LIMIT` (`1004`), allows 120 requests a minute per client IP on the MCP server's token routes; `AUTH_LIMIT` also
+covers `/oauth/authorize`. A `ratelimits` list of your own must have it too.
 
 ## Security headers
 Every response carries a strict Content-Security-Policy (no inline scripts, nothing loaded from another origin; images

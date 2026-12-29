@@ -2,6 +2,7 @@
 import { Command } from 'commander'
 import { registerAdmin } from './commands/admin.ts'
 import { registerAuth } from './commands/auth.ts'
+import { registerConnections } from './commands/connections.ts'
 import { registerCube } from './commands/cube.ts'
 import { registerDashboards } from './commands/dashboards.ts'
 import { registerDb } from './commands/db.ts'
@@ -36,6 +37,7 @@ Exit:    0 ok · 1 error · 2 not signed in · 3 not found · 4 invalid input ·
     )
   registerAuth(program)
   registerAdmin(program)
+  registerConnections(program)
   registerOverview(program)
   registerSearch(program)
   registerDb(program)

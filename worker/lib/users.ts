@@ -1,6 +1,7 @@
 import type { AdminUser } from '../../shared/types'
 import { normalizeEmail } from './auth-utils'
 import { BOOTSTRAP_KEY, bootstrapAdmin } from './magic-links'
+import { endConnections } from './mcp/store'
 
 type Row = { id: string; email: string; is_admin: number; disabled_at: number | null; created_at: number; last_seen_at: number | null }
 
@@ -61,7 +62,7 @@ export async function setAdmin(db: D1Database, id: string, isAdmin: boolean): Pr
   return (await getUser(db, id))!
 }
 
-/** Disabled users can't sign in; their sessions, unused links and pending CLI logins go, and their CLI tokens are revoked. */
+/** Disabled users can't sign in; their sessions, unused links and pending CLI logins go, and their CLI tokens and connected apps are revoked. */
 export async function disableUser(db: D1Database, id: string, now = Date.now()): Promise<AdminUser | UserError> {
   const u = await guard(db, id)
   if (typeof u === 'string') return u
@@ -71,6 +72,7 @@ export async function disableUser(db: D1Database, id: string, now = Date.now()):
     db.prepare('DELETE FROM magic_links WHERE email = ?').bind(u.email),
     db.prepare('UPDATE cli_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(now, id),
     db.prepare('DELETE FROM cli_logins WHERE user_id = ?').bind(id),
+    ...endConnections(db, id, now),
   ])
   return (await getUser(db, id))!
 }
@@ -90,6 +92,8 @@ export async function deleteUser(db: D1Database, id: string): Promise<true | Use
     db.prepare('DELETE FROM magic_links WHERE email = ?').bind(u.email),
     db.prepare('DELETE FROM cli_tokens WHERE user_id = ?').bind(id),
     db.prepare('DELETE FROM cli_logins WHERE user_id = ?').bind(id),
+    ...endConnections(db, id, Date.now()),
+    db.prepare('DELETE FROM mcp_grants WHERE user_id = ?').bind(id),
     db.prepare('DELETE FROM users WHERE id = ?').bind(id),
   ])
   return true

@@ -27,7 +27,9 @@ export type Route =
   | { name: 'project'; slug: string }
   | { name: 'adminUsers' }
   | { name: 'account' }
+  | { name: 'mcpSettings' }
   | { name: 'cliConfirm' }
+  | { name: 'consent' }
   | { name: 'login' }
   | { name: 'verify' }
   | { name: 'notFound' }
@@ -69,6 +71,8 @@ export function parse(path: string, search = ''): Route {
   if (m) return { name: 'project', slug: m[1] }
   if (path === '/settings/channels') return { name: 'channels' }
   if (path === '/settings/prices') return { name: 'modelPrices' }
+  if (path === '/settings/mcp') return { name: 'mcpSettings' }
+  if (path === '/consent') return { name: 'consent' }
   if (path === '/cli') return { name: 'cliConfirm' }
   if (path === '/login') return { name: 'login' }
   if (path === '/auth/verify') return { name: 'verify' }

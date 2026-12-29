@@ -86,6 +86,8 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `X-Houston-Project` header instead (none = every project); `POST /api/cube/agent/chat` is the notebook agent (SSE).
   Route map: `worker/CLAUDE.md`.
 - `/v1/logs|traces|metrics`: OTLP/HTTP with a project API key.
+- `/oauth/*`, `/.well-known/*`: the MCP server's public sign-in (`worker/lib/mcp/CLAUDE.md`), approved at `/consent?request=<id>` in
+  the app. `/settings/mcp` (admin) switches the server on and off; `/settings/account` lists your connected apps.
 
 ## Data model (`migrations/`, details in `.claude/rules/database.md`)
 Times are epoch ms. Users and sign-in: `users`, `sessions`, `magic_links`, `app_state`, `cli_logins`, `cli_tokens`.
@@ -93,6 +95,7 @@ Projects: `projects`, `api_keys` (ingest keys), `ingest_stats`. Query: `query_st
 Tail: `tail_state`. Dashboards and notebooks: `dashboards`, `notebooks`. Monitors: `channels`, `monitors`,
 `monitor_channels`, `monitor_state`, `monitor_groups`, `alert_events`. Issues: `issues`, `issue_versions`,
 `issue_buckets`, `issue_samples`, `issue_alerts`, `issue_channels`. Ask and notebook questions: `ask_calls` (`kind`).
+MCP sign-in: `oauth_clients`, `oauth_requests`, `mcp_grants`, `mcp_tokens`.
 Telemetry itself lives in Basin, one shared table per signal (`logs_v1`, `spans_v1`, `metrics_v1`), every row carrying
 `project_id`.
 

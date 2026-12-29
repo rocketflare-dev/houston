@@ -127,13 +127,16 @@ The SPA. `main.tsx` mounts `App.tsx`, which picks a page from `useRoute()` (`lib
   → draft, monitor → draft, draft → spec, thresholds typed in % or ms; `specOf` for PUT) are `shared/monitor-draft.ts`;
   the charts show the groups the evaluator checks (`worker/lib/monitors/CLAUDE.md`).
 - Settings (the rail's Settings item; every page in `components/SettingsLayout.tsx`, the settings nav: You, Reference, then Admin
-  for admins): `Account.tsx` (`/settings/account`, also the rail's address): your CLI sessions. `ModelPrices.tsx` (`/settings/prices`):
+  for admins): `Account.tsx` (`/settings/account`, also the rail's address): your CLI sessions, and the apps
+  connected to the MCP server as you (`components/ConnectedApps.tsx`, with the server's URL to copy: `McpUrl.tsx`). `ModelPrices.tsx` (`/settings/prices`):
   every model price in use and the last sync, `GET /api/llm/prices` once, searched and sorted here (`shared/model-prices.ts`, state in the URL). Admin only:
   `AdminUsers.tsx` (`/settings/users`), `Projects.tsx` and `ProjectSettings.tsx` (`/settings/projects[/:slug]`),
-  `Channels.tsx` (`/settings/channels`).
+  `Channels.tsx` (`/settings/channels`), `McpSettings.tsx` (`/settings/mcp`: the MCP server's switch and URL).
 - `CliConfirm.tsx` (`/cli`): the person types the code `houston login` shows (never from the URL: an old
   `?code=` is ignored and dropped); a full code (`normalizeCode`, `shared/cli-code.ts`) is looked up and confirmed at once
-  (the done screen names the machine and "started N s ago"); a wrong one is an error under the kept field. `Login.tsx` and
+  (the done screen names the machine and "started N s ago"); a wrong one is an error under the kept field. 
+  `Consent.tsx` (`/consent?request=<id>`): approves an app for the MCP server (`worker/lib/mcp/CLAUDE.md`); what the app says
+  of itself is shown as text only, and `location.assign` takes the browser back to it. `Login.tsx` and
   `Verify.tsx` share `AuthFrame` (split form and rail-toned panel). `Placeholder.tsx` is the Not found page.
 
 ## Components and lib

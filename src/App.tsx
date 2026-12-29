@@ -32,11 +32,13 @@ import { MonitorEdit } from './pages/MonitorEdit'
 import { Channels } from './pages/Channels'
 import { Account } from './pages/Account'
 import { CliConfirm } from './pages/CliConfirm'
+import { Consent } from './pages/Consent'
+import { McpSettings } from './pages/McpSettings'
 import { SETTINGS_ROUTES, SettingsLayout } from './components/SettingsLayout'
 import { SETTINGS_HOME } from '../shared/settings'
 
 /** Admin settings pages; anyone else is sent to their own settings (Account). */
-const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers', 'channels']
+const ADMIN_ONLY: Route['name'][] = ['projects', 'project', 'adminUsers', 'channels', 'mcpSettings']
 
 /** Pages that look at a project, and how (`ProjectPage`). The rest cover every project, or say which one themselves. */
 const PROJECT_PAGES: Partial<Record<Route['name'], PageProject>> = {
@@ -100,6 +102,8 @@ function Page({ route }: { route: Route }) {
       return <MonitorEdit key={route.id} id={route.id} />
     case 'channels':
       return <Channels />
+    case 'mcpSettings':
+      return <McpSettings />
     case 'modelPrices':
       return <ModelPrices />
     case 'projects':
@@ -142,6 +146,7 @@ export function App() {
   if (!loaded || !user) return null
   if (!user.isAdmin && ADMIN_ONLY.includes(route.name)) return null
   if (route.name === 'cliConfirm') return <CliConfirm />
+  if (route.name === 'consent') return <Consent />
   const scoped = PROJECT_PAGES[route.name]
   return (
     <Shell route={route}>

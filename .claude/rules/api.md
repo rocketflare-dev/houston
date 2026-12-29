@@ -7,7 +7,7 @@ paths:
 # API Patterns
 
 `worker/index.ts` builds `app` (`new Hono<AppEnv>().basePath('/api')`), mounts the route files and exports the Worker
-(`fetch` sends `/v1/*` to the separate `ingest` app, everything else to `app`; `scheduled` runs the monitors, issue alerts and pruning, and the model prices, daily and after each deploy) and the
+(`fetch` sends `/v1/*` to the separate `ingest` app, `/oauth/*`, `/.well-known/*` and `/mcp` to `oauth`, everything else to `app`; `scheduled` runs the monitors, issue alerts and pruning, and the model prices, daily and after each deploy) and the
 `Tail` class. Route map and mount order: `worker/CLAUDE.md`.
 
 ## Every route ships with its CLI command
@@ -25,7 +25,7 @@ reports the gap as soon as you save a file under `worker/`; `npm test` fails on 
   skips the cross-origin write check (a browser can't add the header cross-site without a preflight we never answer).
 - `crossOriginWrite` (`worker/lib/auth-utils.ts`) refuses a cookie write (not GET/HEAD/OPTIONS) whose `Origin` is
   foreign, `403 forbidden`; no `Origin` = not a browser, allowed. Routes that must be same-origin even then (CLI
-  confirm) check `Origin` themselves.
+  confirm, app consent) check `Origin` themselves.
 - Ingest (`/v1/*`) is outside all of this: project API key (`projectForKey`), no session, no CSRF check.
 
 ## Project scope

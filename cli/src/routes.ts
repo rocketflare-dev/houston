@@ -12,6 +12,12 @@ export const ROUTE_COMMANDS: Record<string, string> = {
   'GET /api/cli-tokens': 'tokens list',
   'DELETE /api/cli-tokens/:id': 'tokens revoke',
 
+  // the MCP server: connected apps, and its switch
+  'GET /api/connections': 'connections list',
+  'DELETE /api/connections/:id': 'connections revoke',
+  'GET /api/admin/mcp': 'mcp status',
+  'PUT /api/admin/mcp': 'mcp enable', // and mcp disable
+
   // every project at a glance
   'GET /api/overview': 'overview',
 
@@ -122,5 +128,7 @@ export const NO_COMMAND: Record<string, string> = {
   'GET /api/auth/google/callback': 'Google’s redirect back (OAuth callback)',
   'GET /api/auth/cli/pending': 'the browser confirm page for `login` (a cookie session only)',
   'POST /api/auth/cli/confirm': 'the browser confirm page for `login` (a cookie session only, by design)',
+  'GET /api/oauth/consent/:id': 'the browser page that approves an app for the MCP server (a cookie session only)',
+  'POST /api/oauth/consent': 'the browser page that approves an app for the MCP server (a cookie session only, by design)',
   'POST /api/cube/batch': 'a dashboard’s fan-out of several queries in one request; use `cube query` per query',
 }

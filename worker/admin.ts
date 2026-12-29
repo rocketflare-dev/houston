@@ -6,6 +6,7 @@ import { isValidEmail } from './lib/auth-utils'
 import { issueLink } from './lib/magic-links'
 import { projectAdmin } from './projects'
 import { channelAdmin } from './monitors'
+import { mcpAdmin } from './connections'
 import { deleteUser, disableUser, enableUser, inviteUser, listUsers, setAdmin, type UserError } from './lib/users'
 
 export const admin = new Hono<AppEnv>()
@@ -16,6 +17,7 @@ const fail = (e: UserError) => ({ body: { error: e }, status: e === 'not_found' 
 
 admin.route('/projects', projectAdmin) // settings and API keys
 admin.route('/channels', channelAdmin) // notification channels (webhook secrets, addresses)
+admin.route('/mcp', mcpAdmin) // the MCP server's switch
 
 admin.get('/users', async (c) => c.json({ users: await listUsers(c.env.DB) }))
 

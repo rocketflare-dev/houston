@@ -23,7 +23,7 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
   `issues/api.ts` (list query, alerts), `db-view.ts` and `statement-sql.ts` (`db`), `llm-view.ts`, `model-prices.ts`,
   `cube-items.ts` (dashboards, notebooks). Commands keep the options, files, links, tables and notes.
 - `src/commands/`: `auth.ts` (login, logout, whoami, tokens, profiles, skill), `admin.ts` (projects, keys, users,
-  channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, events, trace, trace-errors, saved, ask; row tables
+  channels), `connections.ts` (`connections list|revoke`: your apps on the MCP server; `mcp status|enable|disable`: its switch, admin; types from `shared/mcp.ts`), `search.ts` (logs, spans, count, agg, histogram, facets, services, events, trace, trace-errors, saved, ask; row tables
   use the app's `DEFAULT_COLUMNS` from `shared/columns.ts`, response types from `shared/query/responses.ts`),
   `db.ts` (`db candidates`, `db queries`, `db query`: one `GET /api/db/queries`, rules and wording from `shared/db-insights.ts`; no SQL in the lists; with `--all-projects` every printed command names the row's `--project`; `query`
   takes the SQL from the statement's slowest span when none is stored),
@@ -53,7 +53,7 @@ unless `--no-browser`, polls, and saves the token in the current (or `--profile`
 the CLI's machine, so it works over SSH. `logout` revokes the token on the server (`--local` only forgets it).
 
 ## Testing
-`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts`, `src/commands/search.test.ts` (default columns), `src/commands/issues.test.ts`, `src/commands/db.test.ts`, `src/commands/llm.test.ts`, `src/commands/prices.test.ts`, `src/commands/overview.test.ts` (`overview` and `--all-projects`, through the command tree) and `src/parity.test.ts`, `src/commands/deploy.test.ts` (the event, and the action's script with `npx` stubbed); `npx tsc -b` includes
+`npm test` runs `src/api.test.ts`, `src/commands/cube.test.ts`, `src/commands/notebook.test.ts`, `src/commands/search.test.ts` (default columns), `src/commands/issues.test.ts`, `src/commands/db.test.ts`, `src/commands/llm.test.ts`, `src/commands/prices.test.ts`, `src/commands/connections.test.ts`, `src/commands/overview.test.ts` (`overview` and `--all-projects`, through the command tree) and `src/parity.test.ts`, `src/commands/deploy.test.ts` (the event, and the action's script with `npx` stubbed); `npx tsc -b` includes
 `cli/tsconfig.json` (which excludes the parity test: it imports the Worker). `npm run build` then `npm run cli --
 --help` to try it.
 
