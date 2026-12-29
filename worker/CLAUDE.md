@@ -93,14 +93,16 @@ paths, services, rows, series, prices, meta }`, for the AI page and `houston llm
 - `totals.unreadable`: spans named like model calls (`chat …`) whose attributes are over 2,000 bytes, in no other number.
 
 ## Model prices (`lib/prices/`)
-- `store.ts` `refreshPrices`, from the cron: once 24 h after the last success, 1 h after a failure. It claims the run in one
+- `store.ts` `refreshPrices`, from the cron: 24 h after the last success, 1 h after a failure, and on the first run of a newer
+  deploy (`CF_VERSION_METADATA.timestamp` against `app_state.genai_prices_deploy`), which asks without the ETag, so a changed
+  `parse.ts` reads the whole file again. It claims the run in one
   conditional upsert of `app_state.genai_prices_due_at` (so overlapping crons fetch once), then GETs `GENAI_PRICES_URL`
   with the stored ETag (https only, redirects not followed, 30 s, 16 MiB counted as it streams). The request has no install
   detail in it (Cloudflare itself adds its `CF-Worker` header, the zone's name, to a Worker's requests).
-- `parse.ts` trusts nothing in the file: own properties only, first-party providers (`providers.ts`), text and embedding
-  models, finite prices up to $2,000 per 1M tokens, ≤ 5,000 entries. Input or output at 0 counts as no price (the file
+- `parse.ts` trusts nothing in the file: own properties only, first-party providers (`providers.ts`), text, embedding,
+  `decisions` and `extraction` models, finite prices up to $2,000 per 1M tokens, ≤ 5,000 entries. Input or output at 0 counts as no price (the file
   uses 0 for "billed per request" and "not known yet"), so such a model shows as unpriced rather than free; so does a cache
-  read at 0. An embedding's output and a cache write may be 0. Regional `bedrock/…/` and `azure/…/` keys are left out.
+  read at 0. The output of the last three (billed for input alone) and a cache write may be 0. Regional `bedrock/…/` and `azure/…/` keys are left out.
 - A file that fails any of this, or has under half the entries of the last one from the same URL, changes nothing.
 - `priceOf(provider, model)`: the fetched price of that provider (exact id, then `normaliseModel`), then the table in
   `otel/src/pricing.ts` when the provider is the model's maker, else null. Without a provider only a bare id counts, as its

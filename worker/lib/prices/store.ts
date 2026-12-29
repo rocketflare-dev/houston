@@ -1,14 +1,15 @@
-// Model prices: a public price file fetched once a day by the cron and kept, cut down, in D1's app_state; and the
+// Model prices: a public price file fetched by the cron, once a day and after each deploy, and kept, cut down, in D1's app_state; and the
 // lookup over it, then over the table in the code (otel/src/pricing.ts). A failed or suspicious fetch changes nothing.
 import { DEFAULT_GEN_AI_PRICING, GEN_AI_PRICING_DATE, normaliseModel } from '../../../otel/src/pricing'
 import type { LlmPrice, LlmPrices } from '../../../shared/llm-usage'
 import { parsePrices, PriceFileError, type PriceTable } from './parse'
 import { familyOf, ownerOf, type Family } from './providers'
 
-/** app_state: the prices (Stored, JSON), when the source was last asked with success (ms), and when to ask next (ms). */
+/** app_state: the prices (Stored, JSON), when the source was last asked with success (ms), when to ask next (ms), and the newest deploy that has asked (ms). */
 export const PRICES_KEY = 'genai_prices'
 export const CHECKED_KEY = 'genai_prices_checked_at'
 export const DUE_KEY = 'genai_prices_due_at'
+export const DEPLOY_KEY = 'genai_prices_deploy'
 
 export const REFRESH_MS = 24 * 3600_000
 export const RETRY_MS = 3600_000
@@ -16,7 +17,11 @@ export const RETRY_MS = 3600_000
 export const MAX_FILE_BYTES = 16 * 1024 * 1024
 export const FETCH_TIMEOUT_MS = 30_000
 
-type Stored = { url: string; etag: string | null; fetchedAt: number; count: number; table: PriceTable }
+/** `deploy`: the deploy whose parsePrices cut `table` down. */
+type Stored = { url: string; etag: string | null; fetchedAt: number; count: number; table: PriceTable; deploy?: number }
+
+/** When the running version was uploaded (ms); 0 without the binding. A time, not the id: in a gradual deploy the old and new versions take turns, and only the newer one counts. */
+const deployOf = (env: Partial<Pick<Env, 'CF_VERSION_METADATA'>>) => Date.parse(env.CF_VERSION_METADATA?.timestamp ?? '') || 0
 
 /** The source, or null when it is off (empty) or not https. */
 export function priceUrl(env: Pick<Env, 'GENAI_PRICES_URL'>): URL | null {
@@ -38,12 +43,20 @@ function parseStored(value: string | undefined): Stored | null {
   }
 }
 
-/** True for one caller when a refresh is due. It moves the due time on by RETRY_MS first, so a run that dies is retried. */
-async function claim(db: D1Database, now: number): Promise<boolean> {
-  const r = await db
-    .prepare('INSERT INTO app_state (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(app_state.value AS INTEGER) <= ?3')
-    .bind(DUE_KEY, String(now + RETRY_MS), now)
-    .run()
+/** True for one caller when a refresh is due, or this deploy is the first to ask. It moves the due time on by RETRY_MS first, so a run that dies is retried. */
+async function claim(db: D1Database, now: number, deploy: number): Promise<boolean> {
+  // one transaction: the second statement is what makes the first false for the next caller
+  const [r] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO app_state (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value
+         WHERE CAST(app_state.value AS INTEGER) <= ?3 OR ?4 > COALESCE((SELECT CAST(d.value AS INTEGER) FROM app_state d WHERE d.key = ?5), 0)`,
+      )
+      .bind(DUE_KEY, String(now + RETRY_MS), now, deploy, DEPLOY_KEY),
+    db
+      .prepare('INSERT INTO app_state (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(app_state.value AS INTEGER) < ?3')
+      .bind(DEPLOY_KEY, String(deploy), deploy),
+  ])
   return (r.meta.changes ?? 0) > 0
 }
 
@@ -70,17 +83,20 @@ async function bodyText(res: Response): Promise<string> {
 export async function refreshPrices(env: Env, now = Date.now(), f: typeof fetch = fetch): Promise<'off' | 'not_due' | 'unchanged' | 'stored'> {
   const url = priceUrl(env)
   if (!url) return 'off'
-  if (!(await claim(env.DB, now))) return 'not_due'
+  const deploy = deployOf(env)
+  if (!(await claim(env.DB, now, deploy))) return 'not_due'
   const last = parseStored(await read(env.DB, PRICES_KEY))
   const same = last?.url === url.href ? last : null
+  // what is stored was cut down by an older parsePrices: the whole file again, changed or not
+  const etag = same && (same.deploy ?? 0) >= deploy ? same.etag : null
   const done = [write(env.DB, CHECKED_KEY, String(now)), write(env.DB, DUE_KEY, String(now + REFRESH_MS))]
   // nothing in the request says whose install it is
   const res = await f(url.href, {
-    headers: { accept: 'application/json, text/plain', 'user-agent': 'price-refresh', ...(same?.etag ? { 'if-none-match': same.etag } : {}) },
+    headers: { accept: 'application/json, text/plain', 'user-agent': 'price-refresh', ...(etag ? { 'if-none-match': etag } : {}) },
     redirect: 'manual', // it could leave https
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
-  if (res.status === 304 && same?.etag) {
+  if (res.status === 304 && etag) {
     await env.DB.batch(done)
     return 'unchanged'
   }
@@ -90,8 +106,8 @@ export async function refreshPrices(env: Env, now = Date.now(), f: typeof fetch 
   }
   const { count, table } = parsePrices(await bodyText(res))
   if (same && count < same.count / 2) throw new PriceFileError(`${count} entries, had ${same.count}`)
-  const etag = res.headers.get('etag')
-  const next: Stored = { url: url.href, etag: etag && etag.length <= 200 ? etag : null, fetchedAt: now, count, table }
+  const tag = res.headers.get('etag')
+  const next: Stored = { url: url.href, etag: tag && tag.length <= 200 ? tag : null, fetchedAt: now, count, table, deploy }
   await env.DB.batch([write(env.DB, PRICES_KEY, JSON.stringify(next)), ...done])
   memo = null
   console.log(`genai prices: ${count} models`)

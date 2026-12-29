@@ -191,7 +191,7 @@ With `--all-projects` a model is one row over every project (the PROJECT column 
 project's own. `--by project` has one row per project, and needs `--all-projects`.
 
 Costs are list prices in USD on the tokens each call reported, at today's prices, also for past calls. Batch,
-long-context, regional and negotiated rates aren't known. The prices are fetched once a day, with a built-in table for what the
+long-context, regional and negotiated rates aren't known. The prices are fetched once a day and after each deploy, with a built-in table for what the
 list lacks ([self-hosting](self-host.md)); a note says how old they are. What has no price is never shown as $0:
 
 - `unpriced`: the model has no known price at that provider. houston doesn't use another provider's.

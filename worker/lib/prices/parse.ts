@@ -8,9 +8,9 @@ export type PriceTable = Partial<Record<Family, PriceRow[]>>
 
 export class PriceFileError extends Error {}
 
-const MODES = new Set(['chat', 'completion', 'responses', 'embedding'])
-/** Models whose reply isn't tokens: no output price is no gap. */
-const NO_OUTPUT = 'embedding'
+/** Models whose reply isn't billed as tokens: no output price is no gap. */
+const INPUT_ONLY = new Set(['embedding', 'decisions', 'extraction'])
+const MODES = new Set(['chat', 'completion', 'responses', ...INPUT_ONLY])
 /** USD per 1M tokens; dearer than any model is sold for, so a mistake. */
 export const MAX_USD = 2_000
 /** Entries kept; the file has about 1,200 that qualify. */
@@ -36,9 +36,9 @@ function row(key: string, entry: unknown): [Family, PriceRow] | null {
   // `bedrock/<region>/…`, `azure/<region>/…`: a span doesn't say where it ran
   if (!ID_RE.test(id) || ((family === 'bedrock' || family === 'azure') && id.includes('/'))) return null
   const input = perMillion(own(entry, 'input_cost_per_token'))
-  const output = perMillion(own(entry, 'output_cost_per_token')) ?? (mode === NO_OUTPUT ? 0 : null)
+  const output = perMillion(own(entry, 'output_cost_per_token')) ?? (INPUT_ONLY.has(mode) ? 0 : null)
   // 0 stands for "billed some other way" and "not known yet" as often as for free: no price, rather than a free call
-  if (!input || output === null || (output === 0 && mode !== NO_OUTPUT)) return null
+  if (!input || output === null || (output === 0 && !INPUT_ONLY.has(mode))) return null
   // a free cache write is a price some have, a free read is a gap
   return [family, [id, input, output, perMillion(own(entry, 'cache_read_input_token_cost')) || null, perMillion(own(entry, 'cache_creation_input_token_cost'))]]
 }

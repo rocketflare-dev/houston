@@ -52,7 +52,7 @@ install upgraded from before dashboards needs this namespace before its next dep
 
 ## Model prices
 The AI page and `houston llm` price model calls from a public list, [LiteLLM's](https://github.com/BerriAI/litellm), which the cron fetches
-once a day (about 7 MB when it changed, nothing when it didn't) and cuts down to about 50 KB in D1: the providers' own prices
+once a day (about 7 MB when it changed, nothing when it didn't) and in full after each deploy, and cuts down to about 50 KB in D1: the providers' own prices
 only, no resellers'. A failed or odd-looking download keeps the last one and is tried again an hour later; the Worker logs
 `genai prices: …`. Models the list lacks come from a table in the code. The request carries no key and nothing about your
 install, but like every request from a Worker it has the `CF-Worker` header that Cloudflare adds, which names the zone.

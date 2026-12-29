@@ -5,7 +5,7 @@ import worker from '../../index'
 import { testEnv, type TestEnv } from '../test-app'
 import { MAX_ENTRIES, parsePrices } from './parse'
 import { familyOf } from './providers'
-import { CHECKED_KEY, DUE_KEY, loadPrices, MAX_FILE_BYTES, MEMO_MS, PRICES_KEY, refreshPrices, REFRESH_MS, resetPrices, RETRY_MS } from './store'
+import { CHECKED_KEY, DEPLOY_KEY, DUE_KEY, loadPrices, MAX_FILE_BYTES, MEMO_MS, PRICES_KEY, refreshPrices, REFRESH_MS, resetPrices, RETRY_MS } from './store'
 
 const NOW = Date.parse('2026-12-20T12:00:00Z')
 const URL_ = 'https://prices.example.com/list.json'
@@ -44,6 +44,13 @@ describe('parsePrices', () => {
     expect(rows({ ...bad, ...good })).toEqual({ openai: [['good', 1, 5, null, null]] })
     expect(rows({ e: { ...entry('openai', 2e-8), mode: 'embedding', output_cost_per_token: undefined } })).toEqual({ openai: [['e', 0.02, 0, null, null]] })
     expect(rows({ w: entry('deepseek', 1e-6, 5e-6, { cache_read_input_token_cost: 0, cache_creation_input_token_cost: 0 }) })).toEqual({ deepseek: [['w', 1, 5, null, 0]] })
+  })
+
+  it('keeps models billed for their input alone, by their mode', () => {
+    for (const mode of ['decisions', 'extraction']) {
+      expect(rows({ 'cloudflare/@cf/x/judge': { ...entry('cloudflare', 2.4e-7, 0), mode } }), mode).toEqual({ cloudflare: [['@cf/x/judge', 0.24, 0, null, null]] })
+      expect(() => rows({ x: { ...entry('cloudflare', 0, 0), mode } }), mode).toThrow()
+    }
   })
 
   it('takes hostile keys as names, nothing more', () => {
@@ -99,6 +106,38 @@ describe('refreshPrices', () => {
     const other = source(ok)
     await refreshPrices(t.env, NOW + 2 * REFRESH_MS, other.f)
     expect(new Headers(other.asked[0].init.headers).has('if-none-match')).toBe(false)
+  })
+
+  const deployed = (iso: string) => void (t.env.CF_VERSION_METADATA = { id: iso, tag: '', timestamp: iso })
+
+  it('asks for the whole file after a deploy, once, due or not', async () => {
+    deployed('2026-12-19T00:00:00Z')
+    await refreshPrices(t.env, NOW, source(ok).f)
+    deployed('2026-12-20T12:01:00Z')
+    const s = source(ok)
+    expect((await Promise.all([refreshPrices(t.env, NOW + 120_000, s.f), refreshPrices(t.env, NOW + 120_000, s.f)])).sort()).toEqual(['not_due', 'stored'])
+    expect(new Headers(s.asked[0].init.headers).has('if-none-match')).toBe(false)
+    // the version before it, still taking turns, asks nothing
+    deployed('2026-12-19T00:00:00Z')
+    expect(await refreshPrices(t.env, NOW + 180_000, s.f)).toBe('not_due')
+    deployed('2026-12-20T12:01:00Z')
+    expect(await refreshPrices(t.env, NOW + 240_000, s.f)).toBe('not_due')
+    expect(s.asked).toHaveLength(1)
+    // the day after, changes only
+    const next = source(() => new Response(null, { status: 304 }))
+    expect(await refreshPrices(t.env, NOW + 120_000 + REFRESH_MS, next.f)).toBe('unchanged')
+    expect(new Headers(next.asked[0].init.headers).get('if-none-match')).toBe('"v1"')
+  })
+
+  it('a fetch that fails after a deploy is tried again after an hour, still for the whole file', async () => {
+    await refreshPrices(t.env, NOW, source(ok).f)
+    deployed('2026-12-20T12:01:00Z')
+    await expect(refreshPrices(t.env, NOW + 120_000, source(() => new Response('no', { status: 500 })).f)).rejects.toThrow()
+    expect(state(DEPLOY_KEY)).toBe(String(Date.parse('2026-12-20T12:01:00Z')))
+    const s = source(ok)
+    expect(await refreshPrices(t.env, NOW + 180_000, s.f)).toBe('not_due')
+    expect(await refreshPrices(t.env, NOW + 120_000 + RETRY_MS, s.f)).toBe('stored')
+    expect(new Headers(s.asked[0].init.headers).has('if-none-match')).toBe(false)
   })
 
   it('of two overlapping runs only one asks', async () => {

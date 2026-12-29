@@ -7,7 +7,7 @@ paths:
 # API Patterns
 
 `worker/index.ts` builds `app` (`new Hono<AppEnv>().basePath('/api')`), mounts the route files and exports the Worker
-(`fetch` sends `/v1/*` to the separate `ingest` app, everything else to `app`; `scheduled` runs the monitors, issue alerts and pruning, and the daily model prices) and the
+(`fetch` sends `/v1/*` to the separate `ingest` app, everything else to `app`; `scheduled` runs the monitors, issue alerts and pruning, and the model prices, daily and after each deploy) and the
 `Tail` class. Route map and mount order: `worker/CLAUDE.md`.
 
 ## Every route ships with its CLI command

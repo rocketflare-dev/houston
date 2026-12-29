@@ -17,7 +17,7 @@ products the design draws on.**
   in R2 (`DATA`, which also holds each statement's SQL, `sql/<project>/<hash>`: spans carry only the hash); errors are also grouped into issues in D1 at ingest (`worker/lib/issues/`). Queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
   the semantic layer under `/api/cube` (`worker/lib/cube/`: Logs, Spans, Metrics cubes; results cached in the `CACHE`
   KV namespace). The `TAIL` Durable Object (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask and
-  notebooks. Cron `* * * * *` runs the monitors, issue alerts, the pruning and, once a day, the
+  notebooks. Cron `* * * * *` runs the monitors, issue alerts, the pruning and, once a day and after each deploy, the
   model price refresh (`worker/lib/prices/`).
 - drizzle-cube's React UI (with recharts) draws the dashboard and notebook pages only, in a lazy chunk; every other
   chart is hand-rolled SVG.
