@@ -279,7 +279,7 @@ describe('the price of a call', () => {
 
   it('is not known when fetching is off, or what is stored can’t be read', async () => {
     await refreshPrices(t.env, NOW, source(ok).f)
-    expect((await loadPrices(t.env, NOW)).info.sources).toEqual([{ host: 'prices.example.com', checkedAt: NOW }, { host: new URL(WORKERS_AI_URL).host, checkedAt: NOW }])
+    expect((await loadPrices(t.env, NOW)).info.sources).toEqual([{ name: 'prices.example.com', host: 'prices.example.com', checkedAt: NOW }, { name: 'Cloudflare', host: new URL(WORKERS_AI_URL).host, checkedAt: NOW }])
     t.env.GENAI_PRICES_URL = ''
     expect(await price('anthropic', 'claude-new')).toBeNull()
     expect(await price('anthropic', 'claude-new')).toBeNull()
@@ -320,6 +320,13 @@ describe('GET /api/llm/prices', () => {
     expect(r.sync).toMatchObject({ sources: [{ host: 'prices.example.com', checkedAt: NOW }, { checkedAt: NOW }], nextAt: NOW + REFRESH_MS })
     expect(find(r, 'vertex', 'claude-new')).toEqual([{ provider: 'vertex', model: 'claude-new', input: 5, output: 25 }])
     expect(r.prices).toHaveLength(6)
+  })
+
+  it('names LiteLLM’s list as such, and any other by its host', async () => {
+    t.env.GENAI_PRICES_URL = 'https://raw.githubusercontent.com/BerriAI/litellm/main/list.json'
+    expect((await get()).sync.sources.map((s) => s.name)).toEqual(['LiteLLM', 'Cloudflare'])
+    t.env.GENAI_PRICES_URL = 'https://raw.githubusercontent.com/someone/else/main/list.json'
+    expect((await get()).sync.sources[0].name).toBe('raw.githubusercontent.com')
   })
 
   it('is empty before the first sync, and with syncing off', async () => {

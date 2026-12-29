@@ -62,4 +62,4 @@ const DAY_MS = 24 * 3600_000
 export const overdueSources = (sources: readonly PriceSource[], now: number) => sources.filter((s) => s.checkedAt !== null && now - s.checkedAt > DAY_MS + 3600_000)
 /** When every source had been synced: the oldest of them. null while one never has. */
 export const syncedAt = (sources: readonly PriceSource[]) => (sources.length && sources.every((s) => s.checkedAt !== null) ? Math.min(...sources.map((s) => s.checkedAt!)) : null)
-export const hostsOf = (sources: readonly PriceSource[]) => sources.map((s) => s.host).join(' and ')
+export const namesOf = (sources: readonly PriceSource[]) => sources.map((s) => s.name).join(' and ')

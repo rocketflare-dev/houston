@@ -17,7 +17,7 @@ beforeEach(() => {
       { provider: 'openai', model: 'model-a\u001b[2J', input: 2, output: 10 },
       { provider: 'cloudflare', model: '@cf/x/judge', input: 0.24, output: 0 },
     ],
-    sync: { sources: [{ host: 'prices.example.com', checkedAt: Date.now() - 3 * 3600_000 }], nextAt: Date.now() + 21 * 3600_000 },
+    sync: { sources: [{ name: 'prices.example.com', host: 'prices.example.com', checkedAt: Date.now() - 3 * 3600_000 }], nextAt: Date.now() + 21 * 3600_000 },
   }
   for (const [k, v] of Object.entries({ HOUSTON_CONFIG: '/nonexistent/houston.json', HOUSTON_URL: 'https://houston.example.com', HOUSTON_TOKEN: 'hsc_test', HOUSTON_PROJECT: '', HOUSTON_PROFILE: '' })) vi.stubEnv(k, v)
   vi.stubGlobal('fetch', async (url: URL) => (requests.push(url), Response.json(body)))

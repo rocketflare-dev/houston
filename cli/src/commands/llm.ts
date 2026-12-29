@@ -5,7 +5,7 @@ import type { Command } from 'commander'
 import { formatCount, formatPercent, formatTime } from '../../../shared/format.ts'
 import { allTokens, cacheShare, costText, LLM_BY, LLM_BY_ALL, LLM_SORTS, sortUsage, type LlmBy, type LlmSort, type LlmStats } from '../../../shared/llm-usage.ts'
 import { llmHref } from '../../../shared/llm-view.ts'
-import { hostsOf, syncedAt } from '../../../shared/model-prices.ts'
+import { namesOf, syncedAt } from '../../../shared/model-prices.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
 import type { LlmUsageResponse } from '../../../shared/query/responses.ts'
 import { act, type Ctx } from '../context.ts'
@@ -64,7 +64,7 @@ function notes(ctx: Ctx, r: LlmUsageResponse, shown: number, of: number, by: Llm
   if (t.noUsage) ctx.note(`not in the cost: ${formatCount(t.noUsage)} calls that report no tokens`)
   if (t.unreadable) ctx.note(`${formatCount(t.unreadable)} more spans look like model calls, but their attributes are too large to read`)
   const synced = syncedAt(prices.sources)
-  if (t.calls) ctx.note(synced === null ? 'model prices have not all been synced: some calls may have no cost' : `list prices from ${cell(hostsOf(prices.sources))}, synced ${formatTime(synced, { date: true, millis: false })}; a model they lack is unpriced`)
+  if (t.calls) ctx.note(synced === null ? 'model prices have not all been synced: some calls may have no cost' : `list prices from ${cell(namesOf(prices.sources))}, synced ${formatTime(synced, { date: true, millis: false })}; a model they lack is unpriced`)
   metaNote(ctx, shown, r.meta)
 }
 

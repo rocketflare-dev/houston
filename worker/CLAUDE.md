@@ -110,7 +110,7 @@ paths, services, rows, series, prices, meta }`, for the AI page and `houston llm
 - `priceOf(provider, model)`: the fetched price of that provider (exact id, then `normaliseModel`), else null: there is
   no fallback table, an old price would pass for a current one. Without a provider only a bare id counts, as its
   maker's. Never another provider's price: a call through a gateway houston doesn't know is unpriced.
-- `listPrices` (`GET /api/llm/prices`; types in `shared/model-prices.ts`): the fetched prices and `sync` (`sources`: each `host` and `checkedAt`; `nextAt`), read from D1 each time.
+- `listPrices` (`GET /api/llm/prices`; types in `shared/model-prices.ts`): the fetched prices and `sync` (`sources`: each `name`, `host` and `checkedAt`; `nextAt`), read from D1 each time.
 - Parsed prices are kept 5 min per isolate for `loadPrices`. `GENAI_PRICES_URL` empty: no fetching and no prices.
 
 ## Projects and keys (`projects.ts`, `lib/projects.ts`, `lib/api-keys.ts`)

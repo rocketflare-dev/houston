@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
 import { formatAgo, formatTime } from '../../shared/format'
-import { parsePriceView, priceText, providerLabel, hostsOf, overdueSources, syncedAt, viewPrices, withPriceView, type ModelPricesResponse, type PriceSort, type PriceSync, type PriceView } from '../../shared/model-prices'
+import { parsePriceView, priceText, providerLabel, namesOf, overdueSources, syncedAt, viewPrices, withPriceView, type ModelPricesResponse, type PriceSort, type PriceSync, type PriceView } from '../../shared/model-prices'
 import type { SortState } from '../../shared/table-view'
 import { PageBar, PageTitle, useRefreshControl } from '../components/PageChrome'
 import { Empty, ErrorState, Loading } from '../components/States'
@@ -117,21 +117,21 @@ function Sync({ sync: { sources, nextAt } }: { sync: PriceSync }) {
         {!sources.length ? (
           'Syncing is off, so no model has a price.'
         ) : last === null ? (
-          `Not synced yet from ${hostsOf(waiting)}.`
+          `Not synced yet from ${namesOf(waiting)}.`
         ) : (
           <>
-            Last synced <strong>{formatAgo(last, now)}</strong> ({at(last)}) from {hostsOf(sources)}.
+            Last synced <strong>{formatAgo(last, now)}</strong> ({at(last)}) from {namesOf(sources)}.
           </>
         )}
         {nextAt !== null && ` Next sync ${nextAt > now ? at(nextAt) : 'is due now'}.`}
       </p>
       {late.length > 0 && (
         <p className="tone-warning" role="status">
-          Syncs are daily, and none from {hostsOf(late)} has worked for over a day. These are the last prices that came through.
+          Syncs are daily, and none from {namesOf(late)} has worked for over a day. These are the last prices that came through.
         </p>
       )}
       <p className="text-muted text-[12px]">
-        List prices in US dollars for 1 million (1M) tokens, synced once a day and after each deploy: Workers AI from Cloudflare’s pricing page, every other provider from LiteLLM’s list or the one this install is set to. – means no known price. Calls to a model
+        List prices in US dollars for 1 million (1M) tokens, synced once a day and after each deploy: Workers AI from Cloudflare’s pricing page, every other provider from {sources[0]?.name ?? 'LiteLLM'}. – means no known price. Calls to a model
         that isn’t listed show as unpriced.
       </p>
     </div>

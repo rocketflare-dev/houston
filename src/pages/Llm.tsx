@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { seriesVar } from '../../shared/colors'
 import { formatCount, formatDuration, formatPercent, formatTime, formatUsd, toMs } from '../../shared/format'
-import { hostsOf, syncedAt } from '../../shared/model-prices'
+import { namesOf, syncedAt } from '../../shared/model-prices'
 import { cacheShare, costText, inputTokens, LLM_BY, LLM_BY_ALL, type LlmBy, type LlmPrices, type LlmProject, type LlmRow, type LlmStats, type LlmTotals } from '../../shared/llm-usage'
 import { callFilters, callsOf, FEW_CALLS, groupsOf, llmHistogram, matchesGroup, modelSeries, narrowLlm, openGroup, parseLlmView, partsOf, pricesOf, projectOf, sortGroups, withLlmView, type LlmChart, type LlmGroup, type LlmView, type LlmViewSort, type PriceUsed } from '../../shared/llm-view'
 import { ALL_PROJECTS } from '../../shared/project-scope'
@@ -298,7 +298,7 @@ function PriceNotes({ t, prices }: { t: LlmTotals; prices: LlmPrices }) {
     <div className="usage-pinned text-muted flex flex-col gap-1 p-3 text-[12px]">
       {left.length > 0 && <p>Not in the cost: {left.join('; ')}.</p>}
       <p className="max-w-[100ch]">
-        {synced === null ? 'Model prices haven’t all been synced, so some calls may have no cost.' : `List prices from ${hostsOf(prices.sources)}, synced ${dateOf(synced)}; a model they don’t have is unpriced.`}{' '}
+        {synced === null ? 'Model prices haven’t all been synced, so some calls may have no cost.' : `List prices from ${namesOf(prices.sources)}, synced ${dateOf(synced)}; a model they don’t have is unpriced.`}{' '}
         They apply to past calls too, without discounts.{' '}
         <a className="link" href="/settings/prices" onClick={onLinkClick}>
           All model prices

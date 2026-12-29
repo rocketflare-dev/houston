@@ -1,7 +1,7 @@
 // prices: the list prices model calls are costed with, searched, and when they were last synced.
 import type { Command } from 'commander'
 import { formatAgo, formatTime } from '../../../shared/format.ts'
-import { PRICE_SORTS, pricesHref, priceText, hostsOf, overdueSources, syncedAt, viewPrices, type ModelPrice, type ModelPricesResponse, type PriceView } from '../../../shared/model-prices.ts'
+import { PRICE_SORTS, pricesHref, priceText, namesOf, overdueSources, syncedAt, viewPrices, type ModelPrice, type ModelPricesResponse, type PriceView } from '../../../shared/model-prices.ts'
 import { act, type Ctx } from '../context.ts'
 import { cell, table } from '../output.ts'
 import { oneOf } from './llm.ts'
@@ -25,10 +25,10 @@ function notes(ctx: Ctx, { sync: s }: ModelPricesResponse, shown: number, of: nu
   const last = syncedAt(s.sources)
   const next = s.nextAt === null ? '' : `, next ${s.nextAt > Date.now() ? time(s.nextAt) : 'due now'}`
   if (!s.sources.length) ctx.note('syncing is off: no model has a price')
-  else if (last === null) ctx.note(`not synced yet from ${cell(hostsOf(s.sources.filter((x) => x.checkedAt === null)))}${next}`)
-  else ctx.note(`USD per 1M tokens; last synced ${formatAgo(last)} (${time(last)}) from ${cell(hostsOf(s.sources))}${next}`)
+  else if (last === null) ctx.note(`not synced yet from ${cell(namesOf(s.sources.filter((x) => x.checkedAt === null)))}${next}`)
+  else ctx.note(`USD per 1M tokens; last synced ${formatAgo(last)} (${time(last)}) from ${cell(namesOf(s.sources))}${next}`)
   const late = overdueSources(s.sources, Date.now())
-  if (late.length) ctx.note(`no sync from ${cell(hostsOf(late))} has worked for over a day: these are the last prices that came through`)
+  if (late.length) ctx.note(`no sync from ${cell(namesOf(late))} has worked for over a day: these are the last prices that came through`)
 }
 
 export function registerPrices(program: Command) {

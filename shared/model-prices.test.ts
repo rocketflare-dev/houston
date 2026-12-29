@@ -38,7 +38,7 @@ describe('the price list', () => {
 })
 
 it('a source is overdue an hour after the day is up, never before its first sync', () => {
-  const [old, never] = [{ host: 'a.example.com', checkedAt: 0 }, { host: 'b.example.com', checkedAt: null }]
+  const [old, never] = [{ name: 'a.example.com', host: 'a.example.com', checkedAt: 0 }, { name: 'b.example.com', host: 'b.example.com', checkedAt: null }]
   expect(overdueSources([old, never], 25 * 3600_000)).toEqual([])
   expect(overdueSources([old, never], 25 * 3600_000 + 1)).toEqual([old])
   expect([syncedAt([old, never]), syncedAt([old, { ...old, checkedAt: 5 }]), syncedAt([])]).toEqual([null, 0, null])

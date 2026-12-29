@@ -128,7 +128,7 @@ it('prices the model that answered, else the one asked for', async () => {
   rows.usage = [row(asked), ...['gpt-6.3-astra-2026-12-01', 'small', 'never-heard-of'].map((billed) => row({ ...asked, billed }))]
   const r = await get()
   expect(r.models[0].billed.map((x) => x.price?.input)).toEqual([100, 1, 100])
-  expect(r.prices.sources).toEqual([{ host: 'prices.example.com', checkedAt: 5 }, { host: expect.any(String), checkedAt: null }])
+  expect(r.prices.sources).toEqual([expect.objectContaining({ host: 'prices.example.com', checkedAt: 5 }), expect.objectContaining({ name: 'Cloudflare', checkedAt: null })])
 })
 
 it('buckets per model, whatever it was billed as; the rest of the numbers too', async () => {

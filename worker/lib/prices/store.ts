@@ -85,10 +85,11 @@ async function bodyText(res: Response): Promise<string> {
   }
 }
 
-type Source = { url: string; key: string; checkedKey: string; parse(text: string): { count: number; table: PriceTable } }
+type Source = { name: string; url: string; key: string; checkedKey: string; parse(text: string): { count: number; table: PriceTable } }
+const LITELLM = /^https:\/\/raw\.githubusercontent\.com\/BerriAI\/litellm\//i
 const sourcesOf = (file: URL): Source[] => [
-  { url: file.href, key: PRICES_KEY, checkedKey: CHECKED_KEY, parse: parsePrices },
-  { url: WORKERS_AI_URL, key: CF_PRICES_KEY, checkedKey: CF_CHECKED_KEY, parse: parseWorkersAi },
+  { name: LITELLM.test(file.href) ? 'LiteLLM' : file.host, url: file.href, key: PRICES_KEY, checkedKey: CHECKED_KEY, parse: parsePrices },
+  { name: 'Cloudflare', url: WORKERS_AI_URL, key: CF_PRICES_KEY, checkedKey: CF_CHECKED_KEY, parse: parseWorkersAi },
 ]
 
 /** Fetches and stores one source's prices. Throws when that fails; the old ones stay. */
@@ -159,7 +160,7 @@ async function load(env: Env): Promise<Loaded & { on: boolean }> {
     sourcesOf(url).map(async (src) => {
       const [value, checked] = await Promise.all([read(env.DB, src.key), read(env.DB, src.checkedKey)])
       const stored = parseStored(value)
-      return { table: stored?.table, source: { host: new URL(stored?.url ?? src.url).host, checkedAt: stored && (Number(checked) || stored.fetchedAt) } }
+      return { table: stored?.table, source: { name: src.name, host: new URL(src.url).host, checkedAt: stored && (Number(checked) || stored.fetchedAt) } }
     }),
   )
   return { on: true, table: Object.assign({}, ...all.map((x) => x.table)) as PriceTable, sources: all.map((x) => x.source) }

@@ -210,7 +210,7 @@ houston prices --provider openai --sort output                # or model (defaul
 
 `houston prices` lists the prices in use, in USD per million tokens, and needs no project. Words match the model or provider name. `–` is a price that
 isn't known. `--url` prints the link to the same list in the app (Settings > Model prices). `--json` gives `{ prices, sync }`, where `sync` has `sources` (each
-`host`, and `checkedAt`, its last sync that worked) and `nextAt`. In a search `5.6` and `5-6` are the same.
+`name` and `host`, and `checkedAt`, its last sync that worked) and `nextAt`. In a search `5.6` and `5-6` are the same.
 
 A model call is a span whose `gen_ai.operation.name` is `chat`, `text_completion`, `generate_content` or `embeddings`, or one
 that names a model and is a `rerank`, a `retrieval` or says no operation. Agent and tool spans hold calls and aren't

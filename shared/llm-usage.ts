@@ -58,8 +58,8 @@ export type LlmTotals = LlmStats & {
 
 export type LlmBucket = Pick<LlmStats, 'calls' | 'errors' | 'totalNs' | 'tokens' | 'cost' | 'unpriced'> & { bucket: string; provider: string | null; model: string | null }
 
-/** Where prices come from, and the last sync of each that worked (epoch ms; null before the first). */
-export type PriceSource = { host: string; checkedAt: number | null }
+/** Where prices come from (`name`: LiteLLM, Cloudflare, or another list's host), and the last sync of each that worked (epoch ms; null before the first). */
+export type PriceSource = { name: string; host: string; checkedAt: number | null }
 /** `sources` empty: syncing is off, and nothing has a price. */
 export type LlmPrices = { sources: PriceSource[] }
 

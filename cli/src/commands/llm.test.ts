@@ -27,7 +27,7 @@ const usage = (): LlmUsageResponse => ({
   paths: [{ project: blog, path: 'GET /a', ...stats() }, { project: shop, path: null, ...stats({ cost: null }) }],
   services: [{ project: shop, service: 'web', ...stats() }],
   rows: [], series: { bucketSeconds: 1800, buckets: [] },
-  prices: { sources: [{ host: 'prices.example.com', checkedAt: 0 }] }, meta: { ms: 1, bytesScanned: 1, from: 0, to: 1 },
+  prices: { sources: [{ name: 'prices.example.com', host: 'prices.example.com', checkedAt: 0 }] }, meta: { ms: 1, bytesScanned: 1, from: 0, to: 1 },
 })
 
 beforeEach(() => {
