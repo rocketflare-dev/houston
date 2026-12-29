@@ -5,6 +5,7 @@ import type { Command } from 'commander'
 import { formatCount, formatPercent, formatTime } from '../../../shared/format.ts'
 import { allTokens, cacheShare, costText, LLM_BY, LLM_BY_ALL, LLM_SORTS, sortUsage, type LlmBy, type LlmSort, type LlmStats } from '../../../shared/llm-usage.ts'
 import { llmHref } from '../../../shared/llm-view.ts'
+import { namesOf, syncedAt } from '../../../shared/model-prices.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
 import type { LlmUsageResponse } from '../../../shared/query/responses.ts'
 import { act, type Ctx } from '../context.ts'
@@ -62,11 +63,12 @@ function notes(ctx: Ctx, r: LlmUsageResponse, shown: number, of: number, by: Llm
   if (t.unpriced.tokens) ctx.note(`not in the cost: ${formatCount(t.unpriced.tokens)} tokens without a known price${t.unpriced.calls ? ` (${formatCount(t.unpriced.calls)} calls to models without one)` : ''}`)
   if (t.noUsage) ctx.note(`not in the cost: ${formatCount(t.noUsage)} calls that report no tokens`)
   if (t.unreadable) ctx.note(`${formatCount(t.unreadable)} more spans look like model calls, but their attributes are too large to read`)
-  if (t.calls) ctx.note(prices.fetched ? `list prices from ${cell(prices.fetched.host)}, ${formatTime(prices.fetched.at, { date: true, millis: false })}; built-in ones of ${cell(prices.builtIn)} where it has none` : `built-in list prices of ${cell(prices.builtIn)}`)
+  const synced = syncedAt(prices.sources)
+  if (t.calls) ctx.note(synced === null ? 'model prices have not all been synced: some calls may have no cost' : `list prices from ${cell(namesOf(prices.sources))}, synced ${formatTime(synced, { date: true, millis: false })}; a model they lack is unpriced`)
   metaNote(ctx, shown, r.meta)
 }
 
-function oneOf<T extends string>(flag: string, v: string, of: readonly T[]): T {
+export function oneOf<T extends string>(flag: string, v: string, of: readonly T[]): T {
   if (!(of as readonly string[]).includes(v)) throw new CliError(`${flag} ${v}: ${of.join(', ')}`, { exitCode: EXIT.invalid })
   return v as T
 }

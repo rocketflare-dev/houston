@@ -87,7 +87,7 @@ describe('groups', () => {
     expect(partsOf(rows, 'service', 'web', 'shop')).toHaveLength(4)
     expect(partsOf(rows, 'service', 'web', 'blog')).toHaveLength(0)
     expect(partsOf(rows, 'project', 'shop', 'shop')).toHaveLength(4)
-    const price = { input: 1, output: 2, from: 'built-in' as const }
+    const price = { input: 1, output: 2 }
     const models = [model('a', { billed: [{ model: 'a-1', price }, { model: 'a-2', price: null }] }), model('c', { billed: [{ model: 'c', price }] })]
     expect(pricesOf(models, [rows[0], rows[1]])).toEqual([{ provider: 'example-ai', model: 'a-1', price }, { provider: 'example-ai', model: 'a-2', price: null }])
   })

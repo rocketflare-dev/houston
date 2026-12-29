@@ -11,8 +11,8 @@ export { DB_MAX_RANGE_MS as LLM_MAX_RANGE_MS } from './db-insights.ts'
 /** Each token once: `input` is what neither came from the provider's cache nor went into it. */
 export type LlmTokens = { input: number; output: number; cacheRead: number; cacheWrite: number }
 
-/** USD per 1M tokens, and where from: the daily price file or the table in the code. */
-export type LlmPrice = { input: number; output: number; cacheRead?: number; cacheWrite?: number; from: 'fetched' | 'built-in' }
+/** USD per 1M tokens. */
+export type LlmPrice = { input: number; output: number; cacheRead?: number; cacheWrite?: number }
 
 export type LlmStats = {
   calls: number
@@ -58,12 +58,10 @@ export type LlmTotals = LlmStats & {
 
 export type LlmBucket = Pick<LlmStats, 'calls' | 'errors' | 'totalNs' | 'tokens' | 'cost' | 'unpriced'> & { bucket: string; provider: string | null; model: string | null }
 
-/** Where prices come from. `fetched` null: off, or not fetched yet; the built-in table alone. */
-export type LlmPrices = {
-  fetched: { host: string; at: number; checkedAt: number; models: number } | null
-  /** The day the built-in table was read from the providers' pages. */
-  builtIn: string
-}
+/** Where prices come from (`name`: LiteLLM, Cloudflare, or another list's host), and the last sync of each that worked (epoch ms; null before the first). */
+export type PriceSource = { name: string; host: string; checkedAt: number | null }
+/** `sources` empty: syncing is off, and nothing has a price. */
+export type LlmPrices = { sources: PriceSource[] }
 
 /** Entries in each list, by cost (over several projects: also the first by every other sort, and some of each project). */
 export const LLM_MAX_GROUPS = 200

@@ -1,5 +1,5 @@
 // The settings area's own nav: a narrow column on the page surface, left of the settings page, apart from the rail.
-// "You" for everyone; "Admin" only for admins (App.tsx sends anyone else from those pages to /settings/account).
+// "You" and "Reference" for everyone; "Admin" only for admins (App.tsx sends anyone else from those pages to /settings/account).
 import { useCallback, useId, type ReactNode } from 'react'
 import { onLinkClick, type Route } from '../lib/router'
 import { useProjectLock } from './PageChrome'
@@ -10,6 +10,7 @@ type Item = { href: string; label: string; match: Route['name'][] }
 
 const GROUPS: { heading: string; admin?: boolean; items: Item[] }[] = [
   { heading: 'You', items: [{ href: '/settings/account', label: 'Account', match: ['account'] }] },
+  { heading: 'Reference', items: [{ href: '/settings/prices', label: 'Model prices', match: ['modelPrices'] }] },
   {
     heading: 'Admin',
     admin: true,

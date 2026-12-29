@@ -17,7 +17,7 @@ products the design draws on.**
   in R2 (`DATA`, which also holds each statement's SQL, `sql/<project>/<hash>`: spans carry only the hash); errors are also grouped into issues in D1 at ingest (`worker/lib/issues/`). Queries go to Basin SQL over HTTP. drizzle-cube (with drizzle-orm as its Basin query builder only) is
   the semantic layer under `/api/cube` (`worker/lib/cube/`: Logs, Spans, Metrics cubes; results cached in the `CACHE`
   KV namespace). The `TAIL` Durable Object (class `Tail`) runs the live tail. `AI` (Workers AI) answers Ask and
-  notebooks. Cron `* * * * *` runs the monitors, issue alerts, the pruning and, once a day, the
+  notebooks. Cron `* * * * *` runs the monitors, issue alerts, the pruning and, once a day and after each deploy, the
   model price refresh (`worker/lib/prices/`).
 - drizzle-cube's React UI (with recharts) draws the dashboard and notebook pages only, in a lazy chunk; every other
   chart is hand-rolled SVG.
@@ -75,7 +75,7 @@ docs/            self-host.md, sending-data.md, cli.md, basin-spike.md (Basin me
   `/monitors/new`, `/monitors/:id`, `/monitors/:id/edit`, `/cli` (confirms `houston login`: the user types the code),
   `/login`, `/auth/verify`. `?project=<slug>` selects that project; `?project=*` is every project on `/issues`, `/monitors`,
   `/database`, `/llm`, `/dashboards` and `/notebooks`, and the other project pages ask for one (`shared/project-scope.ts`). Settings (`/settings` opens `/settings/account`), with their own nav
-  (`components/SettingsLayout.tsx`): `/settings/account` (your CLI sessions); admin only (others are sent to
+  (`components/SettingsLayout.tsx`): `/settings/account` (your CLI sessions), `/settings/prices` (model prices, last sync); admin only (others are sent to
   `/settings/account`): `/settings/users`, `/settings/projects`, `/settings/projects/:slug` (settings and keys),
   `/settings/channels` (notification channels). The old `/account`, `/admin`, `/admin/users`, `/projects`,
   `/projects/:slug` and `/monitors/channels` redirect there (`shared/settings.ts`). Query pages keep their state in the

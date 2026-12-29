@@ -33,6 +33,7 @@ Every route and its CLI command: `cli/src/routes.ts`.
 | `cube.ts` | `GET /api/cube/meta`, `GET\|POST /api/cube/load`, `POST /api/cube/batch`, `GET /api/cube/sql`, `POST /api/cube/dry-run`, `POST /api/cube/explain`, `POST /api/cube/agent/chat` | drizzle-cube's REST surface; scope from the optional `X-Houston-Project` header (404 `project_not_found`), else every project; `X-Houston-Range` is the window for queries stating none; 400 `window_too_large`; `/agent/chat` is the notebook agent (SSE; `{ message, history? }`, 400 `invalid_message`; 429 `rate_limited` past `ASK_RATE_PER_MIN`, logged in `ask_calls` as kind `notebook`); `worker/lib/cube/CLAUDE.md` |
 | `db.ts` | `GET /api/db/queries`, `GET /api/db/statements/:hash` | `/queries` (also `?project=*`): "Database" below; `/statements` (`requireProject`): `{ hash, text }`, a statement's SQL without its literals, `Cache-Control: private`; 400 `invalid_hash`, 404 `not_found` (never seen in this project, or not written yet), 503 `sql_not_stored` without `DATA`; `lib/sql-texts.ts` |
 | `llm.ts` | `GET /api/llm/usage` | also `?project=*`; "Model calls" below |
+| `llm.ts` | `GET /api/llm/prices` | `{ prices, sync }`, no project: every price a call can get, and the last sync; "Model prices" below |
 | `dashboards.ts` | `GET\|POST /api/dashboards`, `GET\|PATCH\|DELETE /api/dashboards/:id`, `POST /api/dashboards/:id/reset`; the same for `/api/notebooks` (no reset) | shared by every user; list `?scope=project\|cross\|all`, `?project=` (filter, 404 `project_not_found`), `?owner=me\|others\|all` → `{ mine, others }`; scope is `projectId` in the body (400 `project_not_found`); `invalid_name`, `invalid_config`; a dashboard's config states no time of its own (`shared/dashboards/normalize.ts` `ownTimeless`, on create, update and read: no date-range filters or `dateRange`s, no time dashboard filter; the top bar's range is the window); builtin dashboards (`builtin` name, e.g. `overview`, also usable as `:id`) are created on the first list, reset (409 `not_builtin` otherwise) and never deleted (409 `builtin`); D1 in `lib/cube-items.ts`, `lib/dashboards.ts` |
 | `ingest.ts` | `POST /v1/logs\|traces\|metrics` | below; pipeline in `shared/otlp/CLAUDE.md` |
 | `email.ts` | (none) | `sendEmail` (Resend) and the email templates (inline colours: mail clients can't read tokens) |
@@ -93,19 +94,24 @@ paths, services, rows, series, prices, meta }`, for the AI page and `houston llm
 - `totals.unreadable`: spans named like model calls (`chat …`) whose attributes are over 2,000 bytes, in no other number.
 
 ## Model prices (`lib/prices/`)
-- `store.ts` `refreshPrices`, from the cron: once 24 h after the last success, 1 h after a failure. It claims the run in one
-  conditional upsert of `app_state.genai_prices_due_at` (so overlapping crons fetch once), then GETs `GENAI_PRICES_URL`
-  with the stored ETag (https only, redirects not followed, 30 s, 16 MiB counted as it streams). The request has no install
+- `store.ts` `refreshPrices`, from the cron: 24 h after the last success, 1 h after a failure, and on the first run of a newer
+  deploy (`CF_VERSION_METADATA.timestamp` against `app_state.genai_prices_deploy`), which asks without the ETag, so a changed
+  `parse.ts` reads the whole file again. It claims the run in one
+  conditional upsert of `app_state.genai_prices_due_at` (so overlapping crons fetch once), then GETs two sources, each kept and checked on its own (one failing leaves the other's
+  result; both are asked again after the hour): `GENAI_PRICES_URL`, and Cloudflare's pricing page as markdown (`WORKERS_AI_URL`), which is
+  the only source for Workers AI once read, as the price file is behind on it. Each with its stored ETag (https only, redirects not followed, 30 s, 16 MiB counted as it streams). The request has no install
   detail in it (Cloudflare itself adds its `CF-Worker` header, the zone's name, to a Worker's requests).
-- `parse.ts` trusts nothing in the file: own properties only, first-party providers (`providers.ts`), text and embedding
-  models, finite prices up to $2,000 per 1M tokens, ≤ 5,000 entries. Input or output at 0 counts as no price (the file
+- `parseWorkersAi` takes the page's `| @cf/… | $n per M input tokens <br> …` rows; a model with any other unit is left out.
+- `parsePrices` trusts nothing in the file: own properties only, first-party providers (`providers.ts`), text, embedding,
+  `decisions` and `extraction` models, finite prices up to $2,000 per 1M tokens, ≤ 5,000 entries. Input or output at 0 counts as no price (the file
   uses 0 for "billed per request" and "not known yet"), so such a model shows as unpriced rather than free; so does a cache
-  read at 0. An embedding's output and a cache write may be 0. Regional `bedrock/…/` and `azure/…/` keys are left out.
+  read at 0. The output of the last three (billed for input alone) and a cache write may be 0. Regional `bedrock/…/` and `azure/…/` keys are left out.
 - A file that fails any of this, or has under half the entries of the last one from the same URL, changes nothing.
-- `priceOf(provider, model)`: the fetched price of that provider (exact id, then `normaliseModel`), then the table in
-  `otel/src/pricing.ts` when the provider is the model's maker, else null. Without a provider only a bare id counts, as its
+- `priceOf(provider, model)`: the fetched price of that provider (exact id, then `normaliseModel`), else null: there is
+  no fallback table, an old price would pass for a current one. Without a provider only a bare id counts, as its
   maker's. Never another provider's price: a call through a gateway houston doesn't know is unpriced.
-- Parsed prices are kept 5 min per isolate. `GENAI_PRICES_URL` empty: no fetching, and the table in the code alone.
+- `listPrices` (`GET /api/llm/prices`; types in `shared/model-prices.ts`): the fetched prices and `sync` (`sources`: each `name`, `host` and `checkedAt`; `nextAt`), read from D1 each time.
+- Parsed prices are kept 5 min per isolate for `loadPrices`. `GENAI_PRICES_URL` empty: no fetching and no prices.
 
 ## Projects and keys (`projects.ts`, `lib/projects.ts`, `lib/api-keys.ts`)
 Projects are shared by every signed-in user; `GET /api/projects` returns id, name and slug only (the switcher). A

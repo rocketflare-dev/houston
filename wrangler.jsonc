@@ -10,12 +10,14 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/v1/*"]
   },
-  // Off: Workers Logs bills per event, and ingest is busy. `wrangler tail` still works; turn it on in deploy.jsonc.
+  // Off: Workers Logs bills by size ($0.25 per GB after 50 GB a month, plus storage), and ingest is busy. `wrangler tail` still works; turn it on in deploy.jsonc.
   "observability": { "enabled": false },
   // every minute: the monitors that are due (worker/lib/monitors/run.ts), issue alerts and pruning (worker/lib/issues/run.ts),
-  // and once a day the model prices (worker/lib/prices/store.ts)
+  // and the model prices, once a day and after each deploy (worker/lib/prices/store.ts)
   "triggers": { "crons": ["* * * * *"] },
   "ai": { "binding": "AI" },
+  // when this version was uploaded: a new one fetches the model prices again
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // Placeholders: production values go in deploy.jsonc (gitignored; deploy.example.jsonc, docs/self-host.md).
   // DATA: the Basin catalog's bucket, and the SQL of traced statements under sql/ (worker/lib/sql-texts.ts)
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "houston-data" }],
@@ -81,9 +83,9 @@
     // longer → 1 h (the step the window is snapped to, shared/query/range.ts). A positive number overrides that for
     // every window (60 is KV's minimum). Refresh / houston cube query --no-cache skip the cache.
     "CUBE_CACHE_TTL_S": "",
-    // where the model prices come from (worker/lib/prices/, the AI page and houston llm): LiteLLM's public price list, fetched once a day
-    // and cut down to the providers' own prices in D1. An https URL of a file in that format; "" turns it off, leaving
-    // the table in otel/src/pricing.ts, which also covers what the list lacks.
+    // where the model prices come from (worker/lib/prices/, the AI page and houston llm): LiteLLM's public price list, fetched once a day and after each deploy (Workers AI prices: Cloudflare's own page, at the same times)
+    // and cut down to the providers' own prices in D1. An https URL of a file in that format; "" turns it off. A model the
+    // list lacks, or any with it off, is unpriced.
     "GENAI_PRICES_URL": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
     // Google sign-in (next to magic links): the OAuth client id (not a secret) and the Workspace domains allowed in,
     // comma-separated. It is off (button hidden, routes 404) unless both are set and the GOOGLE_CLIENT_SECRET secret is.

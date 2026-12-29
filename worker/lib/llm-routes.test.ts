@@ -1,6 +1,5 @@
 // GET /api/llm/usage on the real app, with Basin SQL faked at fetch.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_GEN_AI_PRICING } from '../../otel/src/pricing'
 import { LLM_MAX_GROUPS, sortUsage } from '../../shared/llm-usage'
 import type { LlmUsageResponse } from '../../shared/query/responses'
 import { PRICES_KEY } from './prices/store'
@@ -17,8 +16,12 @@ const row = (cols: Cols, o: Record<string, unknown> = {}) => ({
   uncached_tokens: 1000, output_tokens: 100, cache_read_tokens: 20_000, cache_write_tokens: 0, slowest: `${'a'.repeat(32)} ${'b'.repeat(16)} 2026-11-28T10:00:01.123456Z`, ...o,
 })
 const opus = { provider: 'anthropic', model: 'claude-opus-5-6' }
-const p = DEFAULT_GEN_AI_PRICING['claude-opus-5-6']
-const usd = (1000 * p.input + 100 * p.output + 20_000 * p.cacheRead!) / 1e6
+const p = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
+const oss = { input: 0.2, output: 0.3 }
+const usd = (1000 * p.input + 100 * p.output + 20_000 * p.cacheRead) / 1e6
+const URL_ = 'https://prices.example.com/list.json'
+const synced = (table: object) =>
+  void t.sqlite.prepare('INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)').run(PRICES_KEY, JSON.stringify({ url: URL_, etag: null, fetchedAt: 5, count: 2, table }))
 
 let t: TestEnv
 let b: Awaited<ReturnType<typeof signedIn>>
@@ -26,7 +29,8 @@ let basin: ReturnType<typeof fakeBasin>
 let rows: { usage: Record<string, unknown>[]; series: Record<string, unknown>[]; unreadable: Record<string, unknown>[] }
 
 beforeEach(async () => {
-  t = testEnv()
+  t = testEnv({ GENAI_PRICES_URL: URL_ })
+  synced({ anthropic: [['claude-opus-5-6', p.input, p.output, p.cacheRead, p.cacheWrite]], cloudflare: [['@cf/openai/gpt-oss-20b', oss.input, oss.output, null, null]] })
   t.sqlite.prepare("INSERT INTO projects (id, name, slug, created_at) VALUES ('p1', 'One', 'one', 0)").run()
   rows = { usage: [], series: [], unreadable: [{ calls: 0 }] }
   basin = fakeBasin((sql) => (sql.includes('GROUPING SETS') ? rows.usage : sql.includes('date_bin') ? rows.series : rows.unreadable))
@@ -66,7 +70,7 @@ it('books each query, and sums their cost', async () => {
 })
 
 it('answers an empty window with zeros, and no cost', async () => {
-  expect(await get()).toMatchObject({ totals: { calls: 0, noUsage: 0, cost: null, unpriced: { calls: 0, tokens: 0 }, unreadable: 0, cut: false, slowest: null }, models: [], paths: [], services: [], rows: [], series: { buckets: [] }, prices: { fetched: null } })
+  expect(await get()).toMatchObject({ totals: { calls: 0, noUsage: 0, cost: null, unpriced: { calls: 0, tokens: 0 }, unreadable: 0, cut: false, slowest: null }, models: [], paths: [], services: [], rows: [], series: { buckets: [] }, prices: { sources: [{ checkedAt: 5 }, { checkedAt: null }] } })
 })
 
 it('Basin errors are the route’s', async () => {
@@ -94,7 +98,7 @@ it('takes each list’s numbers from its own groups, and its cost from their par
   ]
   const r = await get()
   expect(r.totals).toMatchObject({ calls: 20, noUsage: 2, p95Ns: 7e6, cost: expect.closeTo(2 * usd, 10) })
-  expect(r.models).toEqual([expect.objectContaining({ ...opus, calls: 20, p95Ns: 6e6, cost: expect.closeTo(2 * usd, 10), billed: [{ model: 'claude-opus-5-6', price: { ...p, from: 'built-in' } }, { model: 'claude-opus-5-6-20261201', price: { ...p, from: 'built-in' } }] })])
+  expect(r.models).toEqual([expect.objectContaining({ ...opus, calls: 20, p95Ns: 6e6, cost: expect.closeTo(2 * usd, 10), billed: [{ model: 'claude-opus-5-6', price: p }, { model: 'claude-opus-5-6-20261201', price: p }] })])
   expect(r.paths.map((x) => [x.path, x.p95Ns])).toEqual([['GET /a', 5e6], [null, 2e6]])
   expect(r.paths[0]).toMatchObject({ errors: 1, truncated: 2, tokens: { input: 1000, output: 100, cacheRead: 20_000, cacheWrite: 0 }, slowest: { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } })
   for (const l of [r.paths, r.services, r.rows]) for (const x of l) expect(x.cost).toBeCloseTo(usd, 10)
@@ -112,22 +116,19 @@ it('counts what has no price apart, never as a cost of 0', async () => {
   const { models, totals } = await get()
   const by = Object.fromEntries(models.map((m) => [m.model, m]))
   expect(by['chat-small']).toMatchObject({ cost: null, unpriced: { calls: 9, tokens: 21_100 }, billed: [{ price: null }] })
-  const oss = DEFAULT_GEN_AI_PRICING['@cf/openai/gpt-oss-20b']
   expect(by[noCache.model]).toMatchObject({ cost: expect.closeTo((1000 * oss.input + 100 * oss.output) / 1e6, 12), unpriced: { calls: 0, tokens: 20_000 } })
   expect(by['claude-opus-5-6']).toMatchObject({ cost: null, unpriced: { calls: 0, tokens: 0 } }) // no usage reported: not known, not free
   expect(models.at(0)!.model).toBe(noCache.model)
   expect(totals.unpriced).toEqual({ calls: 9, tokens: 41_100 })
 })
 
-it('prices the model that answered, else the one asked for, at the fetched price first', async () => {
-  const table = { openai: [['gpt-6.3-astra', 100, 200, null, null], ['small', 1, 1, null, null]] }
-  t.env.GENAI_PRICES_URL = 'https://prices.example.com/list.json'
-  t.sqlite.prepare('INSERT INTO app_state (key, value) VALUES (?, ?)').run(PRICES_KEY, JSON.stringify({ url: t.env.GENAI_PRICES_URL, etag: null, fetchedAt: 5, count: 2, table }))
+it('prices the model that answered, else the one asked for', async () => {
+  synced({ openai: [['gpt-6.3-astra', 100, 200, null, null], ['small', 1, 1, null, null]] })
   const asked = { provider: 'openai', model: 'gpt-6.3-astra' }
   rows.usage = [row(asked), ...['gpt-6.3-astra-2026-12-01', 'small', 'never-heard-of'].map((billed) => row({ ...asked, billed }))]
   const r = await get()
-  expect(r.models[0].billed.map((x) => [x.price?.from, x.price?.input])).toEqual([['fetched', 100], ['fetched', 1], ['fetched', 100]])
-  expect(r.prices.fetched).toEqual({ host: 'prices.example.com', at: 5, checkedAt: 5, models: 2 })
+  expect(r.models[0].billed.map((x) => x.price?.input)).toEqual([100, 1, 100])
+  expect(r.prices.sources).toEqual([expect.objectContaining({ host: 'prices.example.com', checkedAt: 5 }), expect.objectContaining({ name: 'Cloudflare', checkedAt: null })])
 })
 
 it('buckets per model, whatever it was billed as; the rest of the numbers too', async () => {

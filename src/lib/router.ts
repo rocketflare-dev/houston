@@ -22,6 +22,7 @@ export type Route =
   | { name: 'monitor'; id: string }
   | { name: 'monitorEdit'; id: string }
   | { name: 'channels' }
+  | { name: 'modelPrices' }
   | { name: 'projects' }
   | { name: 'project'; slug: string }
   | { name: 'adminUsers' }
@@ -67,6 +68,7 @@ export function parse(path: string, search = ''): Route {
   const m = path.match(/^\/settings\/projects\/([a-z0-9-]+)$/)
   if (m) return { name: 'project', slug: m[1] }
   if (path === '/settings/channels') return { name: 'channels' }
+  if (path === '/settings/prices') return { name: 'modelPrices' }
   if (path === '/cli') return { name: 'cliConfirm' }
   if (path === '/login') return { name: 'login' }
   if (path === '/auth/verify') return { name: 'verify' }
