@@ -11,6 +11,9 @@ export type QueryArgs = WindowArgs & { search?: string; limit?: string; signal?:
 /** Events are sparse, so they get a wider default window than a search. */
 export const EVENTS_SINCE = '24h'
 
+/** `facets`, `services`: how far back they look. */
+export const LOOKBACK = '1h'
+
 const hasWindow = (o: WindowArgs) => !!(o.since || o.from || o.to)
 /** The arguments with a window: the last `since` when they state none. */
 export const withWindow = <T extends WindowArgs>(o: T, since: string): T => (hasWindow(o) ? o : { ...o, since })

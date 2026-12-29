@@ -4,7 +4,7 @@ import chalk from 'chalk'
 import type { Command } from 'commander'
 import { formatCount, formatPercent, formatTime } from '../../../shared/format.ts'
 import { allTokens, cacheShare, costText, LLM_BY, LLM_SORTS, type LlmBy, type LlmStats } from '../../../shared/llm-usage.ts'
-import { llmBy, llmHref, llmSort, usageAnswer } from '../../../shared/llm-view.ts'
+import { DEFAULT_LLM_VIEW, LLM_LIMIT, llmBy, llmHref, llmSort, usageAnswer } from '../../../shared/llm-view.ts'
 import { namesOf, syncedAt } from '../../../shared/model-prices.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
 import { windowParams, type WindowArgs } from '../../../shared/query/cli-query.ts'
@@ -71,16 +71,16 @@ function notes(ctx: Ctx, r: LlmUsageResponse, shown: number, of: number, by: Llm
 
 export function registerLlm(program: Command) {
   windowOptions(program.command('llm').description('model calls: cost, tokens, latency, errors and cut replies, by model, path or service'))
-    .option('--by <what>', `${LLM_BY.join(', ')}; with --all-projects also project`, 'model')
+    .option('--by <what>', `${LLM_BY.join(', ')}; with --all-projects also project`, DEFAULT_LLM_VIEW.by)
     .option('--all-projects', 'every project together, not one')
-    .option('--sort <by>', LLM_SORTS.join(', '), 'cost')
-    .option('--limit <n>', 'how many (default 50; the server gives at most 200)')
+    .option('--sort <by>', LLM_SORTS.join(', '), DEFAULT_LLM_VIEW.sort)
+    .option('--limit <n>', `how many (default ${LLM_LIMIT}; the server gives at most 200)`)
     .option('--url', 'print the link to the AI page instead')
     .action(
       act(async (ctx, o: WindowArgs & { by: string; sort: string; limit?: string; url?: boolean; allProjects?: boolean }) => {
         const by = toInvalid(() => llmBy(o.by, !!o.allProjects))
         const sort = toInvalid(() => llmSort(o.sort))
-        const n = limitOf(o, 50)
+        const n = limitOf(o, LLM_LIMIT)
         const w = windowOf(o)
         const project = ctx.projects(o.allProjects)
         const every = project === ALL_PROJECTS

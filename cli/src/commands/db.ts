@@ -4,7 +4,7 @@ import chalk from 'chalk'
 import type { Command } from 'commander'
 import { candidateEvidence, DB_KIND_LABEL, DB_KINDS, DB_SORTS, exampleTraces, type DbCandidate, type DbStatement, type TraceRef } from '../../../shared/db-insights.ts'
 import { formatCount, formatPercent } from '../../../shared/format.ts'
-import { candidatesAnswer, databaseHref, DB_DEFAULT_SINCE, dbId, dbKinds, dbSort, dbWindow, statementsAnswer, type DbView } from '../../../shared/db-view.ts'
+import { CANDIDATES_LIMIT, candidatesAnswer, databaseHref, DB_DEFAULT_SINCE, dbId, dbKinds, dbSort, dbWindow, STATEMENTS_LIMIT, STATEMENTS_SORT, statementsAnswer, type DbView } from '../../../shared/db-view.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
 import type { TimeRange } from '../../../shared/query/ast.ts'
 import { windowParams, type WindowArgs } from '../../../shared/query/cli-query.ts'
@@ -109,11 +109,11 @@ export function registerDb(program: Command) {
 
   listOptions(db.command('candidates').description('what to optimise in the database, the most time at stake first'))
     .option('--kind <kinds>', `only these, comma-separated: ${DB_KINDS.join(', ')}`)
-    .option('--limit <n>', 'how many (default 20)')
+    .option('--limit <n>', `how many (default ${CANDIDATES_LIMIT})`)
     .action(
       act(async (ctx, o: ListOpts & { kind?: string }) => {
         const kinds = toInvalid(() => dbKinds(o.kind))
-        const n = limitOf(o, 20)
+        const n = limitOf(o, CANDIDATES_LIMIT)
         const range = windowOf(o)
         const project = ctx.projects(o.allProjects)
         const every = project === ALL_PROJECTS
@@ -129,12 +129,12 @@ export function registerDb(program: Command) {
     )
 
   listOptions(db.command('queries').description('every statement with its time, latency, errors, rows and repeats per trace'))
-    .option('--sort <by>', DB_SORTS.join(', '), 'total')
-    .option('--limit <n>', 'how many (default 50; the server gives at most 200)')
+    .option('--sort <by>', DB_SORTS.join(', '), STATEMENTS_SORT)
+    .option('--limit <n>', `how many (default ${STATEMENTS_LIMIT}; the server gives at most 200)`)
     .action(
       act(async (ctx, o: ListOpts & { sort: string }) => {
         const sort = toInvalid(() => dbSort(o.sort))
-        const n = limitOf(o, 50)
+        const n = limitOf(o, STATEMENTS_LIMIT)
         const range = windowOf(o)
         const project = ctx.projects(o.allProjects)
         const every = project === ALL_PROJECTS

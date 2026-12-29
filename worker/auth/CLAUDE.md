@@ -12,7 +12,7 @@ helpers in `worker/lib/auth-utils.ts`, `magic-links.ts`, `google.ts`, `cli-token
   `hs_session`, Secure only on https, as Safari won't keep a Secure cookie from http://localhost (`cookieName`). 30 days, renewed when under 7 days remain; the `sessions` row id
   is the SHA-256 of the token. `last_seen_at` is written at most every 5 min. Disabled users never authenticate.
 - `authenticate()`: an `Authorization` header means Bearer CLI token only (no cookie fallback). `c.get('auth')` is
-  `{ via: 'session' | 'token', hash, tokenId? }`. `POST /api/auth/logout` with a token revokes that token.
+  `{ via: 'session' | 'token', hash, tokenId? }`, or `{ via: 'mcp' }` for an MCP tool's own request (`asMcp`: known by the Request object, so nothing sent from outside can claim it). `POST /api/auth/logout` with a token revokes that token.
 - `requireUser` (401 `unauthorized`), `requireAdmin` (404 `not_found`, so admin routes look absent).
 - `safeReturnTo` (same-origin paths only), `appOrigin` (the request's origin in dev, `APP_URL` in production).
 

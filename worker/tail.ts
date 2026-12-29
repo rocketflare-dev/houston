@@ -17,6 +17,8 @@ export const foreignOrigin = (origin: string | undefined, requestUrl: string) =>
 tail.get('/', async (c) => {
   const auth = c.get('auth')
   if (auth.via === 'session' && foreignOrigin(c.req.header('origin'), c.req.url)) return c.json({ error: 'forbidden' }, 403)
+  // a tool can't hold a stream, and there is no session for the object to check again
+  if (auth.via === 'mcp') return c.json({ error: 'forbidden' }, 403)
   const p = await projectOf(c)
   if (p instanceof Response) return p
   if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'upgrade_required' }, 426)

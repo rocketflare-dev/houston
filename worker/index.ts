@@ -10,6 +10,7 @@ import { db } from './db'
 import { llm } from './llm'
 import { dashboards, notebooks } from './dashboards'
 import { connections, consent } from './connections'
+import { mcpServer } from './mcp'
 import { isOAuthPath, oauth } from './oauth'
 import { tail } from './tail'
 import { channelList, monitors } from './monitors'
@@ -63,12 +64,15 @@ app.route('/', query) // ?project= on every route: /query, /query/histogram, /tr
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404))
 
+// its tools call the API above, in process
+const mcp = mcpServer(app.fetch)
+
 export default {
-  // OTLP ingest (/v1/*) and the MCP server's public sign-in (/oauth/*, /.well-known/*, /mcp) are apps of their own: no
+  // OTLP ingest (/v1/*), the MCP server (/mcp) and its public sign-in (/oauth/*, /.well-known/*) are apps of their own: no
   // session, no CSRF check. All get the CSP and security headers (static assets get theirs from public/_headers).
   fetch: async (req, env, ctx) => {
     const { pathname } = new URL(req.url)
-    const to = pathname.startsWith('/v1/') ? ingest : isOAuthPath(pathname) ? oauth : app
+    const to = pathname.startsWith('/v1/') ? ingest : pathname === '/mcp' ? mcp : isOAuthPath(pathname) ? oauth : app
     return withSecurityHeaders(await to.fetch(req, env, ctx))
   },
   // every minute (wrangler.jsonc): evaluates the monitors that are due, and announces and prunes issues, and once a

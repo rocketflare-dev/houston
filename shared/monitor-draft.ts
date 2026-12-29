@@ -138,6 +138,12 @@ export function specOf(m: MonitorSpecInput): MonitorSpecInput {
 
 // --- the commands ---
 
+export const EVENTS_LIMIT = 50
+export const SERIES_DEFAULT_HOURS = 3
+
+/** A monitor's id, as opposed to the first filter of an unsaved spec. */
+export const isMonitorId = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
+
 /** A spec as text, field by field; absent ones keep the base's value or get the default. */
 export type SpecArgs = {
   name?: string

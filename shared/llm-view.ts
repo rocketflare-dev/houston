@@ -220,6 +220,8 @@ export function callsOf(rows: readonly Row[]): LlmCall[] {
 
 // --- the command ---
 
+export const LLM_LIMIT = 50
+
 /** `every`: over every project, the only time there is a list by project. */
 export function llmBy(v: string, every: boolean): LlmBy {
   if (v === 'project' && !every) throw new CliSyntaxError('--by project needs --all-projects.')

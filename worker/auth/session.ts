@@ -4,8 +4,18 @@ import type { User } from '../../shared/types'
 import { isDevMode, randomToken, sha256Hex } from '../lib/auth-utils'
 import { revokeToken, userForToken } from '../lib/cli-tokens'
 
-/** How the request signed in: the cookie (hash = the session id) or a CLI token (hash = its token_hash). */
-export type Auth = { via: 'session'; hash: string } | { via: 'token'; hash: string; tokenId: string }
+/** How the request signed in: the cookie (hash = the session id), a CLI token (hash = its token_hash), or as the user of
+ *  an MCP connection, whose tools call the API in process. */
+export type Auth = { via: 'session'; hash: string } | { via: 'token'; hash: string; tokenId: string } | { via: 'mcp' }
+
+/** The requests the MCP server made itself, and who they act as. By identity: a request that came in over the network
+ *  is never in here, whatever it says. */
+const mcpRequests = new WeakMap<Request, User>()
+/** Only for a request of our own making, once the caller is known (worker/lib/mcp/api.ts). */
+export function asMcp(req: Request, user: User): Request {
+  mcpRequests.set(req, user)
+  return req
+}
 
 export type AppEnv = { Bindings: Env; Variables: { user: User; auth: Auth } }
 
@@ -51,8 +61,10 @@ export function bearer(c: Context): string | null {
   return m ? m[1] : ''
 }
 
-/** The signed-in user and how, from a Bearer CLI token if the request has one, else the cookie. */
+/** The signed-in user and how: an MCP tool's own call, else a Bearer CLI token if the request has one, else the cookie. */
 export async function authenticate<E extends { Bindings: Env }>(c: Context<E>): Promise<{ user: User; auth: Auth } | null> {
+  const mcp = mcpRequests.get(c.req.raw)
+  if (mcp) return { user: mcp, auth: { via: 'mcp' } }
   const raw = bearer(c)
   if (raw !== null) {
     const t = await userForToken(c.env.DB, raw)

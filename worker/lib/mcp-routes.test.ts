@@ -102,8 +102,8 @@ describe('discovery', () => {
     expect(await (await visit('/.well-known/oauth-protected-resource')).json()).toMatchObject({ resource: 'https://houston.example.com/mcp' })
   })
 
-  it('answers 404 for an unknown document, and for /mcp until it exists', async () => {
-    for (const p of ['/.well-known/other', '/.well-known/oauth-protected-resource/other', '/oauth/other', '/mcp']) {
+  it('answers 404 for an unknown document', async () => {
+    for (const p of ['/.well-known/other', '/.well-known/oauth-protected-resource/other', '/oauth/other', '/mcp/other']) {
       const res = await visit(p)
       expect(res.status, p).toBe(404)
       expect(res.headers.get('content-security-policy')).toBe(SECURITY_HEADERS['Content-Security-Policy'])

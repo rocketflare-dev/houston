@@ -4,7 +4,7 @@ import chalk from 'chalk'
 import type { Command } from 'commander'
 import { formatCount } from '../../../shared/format.ts'
 import * as shared from '../../../shared/issues/api.ts'
-import { ANY_ENV, changesAlerts, hourCount, issuesQuery, issueWindow, type AlertArgs, type Issue, type IssueAlerts, type IssueAlertsResponse, type IssueListItem, type IssuePatchResponse, type IssueResponse, type IssuesResponse, type IssueStatus } from '../../../shared/issues/api.ts'
+import { ANY_ENV, changesAlerts, hourCount, issuesQuery, issueWindow, LIST_LIMIT, type AlertArgs, type Issue, type IssueAlerts, type IssueAlertsResponse, type IssueListItem, type IssuePatchResponse, type IssueResponse, type IssuesResponse, type IssueStatus } from '../../../shared/issues/api.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
 import type { WindowArgs } from '../../../shared/query/cli-query.ts'
 import { act, type Ctx } from '../context.ts'
@@ -90,7 +90,7 @@ export function registerIssues(program: Command) {
     .option('--status <status>', 'open, resolved, ignored or all', 'open')
     .option('--service <name>', 'one service')
     .option('--env <env>', `one environment; '${ANY_ENV}' for every one, '' for issues sent without one (default production, if the project has it)`)
-    .option('--limit <n>', 'at most (≤ 200)', '50')
+    .option('--limit <n>', 'at most (≤ 200)', String(LIST_LIMIT))
     .option('--all-projects', 'every project, not one')
     .option('--url', 'print the app’s link instead')
     .action(

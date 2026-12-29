@@ -8,7 +8,7 @@ import type { EventsResponse, FacetsResponse, HistogramResponse, QueryMeta, Row,
 import { ATTRS, columnLabel, DEFAULT_COLUMNS, visibleColumns } from '../../../shared/columns.ts'
 import { cliCommand, formatFilter, parseFieldList, parseTimeRange } from '../../../shared/query/cli-filters.ts'
 import * as query from '../../../shared/query/cli-query.ts'
-import { aggFrom, askBody, eventArgs, EVENTS_SINCE, fieldValue, findSaved, histogramFrom, pickRows, rowsFrom, savedPatch, savedQuery, traceErrorsBody, traceLogsWindow, traceParams, windowParams, withLimit, withWindow, type QueryArgs } from '../../../shared/query/cli-query.ts'
+import { aggFrom, askBody, eventArgs, EVENTS_SINCE, fieldValue, findSaved, histogramFrom, LOOKBACK, pickRows, rowsFrom, savedPatch, savedQuery, traceErrorsBody, traceLogsWindow, traceParams, windowParams, withLimit, withWindow, type QueryArgs } from '../../../shared/query/cli-query.ts'
 import { EXPLORER_PATH, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../../shared/query/url.ts'
 import { formatBytes, formatCount, formatDuration, formatPercent } from '../../../shared/format.ts'
 import { CATEGORY_INFO, spanCategory } from '../../../shared/span-types.ts'
@@ -231,7 +231,7 @@ export function registerSearch(program: Command) {
     .command('facets <field>')
     .description('top 20 values of a field (cached 5 min on the server)')
     .option('--signal <signal>', 'logs, spans or metrics', 'logs')
-    .option('--window <w>', '1h, 24h or 7d (up to 7d)', '1h')
+    .option('--window <w>', '1h, 24h or 7d (up to 7d)', LOOKBACK)
     .action(
       act(async (ctx, field: string, o: { signal: string; window: string }) => {
         const r = await ctx.api().request<FacetsResponse>('GET', `/api/facets/${enc(field)}`, { query: { project: ctx.project(), signal: o.signal, window: o.window } })
@@ -242,7 +242,7 @@ export function registerSearch(program: Command) {
   program
     .command('services')
     .description('every service with span rate, errors, p50/p95 and log counts')
-    .option('--window <w>', 'look back (≤ 7d)', '1h')
+    .option('--window <w>', 'look back (≤ 7d)', LOOKBACK)
     .action(
       act(async (ctx, o: { window: string }) => {
         const r = await ctx.api().request<ServicesResponse>('GET', '/api/services', { query: { project: ctx.project(), window: o.window } })

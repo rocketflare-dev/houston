@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import { COMPARISON_LABEL, formatWindow, type MonitorSpecInput } from '../../../shared/monitors.ts'
-import { muteBody, newSpec, seriesSpec, specFrom, specOf, testSpec, type PartialSpec, type SpecArgs } from '../../../shared/monitor-draft.ts'
+import { EVENTS_LIMIT, isMonitorId, muteBody, newSpec, SERIES_DEFAULT_HOURS, seriesSpec, specFrom, specOf, testSpec, type PartialSpec, type SpecArgs } from '../../../shared/monitor-draft.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
 import type { ProjectRef } from '../../../shared/types.ts'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../../shared/query/responses.ts'
@@ -30,8 +30,6 @@ type Group = { key: string; state: string; since: number; value: number | null; 
 type SpecOpts = SpecArgs & { spec?: string }
 
 const MUTE_FOREVER = 8_640_000_000_000_000
-/** A monitor id, as opposed to the first filter of an unsaved spec. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** What --spec holds, over `base` when there is one. */
 async function givenSpec(o: SpecOpts, base?: PartialSpec): Promise<PartialSpec | undefined> {
@@ -196,7 +194,7 @@ export function registerMonitors(program: Command) {
   specOptions(mon.command('test [id] [filters...]').description('evaluate now without saving anything: a monitor by id, or a spec from flags'))
     .action(
       act(async (ctx, id: string | undefined, args: string[], o: SpecOpts) => {
-        if (id && UUID.test(id)) {
+        if (id && isMonitorId(id)) {
           const { monitor } = await ctx.api().request<{ monitor: Monitor }>('GET', `/api/monitors/${enc(id)}`, { query: q(ctx) })
           const r = await ctx.api().request<MonitorTestResponse>('POST', `/api/monitors/${enc(id)}/test`, { query: q(ctx), body: {} })
           return ctx.print(r, () => testedText(monitor, r))
@@ -211,7 +209,7 @@ export function registerMonitors(program: Command) {
   mon
     .command('events <id>')
     .description('state changes, newest first')
-    .option('--limit <n>', 'at most (≤ 200)', '50')
+    .option('--limit <n>', 'at most (≤ 200)', String(EVENTS_LIMIT))
     .option('--before <ms>', 'older than this (epoch ms), for paging')
     .action(
       act(async (ctx, id: string, o: { limit: string; before?: string }) => {
@@ -228,10 +226,10 @@ export function registerMonitors(program: Command) {
     )
 
   specOptions(mon.command('series [id] [filters...]').description('the value per window over the last hours: a monitor by id, or a spec from flags'))
-    .option('--hours <n>', '1, 3, 6, 12 or 24', '3')
+    .option('--hours <n>', '1, 3, 6, 12 or 24', String(SERIES_DEFAULT_HOURS))
     .action(
       act(async (ctx, id: string | undefined, args: string[], o: SpecOpts & { hours: string }) => {
-        if (id && UUID.test(id)) {
+        if (id && isMonitorId(id)) {
           const { monitor } = await ctx.api().request<{ monitor: Monitor }>('GET', `/api/monitors/${enc(id)}`, { query: q(ctx) })
           const r = await ctx.api().request<MonitorSeriesResponse>('GET', `/api/monitors/${enc(id)}/series`, { query: { ...q(ctx), hours: o.hours } })
           return ctx.print(r, () => seriesText(monitor, r))

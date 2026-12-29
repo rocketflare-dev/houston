@@ -55,6 +55,9 @@ export function viewPrices(list: readonly ModelPrice[], v: PriceView): ModelPric
     .sort((a, b) => compare(a, b) || byText(a.model, b.model) || byText(a.provider, b.provider))
 }
 
+export const PRICES_LIMIT = 50
+export const PRICES_SORT: PriceSort = 'model'
+
 /** `prices [words] --provider --sort` as a view. */
 export const priceViewFrom = (words: readonly string[], o: { provider?: string; sort: string }): PriceView => ({ q: words.join(' '), provider: o.provider?.toLowerCase() ?? '', sort: oneOf('--sort', o.sort, PRICE_SORTS), reverse: false })
 /** `prices`: the first `n` of what the view finds; `of` is how many it does. */

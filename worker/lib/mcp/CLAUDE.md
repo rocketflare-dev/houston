@@ -1,8 +1,9 @@
 # worker/lib/mcp/
 
-The MCP server's sign-in (OAuth 2.1 with PKCE), its connections and its switch. `/mcp` itself isn't built yet: it
-answers 404. Public routes: `worker/oauth.ts`; the user's side: `worker/connections.ts`. Tables: `migrations/0017_mcp.sql`.
-Shapes the SPA and CLI share: `shared/mcp.ts`. Tests: `../mcp-routes.test.ts` (the real app), `clients.test.ts`, `seal.test.ts`.
+The MCP server: `/mcp` (`worker/mcp.ts`) and its tools, one per CLI command; and its sign-in (OAuth 2.1 with PKCE), its
+connections and its switch. The sign-in's public routes: `worker/oauth.ts`; the user's side: `worker/connections.ts`. Tables: `migrations/0017_mcp.sql`.
+Shapes the SPA and CLI share: `shared/mcp.ts`. Tests: `../mcp-server.test.ts` (`/mcp` through the Worker, every
+tool), `cli/src/tools.test.ts` (a command and its tool ask the API the same), `../mcp-routes.test.ts` (sign-in), `errors.test.ts`, `clients.test.ts`, `seal.test.ts`.
 
 ## Files
 - `clients.ts`: a client is its metadata document (`client_id` is the document's https URL); there is no registration.
@@ -11,6 +12,33 @@ Shapes the SPA and CLI share: `shared/mcp.ts`. Tests: `../mcp-routes.test.ts` (t
   stands in), `redirectAllowed` (exact, or loopback on any port).
 - `oauth.ts`: authorize, the decision, code exchange, refresh, revoke. `seal.ts`: a refresh's retry (below).
 - `store.ts`: connections and tokens in D1, `accessFor` (the one place a raw access token becomes a user), the switch, the URLs, pruning.
+
+- `server.ts`: the server one request gets: name, icons, instructions, the caller's tools, and `callTool` (limit, arguments, run, notice, cap).
+- `tool.ts`: what a tool is, and the arguments tools share. `tools/`: one file per CLI command file; `tools/index.ts` is
+  the list, which the parity check reads without the SDK.
+- `api.ts`: a tool's way to the API, in process and as the caller. `errors.ts`: any failure as `{ error, message, hint? }`, flags and commands reworded as arguments and tools.
+
+## A request to /mcp (`worker/mcp.ts`)
+Stateless Streamable HTTP, answers buffered. In this order: CORS (any origin, no credentials), a foreign `Origin` 403, POST only
+(405; a listen subscription too), 2 MiB of body (413), the switch (403 `mcp_disabled`), the caller (401 with `WWW-Authenticate`),
+batches (400), then the SDK. It is imported there and nowhere else, so neither the Worker's startup nor the
+parity check loads it (elsewhere: `import type`).
+- The caller is an access token (`accessFor`) or a CLI token (`hsc_`, both scopes). Never a cookie.
+- A tool calls the API's own routes through `app.fetch`, so scope, validation and admin checks are the routes'. The request is signed in by
+  identity: `asMcp` (`worker/auth/session.ts`) keeps it in a WeakMap `authenticate` looks in. Never signal it with a header.
+- `MCP_LIMIT` counts `tools/call`, per connection or CLI token; past it the answer is a tool error the model can read.
+- Admin tools are not listed for others. A read-only connection sees the write tools and gets 403 `insufficient_scope`.
+- An answer is a line saying it is data, then JSON, cut at 60,000 characters (`RESULT_MAX`) with a sentence saying so.
+- The icons are files in `public/` on the install's own origin; a test holds them to the type and size stated.
+
+## Tools
+- The rule: a command and its tool ship together (`cli/src/tools.ts`: `COMMAND_TOOLS`, `NO_TOOL` with a reason, `CLI_ONLY_OPTIONS`;
+  checked by `cli/src/parity.test.ts` and the edit hook). Named after the command, arguments after its flags in snake_case.
+- Same request, defaults and kept answer as the command's `--json`: put what they share in `shared/`, not in both. The one
+  difference: row searches (`logs`, `spans`, `events` of a name, `saved_run`, `ask` with `run`) give 20 rows, not 100 (`ROWS_LIMIT`).
+- To add one: `tool({ name, title, description, input, writes, run })` in the command's file under `tools/`, add it to that file's list, name
+  it in `COMMAND_TOOLS`, and add a case to `cli/src/tools.test.ts` and `../mcp-server.test.ts`. `writes: true` (with `destructive` or `idempotent` where so) is all the scope check needs.
+- `input` is strict: an unknown argument is refused. Descriptions are one or two sentences for a model choosing among all of them.
 
 ## Flow
 1. `GET /oauth/authorize`: until the client and its `redirect_uri` are checked, an error is a page of ours, never a
@@ -36,7 +64,7 @@ Shapes the SPA and CLI share: `shared/mcp.ts`. Tests: `../mcp-routes.test.ts` (t
 - `error: invalid_grant` makes clients drop their sign-in: use it only when the connection is really over.
 
 ## The switch
-`app_state.mcp_enabled`: `'0'` is off, no row is on; `mcpEnabled(db)` reads it on every request. Off: authorize shows a
+`app_state.mcp_enabled`: `'0'` is off, no row is on; `mcpEnabled(db)` reads it on every request. Off: `/mcp` answers 403 `mcp_disabled`, authorize shows a
 page (503), consent answers 403 `mcp_disabled`, `/oauth/token` 503 `temporarily_unavailable`. Revoking, the connection
 list and the `/.well-known/` documents still work, and connections are kept.
 

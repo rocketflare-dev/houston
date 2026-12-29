@@ -129,5 +129,5 @@ oauth.onError((e, c) => {
   return c.json({ error: 'server_error' }, 500)
 })
 
-/** The paths outside /api and /v1 that this app answers (/mcp itself isn't built yet: 404). */
-export const isOAuthPath = (path: string) => path === '/mcp' || path.startsWith('/oauth/') || path.startsWith('/.well-known/')
+/** The paths outside /api and /v1 that this app answers (/mcp is mcp.ts). */
+export const isOAuthPath = (path: string) => path.startsWith('/oauth/') || path.startsWith('/.well-known/')

@@ -106,6 +106,9 @@ export function dbHistogram(r: Pick<DbQueriesResponse, 'series' | 'meta'>, chart
 // --- the commands ---
 
 export const DB_DEFAULT_SINCE = '24h'
+export const CANDIDATES_LIMIT = 20
+export const STATEMENTS_LIMIT = 50
+export const STATEMENTS_SORT: DbSort = 'total'
 
 /** The window of a `db` command, and of `llm`: a day unless stated. */
 export function dbWindow(o: WindowArgs, now = Date.now()): TimeRange {

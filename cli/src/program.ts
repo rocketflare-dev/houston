@@ -66,3 +66,21 @@ export function commandNames(program: Command): Set<string> {
   walk(program, [])
   return out
 }
+
+/** What a runnable command takes: its arguments' names, and its own flags (`--no-cache`) without the global ones. */
+export type CommandShape = { args: string[]; flags: string[] }
+
+/** Every command that does something, by full name (not a bare group like `monitors`), for the MCP tools' check. */
+export function commandShapes(program: Command): Map<string, CommandShape> {
+  const out = new Map<string, CommandShape>()
+  const walk = (c: Command, prefix: string[]) => {
+    for (const sub of c.commands) {
+      const path = [...prefix, sub.name()]
+      const runs = !sub.commands.length || !!(sub as Command & { _actionHandler?: unknown })._actionHandler
+      if (runs) out.set(path.join(' '), { args: sub.registeredArguments.map((a) => a.name()), flags: sub.options.map((o) => o.long ?? o.flags) })
+      walk(sub, path)
+    }
+  }
+  walk(program, [])
+  return out
+}

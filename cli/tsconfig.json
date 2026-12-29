@@ -15,6 +15,6 @@
     "resolveJsonModule": true
   },
   "include": ["src", "../shared"],
-  // it imports the Worker app (Workers types); vitest runs it, the worker config types the app
-  "exclude": ["src/parity.test.ts"]
+  // they import the Worker app (Workers types); vitest runs them, the worker config types the app
+  "exclude": ["src/parity.test.ts", "src/tools.test.ts"]
 }
