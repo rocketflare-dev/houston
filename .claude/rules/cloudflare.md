@@ -20,9 +20,10 @@ paths:
 `DB` (D1, `migrations_dir: migrations`), `DATA` (R2, the bucket holding the Basin Catalog, and SQL texts under `sql/`: `worker/lib/sql-texts.ts`), `LOGS` / `SPANS` /
 `METRICS` (Basin streams, `pipelines`), `TAIL` (Durable Object, class `Tail` exported from `worker/index.ts`,
 SQLite-backed, migration tag `v1`), `AI` (Workers AI), `CACHE` (KV: cube query results,
-`worker/lib/cube/kv-cache.ts`; Miniflare's KV in dev), `ASSETS` (the SPA; its headers, the CSP, come from `public/_headers`), `AUTH_LIMIT` / `INGEST_LIMIT` / `ISSUES_LIMIT` (Rate Limiting,
+`worker/lib/cube/kv-cache.ts`; Miniflare's KV in dev), `ASSETS` (the SPA; its headers, the CSP, come from `public/_headers`), `AUTH_LIMIT` / `INGEST_LIMIT` / `ISSUES_LIMIT` / `MCP_LIMIT` (Rate Limiting,
 `ratelimits`: `worker/lib/rate-limit.ts`, no limit when missing). Cron `* * * * *` → `scheduled` →
-`runMonitors`, `runIssues` and `runPrices`. `nodejs_compat` is on, but `worker/` uses Web APIs only.
+`runMonitors`, `runIssues`, `runPrices` and hourly `pruneMcp`. A path the Worker answers outside `/api` and `/v1` must be in `assets.run_worker_first`
+(`/oauth/*`, `/.well-known/*`, `/mcp`), else the SPA does. `nodejs_compat` is on, but `worker/` uses Web APIs only.
 
 ## Config: placeholders in git, real values in an overlay
 - `wrangler.jsonc` is committed with placeholders only (zero ids, `houston.example.com`, `example.com`). Never commit a

@@ -3,29 +3,20 @@
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import { formatCount } from '../../../shared/format.ts'
-import { ANY_ENV, hourCount, type Issue, type IssueAlerts, type IssueAlertsResponse, type IssueListItem, type IssuePatchResponse, type IssueResponse, type IssuesResponse, type IssueStatus } from '../../../shared/issues/api.ts'
+import * as shared from '../../../shared/issues/api.ts'
+import { ANY_ENV, changesAlerts, hourCount, issuesQuery, issueWindow, LIST_LIMIT, type AlertArgs, type Issue, type IssueAlerts, type IssueAlertsResponse, type IssueListItem, type IssuePatchResponse, type IssueResponse, type IssuesResponse, type IssueStatus } from '../../../shared/issues/api.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
-import { CliSyntaxError, parseTimeRange } from '../../../shared/query/cli-filters.ts'
+import type { WindowArgs } from '../../../shared/query/cli-query.ts'
 import { act, type Ctx } from '../context.ts'
-import { CliError, EXIT } from '../errors.ts'
+import { toInvalid } from '../errors.ts'
 import { day, fields, inert, stateStyle, table, when } from '../output.ts'
 
 const enc = encodeURIComponent
 
-type WindowOpts = { since?: string; from?: string; to?: string }
-type ListOpts = WindowOpts & { status?: string; service?: string; env?: string; limit?: string; url?: boolean; allProjects?: boolean }
-type AlertOpts = { channel?: string[] | false; logs?: boolean; env?: string; allEnvs?: boolean }
+type ListOpts = WindowArgs & { status?: string; service?: string; env?: string; limit?: string; url?: boolean; allProjects?: boolean }
 
-/** The window as the API and the app's links take it: 24 h unless it is stated. */
-export function windowQuery(o: WindowOpts): Record<string, string> {
-  try {
-    const r = parseTimeRange(o.since || o.from || o.to ? o : { since: '24h' })
-    return 'last' in r ? { last: r.last } : { from: String(r.from), to: String(r.to) }
-  } catch (e) {
-    if (e instanceof CliSyntaxError) throw new CliError(e.message, { exitCode: EXIT.invalid })
-    throw e
-  }
-}
+export const windowQuery = (o: WindowArgs) => toInvalid(() => issueWindow(o))
+export const alertsFrom = (a: IssueAlerts, o: AlertArgs) => toInvalid(() => shared.alertsFrom(a, o))
 
 const windowOptions = (c: Command) =>
   c
@@ -85,17 +76,6 @@ export function issueText(r: IssueResponse): string {
   ].join('\n')
 }
 
-/** The settings with the flags laid over them; the API takes them whole. */
-export function alertsFrom(a: IssueAlerts, o: AlertOpts): IssueAlerts {
-  if (o.env !== undefined && o.allEnvs) throw new CliError('--env or --all-envs, not both.', { exitCode: EXIT.invalid })
-  if (o.env === '') throw new CliError('--env: the name of an environment', { exitCode: EXIT.invalid })
-  return {
-    channelIds: o.channel === false ? [] : (o.channel ?? a.channelIds),
-    includeLogs: o.logs ?? a.includeLogs,
-    env: o.allEnvs ? null : (o.env ?? a.env),
-  }
-}
-
 const alertsText = (a: IssueAlerts) =>
   fields([
     ['channels', a.channelIds.join(', ') || 'none: no issue alerts'],
@@ -110,14 +90,14 @@ export function registerIssues(program: Command) {
     .option('--status <status>', 'open, resolved, ignored or all', 'open')
     .option('--service <name>', 'one service')
     .option('--env <env>', `one environment; '${ANY_ENV}' for every one, '' for issues sent without one (default production, if the project has it)`)
-    .option('--limit <n>', 'at most (≤ 200)', '50')
+    .option('--limit <n>', 'at most (≤ 200)', String(LIST_LIMIT))
     .option('--all-projects', 'every project, not one')
     .option('--url', 'print the app’s link instead')
     .action(
       act(async (ctx, o: ListOpts) => {
         const project = ctx.projects(o.allProjects)
         const every = project === ALL_PROJECTS
-        const query = { ...windowQuery(o), status: o.status ?? 'open', ...(o.service !== undefined && { service: o.service }), ...(o.env !== undefined && { env: o.env }) }
+        const query = toInvalid(() => issuesQuery(o))
         if (o.url) return void process.stdout.write(url(ctx, '/issues', query, project) + '\n')
         const r = await ctx.api().request<IssuesResponse>('GET', '/api/issues', { query: { project, ...query, limit: o.limit } })
         ctx.print(r, () => listText(r, every))
@@ -132,7 +112,7 @@ export function registerIssues(program: Command) {
   windowOptions(cmd.command('get <id>').description('an issue: its latest message and stack, versions, counts per hour and sample traces'))
     .option('--url', 'print the app’s link instead')
     .action(
-      act(async (ctx, id: string, o: WindowOpts & { url?: boolean }) => {
+      act(async (ctx, id: string, o: WindowArgs & { url?: boolean }) => {
         const query = windowQuery(o)
         if (o.url) return void process.stdout.write(url(ctx, `/issues/${enc(id)}`, query) + '\n')
         const r = await ctx.api().request<IssueResponse>('GET', `/api/issues/${enc(id)}`, { query: { project: ctx.project(), ...query } })
@@ -166,11 +146,10 @@ export function registerIssues(program: Command) {
     .option('--env <env>', 'only this environment')
     .option('--all-envs', 'every environment')
     .action(
-      act(async (ctx, o: AlertOpts) => {
+      act(async (ctx, o: AlertArgs) => {
         const query = { project: ctx.project() }
         const now = await ctx.api().request<IssueAlertsResponse>('GET', '/api/issue-alerts', { query })
-        const change = [o.channel, o.logs, o.env, o.allEnvs].some((v) => v !== undefined)
-        const r = change ? await ctx.api().request<IssueAlertsResponse>('PUT', '/api/issue-alerts', { query, body: alertsFrom(now.alerts, o) }) : now
+        const r = changesAlerts(o) ? await ctx.api().request<IssueAlertsResponse>('PUT', '/api/issue-alerts', { query, body: alertsFrom(now.alerts, o) }) : now
         ctx.print(r, () => alertsText(r.alerts))
       }),
     )

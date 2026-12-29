@@ -4,11 +4,12 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  // The SPA (index.html) is served for every path the Worker doesn't own; the Worker owns /api and OTLP ingest (/v1).
+  // The SPA (index.html) is served for every path the Worker doesn't own; the Worker owns /api, OTLP ingest
+  // (/v1) and the MCP server (/mcp) with its sign-in (/oauth, /.well-known).
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/v1/*"]
+    "run_worker_first": ["/api/*", "/v1/*", "/oauth/*", "/.well-known/*", "/mcp"]
   },
   // Off: Workers Logs bills by size ($0.25 per GB after 50 GB a month, plus storage), and ingest is busy. `wrangler tail` still works; turn it on in deploy.jsonc.
   "observability": { "enabled": false },
@@ -37,7 +38,8 @@
   // Local dev uses Miniflare's KV. Without the binding the cache is per-isolate memory.
   "kv_namespaces": [{ "binding": "CACHE", "id": "00000000000000000000000000000004" }],
   // Rate limits (worker/lib/rate-limit.ts), counted per Cloudflare location: AUTH_LIMIT per client IP on
-  // POST /api/auth/cli/start and POST /api/auth/magic-link (429 rate_limited), INGEST_LIMIT per API key on /v1 (429,
+  // POST /api/auth/cli/start, POST /api/auth/magic-link and GET /oauth/authorize (429), MCP_LIMIT per client IP on
+  // POST /oauth/token and /oauth/revoke (429) and per connection on /mcp tool calls, INGEST_LIMIT per API key on /v1 (429,
   // Retry-After), ISSUES_LIMIT per project on issue writes (past it a flush of up to 20 issues is dropped and logged;
   // the telemetry is stored all the same). namespace_id must be a positive integer (as a string); keys are prefixed houston:, so a Worker
   // reusing the id still counts apart (deploy.jsonc can replace the list).
@@ -45,7 +47,8 @@
   "ratelimits": [
     { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
     { "name": "INGEST_LIMIT", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } },
-    { "name": "ISSUES_LIMIT", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } }
+    { "name": "ISSUES_LIMIT", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } },
+    { "name": "MCP_LIMIT", "namespace_id": "1004", "simple": { "limit": 120, "period": 60 } }
   ],
   "d1_databases": [
     {

@@ -7,25 +7,32 @@ paths:
 # API Patterns
 
 `worker/index.ts` builds `app` (`new Hono<AppEnv>().basePath('/api')`), mounts the route files and exports the Worker
-(`fetch` sends `/v1/*` to the separate `ingest` app, everything else to `app`; `scheduled` runs the monitors, issue alerts and pruning, and the model prices, daily and after each deploy) and the
+(`fetch` sends `/v1/*` to the separate `ingest` app, `/mcp` to `mcp`, `/oauth/*` and `/.well-known/*` to `oauth`, everything else to `app`; `scheduled` runs the monitors, issue alerts and pruning, and the model prices, daily and after each deploy) and the
 `Tail` class. Route map and mount order: `worker/CLAUDE.md`.
 
-## Every route ships with its CLI command
-A new or changed route lands in the same change as its entry in `cli/src/routes.ts` and the command that calls it
-(`.claude/rules/cli.md`). Browser-only routes go in `NO_COMMAND` with the reason; keep that list short. The edit hook
-reports the gap as soon as you save a file under `worker/`; `npm test` fails on it.
+## Every route ships with its CLI command and its MCP tool
+- A new route lands in the same change as its entry in `cli/src/routes.ts`, the command that calls it (`.claude/rules/cli.md`)
+  and the tool that does the same (`cli/src/tools.ts`, `.claude/rules/mcp.md`).
+- A new parameter or body field: the command's flag and the tool's argument. A removed or renamed one goes from both.
+- A new answer field reaches both by itself (`--json` and the tool give the route's JSON). A new error code needs words in
+  `shared/api-error.ts` if the server's `message` isn't enough; the CLI and the tools share them.
+- Browser-only routes go in `NO_COMMAND` with the reason, and then need no tool; keep that list short. A command that
+  shouldn't be a tool (admin writes, ingest) goes in `NO_TOOL`.
+
+The edit hook reports a gap as soon as you save a file under `worker/`; `npm test` fails on it.
 
 ## Auth
 - `requireUser` (`worker/auth/session.ts`) is mounted once in `index.ts` after `/api/auth`: everything below it needs a
   user. Never add auth inside a route file; read `c.get('user')` (`{ id, email, isAdmin }`) and `c.get('auth')`
-  (`{ via: 'session' | 'token', hash, tokenId? }`).
+  (`{ via: 'session' | 'token', hash, tokenId? }`, or `{ via: 'mcp' }` for an MCP tool's call, made in process as its user: no hash).
+  A route for people in a browser only checks `via === 'session'`, which shuts out both others.
 - `requireAdmin` answers non-admins `404 not_found`, the same as an unknown route, so admin routes stay hidden. Admin
   routes live under `/api/admin/*` (`worker/admin.ts` mounts projects and channels there).
 - `authenticate()`: an `Authorization` header means Bearer CLI token only, never the cookie. That is why such a request
   skips the cross-origin write check (a browser can't add the header cross-site without a preflight we never answer).
 - `crossOriginWrite` (`worker/lib/auth-utils.ts`) refuses a cookie write (not GET/HEAD/OPTIONS) whose `Origin` is
   foreign, `403 forbidden`; no `Origin` = not a browser, allowed. Routes that must be same-origin even then (CLI
-  confirm) check `Origin` themselves.
+  confirm, app consent) check `Origin` themselves.
 - Ingest (`/v1/*`) is outside all of this: project API key (`projectForKey`), no session, no CSRF check.
 
 ## Project scope

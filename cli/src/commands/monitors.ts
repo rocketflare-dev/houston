@@ -1,23 +1,23 @@
 // monitors: list, get, create, edit, delete, mute, unmute, test, events, series. A spec comes from flags (or --spec
-// <file|->, JSON as the API takes it); `test` and `series` without an id evaluate flags that aren't saved yet.
+// <file|->, JSON as the API takes it), put together in shared/monitor-draft.ts; `test` and `series` without an id
+// evaluate flags that aren't saved yet.
 import { readFile } from 'node:fs/promises'
 import chalk from 'chalk'
 import type { Command } from 'commander'
-import { COMPARISON_LABEL, COMPARISONS, DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, INTERVALS, RENOTIFY, WINDOWS, type MonitorSpecInput } from '../../../shared/monitors.ts'
-import { specOf } from '../../../shared/monitor-draft.ts'
+import { COMPARISON_LABEL, formatWindow, type MonitorSpecInput } from '../../../shared/monitors.ts'
+import { EVENTS_LIMIT, isMonitorId, muteBody, newSpec, SERIES_DEFAULT_HOURS, seriesSpec, specFrom, specOf, testSpec, type PartialSpec, type SpecArgs } from '../../../shared/monitor-draft.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
 import type { ProjectRef } from '../../../shared/types.ts'
-import { durationMs } from '../../../shared/query/ast.ts'
 import type { MonitorSeriesResponse, MonitorTestResponse } from '../../../shared/query/responses.ts'
-import { CliSyntaxError, formatFilter, parseAgg, parseFieldList, parseFilters } from '../../../shared/query/cli-filters.ts'
+import { formatFilter } from '../../../shared/query/cli-filters.ts'
 import { act, type Ctx } from '../context.ts'
-import { CliError, EXIT } from '../errors.ts'
+import { CliError, EXIT, toInvalid } from '../errors.ts'
 import { day, fields, stateStyle, table, when } from '../output.ts'
-import { aggValue, signalOf } from './search.ts'
+import { aggValue } from './search.ts'
 
 const enc = encodeURIComponent
 
-type Spec = Required<Pick<MonitorSpecInput, 'name' | 'signal' | 'agg' | 'op' | 'threshold' | 'windowMs' | 'intervalMs'>> & Omit<MonitorSpecInput, 'name' | 'signal' | 'agg' | 'op' | 'threshold' | 'windowMs' | 'intervalMs'>
+type Spec = Required<Pick<MonitorSpecInput, 'agg' | 'intervalMs'>> & MonitorSpecInput
 type Monitor = Spec & {
   id: string
   mutedUntil: number | null
@@ -26,88 +26,27 @@ type Monitor = Spec & {
 type ListedMonitor = Monitor & { project: ProjectRef }
 type Group = { key: string; state: string; since: number; value: number | null; open: boolean }
 
-type SpecOpts = {
-  spec?: string
-  name?: string
-  signal?: string
-  search?: string
-  agg?: string
-  by?: string
-  op?: string
-  threshold?: string
-  recovery?: string
-  window?: string
-  every?: string
-  renotify?: string
-  channel?: string[]
-  enabled?: boolean
-}
-
-/** 300000 → 5m, 3600000 → 1h */
-const span = (ms: number) => (ms % 3_600_000 === 0 ? `${ms / 3_600_000}h` : `${ms / 60_000}m`)
+/** `spec`: a JSON file, or - for stdin. */
+type SpecOpts = SpecArgs & { spec?: string }
 
 const MUTE_FOREVER = 8_640_000_000_000_000
-/** A monitor id, as opposed to the first filter of an unsaved spec. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const pickMs = (flag: string, v: string, list: number[]) => {
-  const ms = durationMs(v)
-  if (!list.includes(ms)) throw new CliError(`${flag} ${v}: one of ${list.map(span).join(', ')}`, { exitCode: EXIT.invalid })
-  return ms
-}
-const num = (flag: string, v: string) => {
-  const n = Number(v)
-  if (v.trim() === '' || !Number.isFinite(n)) throw new CliError(`${flag} ${v}: a number`, { exitCode: EXIT.invalid })
-  return n
-}
-
-/** The spec from flags over `base` (an existing monitor or --spec); filters replace the base's when given. */
-async function specFrom(args: string[], o: SpecOpts, base?: Partial<Spec>): Promise<Partial<Spec>> {
-  let s: Partial<Spec> = { ...base }
-  if (o.spec) {
-    const text = o.spec === '-' ? await new Promise<string>((r) => {
-      let d = ''
-      process.stdin.setEncoding('utf8').on('data', (c) => (d += c)).on('end', () => r(d))
-    }) : await readFile(o.spec, 'utf8')
-    try {
-      s = { ...s, ...(JSON.parse(text) as Partial<Spec>) }
-    } catch {
-      throw new CliError(`--spec ${o.spec}: not JSON`, { exitCode: EXIT.invalid })
-    }
-  }
+/** What --spec holds, over `base` when there is one. */
+async function givenSpec(o: SpecOpts, base?: PartialSpec): Promise<PartialSpec | undefined> {
+  if (!o.spec) return base
+  const text = o.spec === '-' ? await new Promise<string>((r) => {
+    let d = ''
+    process.stdin.setEncoding('utf8').on('data', (c) => (d += c)).on('end', () => r(d))
+  }) : await readFile(o.spec, 'utf8')
   try {
-    const signal = o.signal ? signalOf(o.signal) : (s.signal ?? 'logs')
-    s.signal = signal
-    if (o.name) s.name = o.name
-    if (args.length) s.filters = parseFilters(signal, args)
-    if (o.search !== undefined) s.search = o.search || undefined
-    if (o.agg) s.agg = parseAgg(signal, o.agg)
-    if (!s.agg) s.agg = { fn: 'count' }
-    if (o.by !== undefined) s.groupBy = o.by ? parseFieldList(signal, o.by)[0] : undefined
-  } catch (e) {
-    if (e instanceof CliSyntaxError) throw new CliError(e.message, { exitCode: EXIT.invalid })
-    throw e
+    return { ...base, ...(JSON.parse(text) as PartialSpec) }
+  } catch {
+    throw new CliError(`--spec ${o.spec}: not JSON`, { exitCode: EXIT.invalid })
   }
-  if (o.op) {
-    const op = ({ '>': 'gt', '>=': 'gte', '<': 'lt', '<=': 'lte' } as Record<string, string>)[o.op] ?? o.op
-    if (!(COMPARISONS as readonly string[]).includes(op)) throw new CliError(`--op ${o.op}: gt, gte, lt or lte`, { exitCode: EXIT.invalid })
-    s.op = op as Spec['op']
-  }
-  s.op ??= 'gt'
-  if (o.threshold !== undefined) s.threshold = num('--threshold', o.threshold)
-  if (o.recovery !== undefined) s.recovery = o.recovery === '' || o.recovery === 'none' ? null : num('--recovery', o.recovery)
-  if (o.window) s.windowMs = pickMs('--window', o.window, WINDOWS)
-  s.windowMs ??= DEFAULT_WINDOW_MS
-  if (o.every) s.intervalMs = pickMs('--every', o.every, INTERVALS)
-  s.intervalMs ??= DEFAULT_INTERVAL_MS
-  if (o.renotify !== undefined) s.renotifyMs = o.renotify === 'none' ? null : pickMs('--renotify', o.renotify, RENOTIFY)
-  if (o.channel?.length) s.channelIds = o.channel
-  if (o.enabled !== undefined) s.enabled = o.enabled
-  return s
 }
 
-export const condition = (m: Pick<Partial<Spec>, 'agg' | 'op' | 'threshold' | 'groupBy' | 'windowMs'>) =>
-  `${m.agg?.fn}${m.agg?.field ? `(${m.agg.field})` : ''} ${COMPARISON_LABEL[m.op ?? 'gt']} ${m.threshold}${m.groupBy ? ` per ${m.groupBy}` : ''} over ${span(m.windowMs ?? 0)}`
+export const condition = (m: Pick<PartialSpec, 'agg' | 'op' | 'threshold' | 'groupBy' | 'windowMs'>) =>
+  `${m.agg?.fn}${m.agg?.field ? `(${m.agg.field})` : ''} ${COMPARISON_LABEL[m.op ?? 'gt']} ${m.threshold}${m.groupBy ? ` per ${m.groupBy}` : ''} over ${formatWindow(m.windowMs ?? 0)}`
 
 export const muted = (m: Pick<Monitor, 'mutedUntil'>) => (m.mutedUntil && m.mutedUntil > Date.now() ? (m.mutedUntil >= MUTE_FOREVER ? 'muted' : `muted until ${day(m.mutedUntil)}`) : '')
 
@@ -129,9 +68,7 @@ const specOptions = (c: Command) =>
     .option('--enabled', 'evaluate it')
     .option('--disabled', 'don’t evaluate it')
 
-const enabledOf = (o: SpecOpts & { disabled?: boolean }) => ({ ...o, enabled: o.disabled ? false : o.enabled ? true : undefined })
-
-function testedText(spec: Partial<Spec>, r: MonitorTestResponse) {
+function testedText(spec: PartialSpec, r: MonitorTestResponse) {
   return [
     fields([
       ['window', `${when(r.window.from)} → ${when(r.window.to)}`],
@@ -146,7 +83,7 @@ function testedText(spec: Partial<Spec>, r: MonitorTestResponse) {
   ].join('\n')
 }
 
-function seriesText(spec: Partial<Spec>, r: MonitorSeriesResponse) {
+function seriesText(spec: PartialSpec, r: MonitorSeriesResponse) {
   const vals = r.buckets.map((b) => Number(b.value)).filter(Number.isFinite)
   const max = Math.max(1, spec.threshold ?? 0, ...vals)
   const at = Math.round(((spec.threshold ?? 0) / max) * 30)
@@ -202,7 +139,7 @@ export function registerMonitors(program: Command) {
           ['search', m.search],
           ['condition', condition(m)],
           ['recovery', m.recovery],
-          ['every', span(m.intervalMs)],
+          ['every', formatWindow(m.intervalMs)],
           ['state', `${m.status.state} since ${day(m.status.since)}${m.status.lastError ? ` (${m.status.lastError})` : ''}`],
           ['last value', aggValue(m.agg.fn, m.agg.field, m.status.lastValue)],
           ['checked', day(m.status.lastEvalAt)],
@@ -217,10 +154,9 @@ export function registerMonitors(program: Command) {
 
   specOptions(mon.command('create [filters...]').description('create a monitor: houston monitors create --name "5xx" --signal spans \'http_status>=500\' --threshold 10'))
     .action(
-      act(async (ctx, args: string[], o: SpecOpts & { disabled?: boolean }) => {
-        const spec = await specFrom(args, enabledOf(o))
-        if (!spec.name) throw new CliError('--name is required.', { exitCode: EXIT.invalid })
-        if (spec.threshold === undefined) throw new CliError('--threshold is required.', { exitCode: EXIT.invalid })
+      act(async (ctx, args: string[], o: SpecOpts) => {
+        const given = await givenSpec(o)
+        const spec = toInvalid(() => newSpec(args, o, given))
         const r = await ctx.api().request<{ monitor: Monitor }>('POST', '/api/monitors', { query: q(ctx), body: spec })
         ctx.print(r, () => `Created ${r.monitor.name} (${r.monitor.id}): ${condition(r.monitor)}. It is checked from now; see \`houston monitors get ${r.monitor.id}\`.`)
       }),
@@ -228,9 +164,10 @@ export function registerMonitors(program: Command) {
 
   specOptions(mon.command('edit <id> [filters...]').description('change a monitor: only the flags given change (filters, when given, replace)'))
     .action(
-      act(async (ctx, id: string, args: string[], o: SpecOpts & { disabled?: boolean }) => {
+      act(async (ctx, id: string, args: string[], o: SpecOpts) => {
         const { monitor } = await ctx.api().request<{ monitor: Monitor }>('GET', `/api/monitors/${enc(id)}`, { query: q(ctx) })
-        const spec = await specFrom(args, enabledOf(o), specOf(monitor))
+        const base = await givenSpec(o, specOf(monitor))
+        const spec = toInvalid(() => specFrom(args, o, base))
         const r = await ctx.api().request<{ monitor: Monitor }>('PUT', `/api/monitors/${enc(id)}`, { query: q(ctx), body: spec })
         ctx.print(r, () => `Saved ${r.monitor.name}: ${condition(r.monitor)}.`)
       }),
@@ -244,9 +181,8 @@ export function registerMonitors(program: Command) {
     .option('--for <duration>', 'for this long (≤ 30d); default until unmuted')
     .action(
       act(async (ctx, id: string, o: { for?: string }) => {
-        const forMs = o.for === undefined ? undefined : durationMs(o.for)
-        if (o.for !== undefined && !(forMs! > 0)) throw new CliError('--for: a duration like 30m, 2h, 1d', { exitCode: EXIT.invalid })
-        const r = await ctx.api().request<{ monitor: Monitor }>('POST', `/api/monitors/${enc(id)}/mute`, { query: q(ctx), body: forMs === undefined ? {} : { forMs } })
+        const body = toInvalid(() => muteBody(o.for))
+        const r = await ctx.api().request<{ monitor: Monitor }>('POST', `/api/monitors/${enc(id)}/mute`, { query: q(ctx), body })
         ctx.print(r, () => `${r.monitor.name}: ${muted(r.monitor)}.`)
       }),
     )
@@ -257,14 +193,14 @@ export function registerMonitors(program: Command) {
 
   specOptions(mon.command('test [id] [filters...]').description('evaluate now without saving anything: a monitor by id, or a spec from flags'))
     .action(
-      act(async (ctx, id: string | undefined, args: string[], o: SpecOpts & { disabled?: boolean }) => {
-        if (id && UUID.test(id)) {
+      act(async (ctx, id: string | undefined, args: string[], o: SpecOpts) => {
+        if (id && isMonitorId(id)) {
           const { monitor } = await ctx.api().request<{ monitor: Monitor }>('GET', `/api/monitors/${enc(id)}`, { query: q(ctx) })
           const r = await ctx.api().request<MonitorTestResponse>('POST', `/api/monitors/${enc(id)}/test`, { query: q(ctx), body: {} })
           return ctx.print(r, () => testedText(monitor, r))
         }
-        const spec = await specFrom(id ? [id, ...args] : args, enabledOf(o))
-        if (spec.threshold === undefined) throw new CliError('--threshold is required to test a spec.', { exitCode: EXIT.invalid })
+        const given = await givenSpec(o)
+        const spec = toInvalid(() => testSpec(id ? [id, ...args] : args, o, given))
         const r = await ctx.api().request<MonitorTestResponse>('POST', '/api/monitors/test', { query: q(ctx), body: { spec } })
         ctx.print(r, () => testedText(spec, r))
       }),
@@ -273,7 +209,7 @@ export function registerMonitors(program: Command) {
   mon
     .command('events <id>')
     .description('state changes, newest first')
-    .option('--limit <n>', 'at most (≤ 200)', '50')
+    .option('--limit <n>', 'at most (≤ 200)', String(EVENTS_LIMIT))
     .option('--before <ms>', 'older than this (epoch ms), for paging')
     .action(
       act(async (ctx, id: string, o: { limit: string; before?: string }) => {
@@ -290,16 +226,16 @@ export function registerMonitors(program: Command) {
     )
 
   specOptions(mon.command('series [id] [filters...]').description('the value per window over the last hours: a monitor by id, or a spec from flags'))
-    .option('--hours <n>', '1, 3, 6, 12 or 24', '3')
+    .option('--hours <n>', '1, 3, 6, 12 or 24', String(SERIES_DEFAULT_HOURS))
     .action(
-      act(async (ctx, id: string | undefined, args: string[], o: SpecOpts & { disabled?: boolean; hours: string }) => {
-        if (id && UUID.test(id)) {
+      act(async (ctx, id: string | undefined, args: string[], o: SpecOpts & { hours: string }) => {
+        if (id && isMonitorId(id)) {
           const { monitor } = await ctx.api().request<{ monitor: Monitor }>('GET', `/api/monitors/${enc(id)}`, { query: q(ctx) })
           const r = await ctx.api().request<MonitorSeriesResponse>('GET', `/api/monitors/${enc(id)}/series`, { query: { ...q(ctx), hours: o.hours } })
           return ctx.print(r, () => seriesText(monitor, r))
         }
-        const spec = await specFrom(id ? [id, ...args] : args, enabledOf(o))
-        spec.threshold ??= 0
+        const given = await givenSpec(o)
+        const spec = toInvalid(() => seriesSpec(id ? [id, ...args] : args, o, given))
         const r = await ctx.api().request<MonitorSeriesResponse>('POST', '/api/monitors/series', { query: q(ctx), body: { spec, hours: Number(o.hours) } })
         ctx.print(r, () => seriesText(spec, r))
       }),

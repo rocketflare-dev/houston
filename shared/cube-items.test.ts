@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { groupByOwner, ownerLabel, scopeOf, nameFromQuestion } from './cube-items.ts'
+import { groupByOwner, itemBody, itemsQuery, ownerLabel, scopeOf, nameFromQuestion } from './cube-items.ts'
+import { CliSyntaxError } from './query/cli-filters.ts'
 
 const row = (id: string, owner: string | null, updatedAt: number, builtin: string | null = null) => ({
   id,
@@ -49,5 +50,20 @@ describe('nameFromQuestion', () => {
     expect(n.length).toBeLessThanOrEqual(40)
     expect(n.endsWith('…')).toBe(true)
     expect(n).toMatch(/^which services had the most errors\S*…$/)
+  })
+})
+
+describe('what the commands ask', () => {
+  it('a list by scope and owner', () => {
+    expect(itemsQuery(undefined, {})).toEqual({})
+    expect(itemsQuery('shop', { mine: true })).toEqual({ scope: 'project', project: 'shop', owner: 'me' })
+    expect(itemsQuery(undefined, { cross: true, others: true })).toEqual({ scope: 'cross', owner: 'others' })
+    expect(() => itemsQuery(undefined, { mine: true, others: true })).toThrow(CliSyntaxError)
+  })
+  it('a body with only what is stated; null is every project', () => {
+    expect(itemBody(undefined, {})).toEqual({})
+    expect(itemBody(undefined, { name: 'x', description: '', cross: true })).toEqual({ name: 'x', description: '', projectId: null })
+    expect(itemBody('shop', { config: { a: 1 } })).toEqual({ config: { a: 1 }, projectId: 'shop' })
+    expect(() => itemBody('shop', { cross: true })).toThrow(CliSyntaxError)
   })
 })

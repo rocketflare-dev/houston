@@ -2,48 +2,40 @@
 // `query` one of them with its SQL. Lists name a statement by its summary and id, never by its SQL.
 import chalk from 'chalk'
 import type { Command } from 'commander'
-import { candidateEvidence, DB_ID_RE, DB_KIND_LABEL, DB_KINDS, DB_MAX_RANGE_MS, DB_SORTS, exampleTraces, sortStatements, type DbCandidate, type DbKind, type DbSort, type DbStatement, type TraceRef } from '../../../shared/db-insights.ts'
+import { candidateEvidence, DB_KIND_LABEL, DB_KINDS, DB_SORTS, exampleTraces, type DbCandidate, type DbStatement, type TraceRef } from '../../../shared/db-insights.ts'
 import { formatCount, formatPercent } from '../../../shared/format.ts'
-import { databaseHref, type DbView } from '../../../shared/db-view.ts'
+import { CANDIDATES_LIMIT, candidatesAnswer, databaseHref, DB_DEFAULT_SINCE, dbId, dbKinds, dbSort, dbWindow, STATEMENTS_LIMIT, STATEMENTS_SORT, statementsAnswer, type DbView } from '../../../shared/db-view.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
-import { durationMs, type TimeRange } from '../../../shared/query/ast.ts'
-import type { DbQueriesResponse, StatementResponse, TraceResponse } from '../../../shared/query/responses.ts'
+import type { TimeRange } from '../../../shared/query/ast.ts'
+import { windowParams, type WindowArgs } from '../../../shared/query/cli-query.ts'
+import type { DbQueriesResponse } from '../../../shared/query/responses.ts'
 import { formatSql, sqlText } from '../../../shared/sql-format.ts'
-import { carriedSql } from '../../../shared/statement-sql.ts'
-import { ApiError } from '../api.ts'
+import { noStatementText, statementAnswer } from '../../../shared/statement-sql.ts'
 import { act, type Ctx } from '../context.ts'
-import { CliError, EXIT } from '../errors.ts'
+import { CliError, EXIT, toInvalid } from '../errors.ts'
 import { cell, dur, fields, inert, table } from '../output.ts'
-import { limitOf, metaNote, rangeOf } from './search.ts'
+import { limitOf, metaNote } from './search.ts'
 
-export type WindowOpts = { since?: string; from?: string; to?: string }
-type PageOpts = WindowOpts & { url?: boolean }
+type PageOpts = WindowArgs & { url?: boolean }
 type ListOpts = PageOpts & { limit?: string; allProjects?: boolean }
-
-const DEFAULT_SINCE = '24h'
 
 export const windowOptions = (cmd: Command) =>
   cmd
-    .option('--since <duration>', `the last 1h, 24h, 7d… (default ${DEFAULT_SINCE}, at most 7d)`)
+    .option('--since <duration>', `the last 1h, 24h, 7d… (default ${DB_DEFAULT_SINCE}, at most 7d)`)
     .option('--from <time>', 'start: ISO time, epoch ms, or a duration ago (2h)')
     .option('--to <time>', 'end (default now)')
 const pageOptions = (cmd: Command) => windowOptions(cmd).option('--url', 'print the link to the Database page instead')
 const listOptions = (cmd: Command) => pageOptions(cmd).option('--all-projects', 'every project in one list, not one')
 
-export function windowOf(o: WindowOpts): TimeRange {
-  const r = rangeOf(o.since || o.from || o.to ? o : { since: DEFAULT_SINCE })
-  if (('last' in r ? durationMs(r.last) : r.to - r.from) > DB_MAX_RANGE_MS) throw new CliError('The window is at most 7 days.', { exitCode: EXIT.invalid })
-  return r
-}
+export const windowOf = (o: WindowArgs) => toInvalid(() => dbWindow(o))
 
-const load = (ctx: Ctx, r: TimeRange, project = ctx.project()) =>
-  ctx.api().request<DbQueriesResponse>('GET', '/api/db/queries', { query: { project, ...('last' in r ? { last: r.last } : { from: r.from, to: r.to }) } })
+const load = (ctx: Ctx, r: TimeRange, project: string) => ctx.api().request<DbQueriesResponse>('GET', '/api/db/queries', { query: { project, ...windowParams(r) } })
 
 const printUrl = (ctx: Ctx, range: TimeRange, view: Partial<DbView>, project = ctx.project()) => void process.stdout.write(`${ctx.cfg.url}${databaseHref({ project, range, ...view })}\n`)
 
 /** The flags that make a printed command look at the same thing. `slug`: the row's project, in a list of every one. */
 const projectFlag = (ctx: Ctx, slug = ctx.flags.project) => (slug ? ` --project ${slug}` : '')
-const windowFlags = (r: TimeRange) => ('last' in r ? (r.last === DEFAULT_SINCE ? '' : ` --since ${r.last}`) : ` --from ${r.from} --to ${r.to}`)
+const windowFlags = (r: TimeRange) => ('last' in r ? (r.last === DB_DEFAULT_SINCE ? '' : ` --since ${r.last}`) : ` --from ${r.from} --to ${r.to}`)
 const traceCommand = (ctx: Ctx, t: TraceRef, slug?: string) => `houston trace ${t.traceId} --ts ${t.ts}${projectFlag(ctx, slug)}`
 
 function listNote(ctx: Ctx, r: DbQueriesResponse, shown: number, of: number, what: string, every: boolean) {
@@ -55,14 +47,6 @@ function listNote(ctx: Ctx, r: DbQueriesResponse, shown: number, of: number, wha
   } else if (r.totals.truncated) ctx.note(`only the ${r.queries.length} statements with the most time are looked at, of about ${formatCount(r.totals.statements)}`)
   if (r.totals.unreadable) ctx.note(`${formatCount(r.totals.unreadable)} calls have attributes too large to read: they are grouped by span name, without rows or SQL`)
   metaNote(ctx, r.queries.length, r.meta)
-}
-
-function kindsOf(v: string | undefined): readonly DbKind[] {
-  if (v === undefined) return DB_KINDS
-  const kinds = v.split(',').map((k) => k.trim())
-  const bad = kinds.find((k) => !(DB_KINDS as readonly string[]).includes(k))
-  if (bad !== undefined) throw new CliError(`--kind ${bad}: ${DB_KINDS.join(', ')}`, { exitCode: EXIT.invalid })
-  return kinds as DbKind[]
 }
 
 const candidateText = (ctx: Ctx, r: TimeRange, every: boolean) => (c: DbCandidate, i: number) =>
@@ -92,30 +76,6 @@ const statementsTable = (list: DbStatement[], every: boolean) =>
     ],
     '(no database calls in this window)',
   )
-
-type Sql = { hash: string; text: string }
-
-/** The stored text, else the one its slowest span still carries (stored before ingest hashed it, or never taken out). */
-async function sqlOf(ctx: Ctx, id: string, s: DbStatement | undefined): Promise<Sql | ApiError | null> {
-  if (id.startsWith('name-')) return null
-  const project = ctx.project()
-  const missing = await ctx
-    .api()
-    .request<StatementResponse>('GET', `/api/db/statements/${id}`, { query: { project } })
-    .catch((e) => {
-      if (e instanceof ApiError && (e.code === 'not_found' || e.code === 'sql_not_stored')) return e
-      throw e
-    })
-  if (!(missing instanceof ApiError)) return missing
-  const at = s?.traces.slowest
-  if (!at) return missing
-  const t = await ctx
-    .api()
-    .request<TraceResponse>('GET', `/api/traces/${at.traceId}`, { query: { project, ts: at.ts } })
-    .catch(() => null)
-  const text = t && carriedSql(t.spans, at)
-  return text ? { hash: id, text } : missing
-}
 
 function statementText(ctx: Ctx, s: DbStatement, candidates: DbCandidate[]): string {
   const { traces, p95, max } = s.perTrace
@@ -149,70 +109,59 @@ export function registerDb(program: Command) {
 
   listOptions(db.command('candidates').description('what to optimise in the database, the most time at stake first'))
     .option('--kind <kinds>', `only these, comma-separated: ${DB_KINDS.join(', ')}`)
-    .option('--limit <n>', 'how many (default 20)')
+    .option('--limit <n>', `how many (default ${CANDIDATES_LIMIT})`)
     .action(
       act(async (ctx, o: ListOpts & { kind?: string }) => {
-        const kinds = kindsOf(o.kind)
-        const n = limitOf(o, 20)
+        const kinds = toInvalid(() => dbKinds(o.kind))
+        const n = limitOf(o, CANDIDATES_LIMIT)
         const range = windowOf(o)
         const project = ctx.projects(o.allProjects)
         const every = project === ALL_PROJECTS
         if (o.url) return printUrl(ctx, range, { kinds: o.kind === undefined ? [] : [...kinds] }, project)
         const r = await load(ctx, range, project)
-        const found = r.candidates.filter((c) => kinds.includes(c.kind))
-        const candidates = found.slice(0, n)
-        ctx.print({ totals: r.totals, projects: r.projects, candidates, meta: r.meta }, () =>
+        const { answer, of } = candidatesAnswer(r, kinds, n)
+        const { candidates } = answer
+        ctx.print(answer, () =>
           candidates.length ? candidates.map(candidateText(ctx, range, every)).join('\n\n') : chalk.dim(r.totals.calls ? '(nothing stands out in this window)' : '(no database calls in this window)'),
         )
-        listNote(ctx, r, candidates.length, found.length, 'candidates', every)
+        listNote(ctx, r, candidates.length, of, 'candidates', every)
       }),
     )
 
   listOptions(db.command('queries').description('every statement with its time, latency, errors, rows and repeats per trace'))
-    .option('--sort <by>', DB_SORTS.join(', '), 'total')
-    .option('--limit <n>', 'how many (default 50; the server gives at most 200)')
+    .option('--sort <by>', DB_SORTS.join(', '), STATEMENTS_SORT)
+    .option('--limit <n>', `how many (default ${STATEMENTS_LIMIT}; the server gives at most 200)`)
     .action(
       act(async (ctx, o: ListOpts & { sort: string }) => {
-        if (!(DB_SORTS as readonly string[]).includes(o.sort)) throw new CliError(`--sort ${o.sort}: ${DB_SORTS.join(', ')}`, { exitCode: EXIT.invalid })
-        const n = limitOf(o, 50)
+        const sort = toInvalid(() => dbSort(o.sort))
+        const n = limitOf(o, STATEMENTS_LIMIT)
         const range = windowOf(o)
         const project = ctx.projects(o.allProjects)
         const every = project === ALL_PROJECTS
-        if (o.url) return printUrl(ctx, range, { sort: o.sort as DbSort }, project)
+        if (o.url) return printUrl(ctx, range, { sort }, project)
         const r = await load(ctx, range, project)
-        const queries = sortStatements(r.queries, o.sort as DbSort).slice(0, n)
-        ctx.print({ totals: r.totals, projects: r.projects, queries, meta: r.meta }, () => statementsTable(queries, every))
-        listNote(ctx, r, queries.length, r.queries.length, 'statements', every)
+        const { answer, of } = statementsAnswer(r, sort, n)
+        ctx.print(answer, () => statementsTable(answer.queries, every))
+        listNote(ctx, r, answer.queries.length, of, 'statements', every)
       }),
     )
 
   pageOptions(db.command('query <id>').description('one statement: its SQL (literals show as ?), numbers, callers and traces; the id from the lists, or a span’s houston.db.query_hash')).action(
     act(async (ctx, raw: string, o: PageOpts) => {
-      const id = raw.toLowerCase()
-      if (!DB_ID_RE.test(id)) throw new CliError(`${raw}: not a statement id.`, { exitCode: EXIT.invalid, hint: 'Ids are in `houston db queries`; a span has its own as houston.db.query_hash.' })
+      const id = toInvalid(() => dbId(raw), 'Ids are in `houston db queries`; a span has its own as houston.db.query_hash.')
       const range = windowOf(o)
       if (o.url) return printUrl(ctx, range, { statement: id })
-      // the SQL is worth printing when the numbers can't be had (Basin down or not configured)
-      const r = await load(ctx, range).catch((e) => {
-        if (e instanceof ApiError && e.exitCode === EXIT.unavailable) return e
-        throw e
-      })
-      const stats = r instanceof ApiError ? null : r
-      const statement = stats?.queries.find((s) => s.id === id)
-      const sql = await sqlOf(ctx, id, statement)
-      const text = sql && !(sql instanceof ApiError) ? sql.text : null
-      if (!statement && text === null) {
-        if (r instanceof ApiError) throw r
-        throw new CliError(`No statement ${id} in this window${sql ? ', and no SQL is stored for it' : ''}.`, { exitCode: EXIT.notFound, hint: 'Try a wider window (--since 7d), or see `houston db queries`.' })
-      }
-      const candidates = stats?.candidates.filter((c) => c.id === id) ?? []
-      ctx.print({ id, hash: statement?.idKind === 'name' ? null : id, text, statement: statement ?? null, candidates, meta: stats?.meta ?? null }, () =>
+      const project = ctx.project()
+      const { answer, stats } = await statementAnswer(ctx.api().request, { project, id, range })
+      if (!answer) throw new CliError(noStatementText(id), { exitCode: EXIT.notFound, hint: 'Try a wider window (--since 7d), or see `houston db queries`.' })
+      const { text, statement, candidates } = answer
+      ctx.print(answer, () =>
         [text === null ? chalk.dim('(no SQL is stored for this statement)') : inert(sqlText(formatSql(text))), ...(statement ? [statementText(ctx, statement, candidates)] : [])].join('\n\n'),
       )
       if (ctx.json) return
-      if (r instanceof ApiError) ctx.note(`no numbers: ${r.message}`)
-      else if (!statement) ctx.note(r.totals.truncated ? 'no numbers: not among the statements with the most time in this window' : 'no calls in this window: try --since 7d')
-      if (stats) metaNote(ctx, stats.queries.length, stats.meta)
+      if (stats instanceof Error) return ctx.note(`no numbers: ${stats.message}`)
+      if (!statement) ctx.note(stats.totals.truncated ? 'no numbers: not among the statements with the most time in this window' : 'no calls in this window: try --since 7d')
+      metaNote(ctx, stats.queries.length, stats.meta)
     }),
   )
 }

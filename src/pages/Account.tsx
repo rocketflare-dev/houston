@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { CliToken } from '../../shared/types'
+import { ConnectedApps } from '../components/ConnectedApps'
 import { PageHeader } from '../components/PageChrome'
 import { api, errorText } from '../lib/api'
 import { useSession } from '../store/session'
 
 const when = (ms: number | null) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '—')
 
-/** `/settings/account`: who you are, and your CLI sessions (`houston login`), which you can revoke. */
+/** `/settings/account`: who you are, your CLI sessions (`houston login`) and the apps connected to the MCP server, which you can revoke. */
 export function Account() {
   const user = useSession((s) => s.user)
   const [tokens, setTokens] = useState<CliToken[] | null>(null)
@@ -97,6 +98,7 @@ export function Account() {
             </tbody>
           </table>
         </section>
+        <ConnectedApps />
       </div>
     </>
   )

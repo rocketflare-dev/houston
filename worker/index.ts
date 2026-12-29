@@ -9,12 +9,16 @@ import { cube } from './cube'
 import { db } from './db'
 import { llm } from './llm'
 import { dashboards, notebooks } from './dashboards'
+import { connections, consent } from './connections'
+import { mcpServer } from './mcp'
+import { isOAuthPath, oauth } from './oauth'
 import { tail } from './tail'
 import { channelList, monitors } from './monitors'
 import { issueAlerts, issues } from './issues'
 import { overview } from './overview'
 import { runIssues } from './lib/issues/run'
-import { runMonitors } from './lib/monitors/run'
+import { hourly, runMonitors } from './lib/monitors/run'
+import { pruneMcp } from './lib/mcp/store'
 import { runPrices } from './lib/prices/store'
 import { withSecurityHeaders } from './lib/security-headers'
 
@@ -42,6 +46,8 @@ app.route('/auth', auth)
 app.use('*', requireUser)
 app.route('/projects', projectRefs) // id, name, slug only
 app.route('/cli-tokens', cliTokens) // the user's own CLI sign-ins
+app.route('/connections', connections) // the apps connected to the MCP server as the user
+app.route('/oauth/consent', consent) // the consent page's calls: a browser session only
 app.route('/admin', admin) // 404 unless users.is_admin
 app.route('/tail', tail) // WebSocket upgrade, proxied to the project's Tail object
 app.route('/overview', overview) // every project; no ?project=
@@ -58,15 +64,24 @@ app.route('/', query) // ?project= on every route: /query, /query/histogram, /tr
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404))
 
+// its tools call the API above, in process
+const mcp = mcpServer(app.fetch)
+
 export default {
-  // OTLP ingest (/v1/*) is its own app: key auth, no session, no CSRF check. Both get the CSP and security headers
-  // (static assets get theirs from public/_headers).
-  fetch: async (req, env, ctx) => withSecurityHeaders(await (new URL(req.url).pathname.startsWith('/v1/') ? ingest.fetch(req, env, ctx) : app.fetch(req, env, ctx))),
+  // OTLP ingest (/v1/*), the MCP server (/mcp) and its public sign-in (/oauth/*, /.well-known/*) are apps of their own: no
+  // session, no CSRF check. All get the CSP and security headers (static assets get theirs from public/_headers).
+  fetch: async (req, env, ctx) => {
+    const { pathname } = new URL(req.url)
+    const to = pathname.startsWith('/v1/') ? ingest : pathname === '/mcp' ? mcp : isOAuthPath(pathname) ? oauth : app
+    return withSecurityHeaders(await to.fetch(req, env, ctx))
+  },
   // every minute (wrangler.jsonc): evaluates the monitors that are due, and announces and prunes issues, and once a
-  // day fetches the model prices. Apart, so that none can stop another
+  // day fetches the model prices; hourly it prunes the MCP server's sign-ins. Apart, so that none can stop another
   async scheduled(_controller, env, ctx) {
+    const now = Date.now()
     ctx.waitUntil(runMonitors(env, (p) => ctx.waitUntil(p)).catch((e) => console.error('monitors run', e)))
     ctx.waitUntil(runIssues(env))
     ctx.waitUntil(runPrices(env))
+    if (hourly(now)) ctx.waitUntil(pruneMcp(env.DB, now).catch((e) => console.error('mcp prune', e)))
   },
 } satisfies ExportedHandler<Env>

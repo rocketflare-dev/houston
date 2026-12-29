@@ -34,7 +34,11 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
   `snapWindow` (rounded out to its step by length, `windowStepMs`: ≤ 1 h the minute, ≤ 24 h 5 min, else the hour; the
   cube window, whose cache TTL is that step, `snappedStepMs`) and `rangeHint` (that window as ISO strings: a
   dashboard's `dateRangeHint`).
-- `cli-filters.ts`: the CLI's `field<op>value` syntax ↔ filters (`.claude/rules/cli.md`).
+- `cli-filters.ts`: the CLI's `field<op>value` syntax ↔ filters (`.claude/rules/cli.md`); `CliSyntaxError`, what any
+  shared code that reads arguments throws on bad input.
+- `cli-query.ts`: a query command's arguments → its request (`stateFrom`, `rowsFrom`, `aggFrom`, `histogramFrom`,
+  `eventArgs`, `traceParams`, `traceErrorsBody`, `savedQuery`, `savedPatch`, `askBody`, `windowParams`; `checked` runs
+  the AST's checks first) and what it keeps of the rows (`fieldValue`, `pickRows`, `findSaved`).
 - `match.ts`: the AST's filters and search on one flattened row, for the live tail, with the compiler's semantics: SQL
   nulls; json values typed as Basin extracts them (numeric strings and inf/nan read as numbers, NaN sorts highest,
   "true"/"false" as booleans); a json column over `JSON_GET_MAX_BYTES` (2000, its JSON text in UTF-8) reads as absent,
@@ -59,5 +63,5 @@ search?, groupBy? (≤ 3), agg? {fn, field?}, orderBy?, limit (≤ 1000, default
 - Pure: no fetch, no DOM, no Worker APIs; imports end in `.ts`.
 
 ## Tests
-`match.test.ts`, `url.test.ts`, `range.test.ts`, `fields.test.ts`, `cli-filters.test.ts`; the AST's validation is
+`match.test.ts`, `url.test.ts`, `range.test.ts`, `fields.test.ts`, `cli-filters.test.ts`, `cli-query.test.ts`; the AST's validation is
 exercised through the route tests and `compile.test.ts`.

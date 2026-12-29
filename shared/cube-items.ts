@@ -1,4 +1,6 @@
-// Dashboards and notebooks ("cube items"): the shapes the API, the SPA and the CLI share, and the Mine / Others split.
+// Dashboards and notebooks ("cube items"): the shapes the API, the SPA and the CLI share, the Mine / Others split,
+// and what the commands' arguments ask of their routes.
+import { CliSyntaxError } from './query/cli-filters.ts'
 import type { ProjectRef } from './types.ts'
 
 /** project: that project only; cross: every project. */
@@ -50,3 +52,30 @@ export function nameFromQuestion(q: string, max = 80): string {
   const space = cut.lastIndexOf(' ')
   return (space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?-]+$/, '') + '…'
 }
+
+/** A stated project, or `cross` → the body's projectId (absent: unchanged). */
+export function scopeBody(project: string | undefined, o: { cross?: boolean }): { projectId?: string | null } {
+  if (o.cross && project) throw new CliSyntaxError('Give --project or --cross, not both.')
+  if (o.cross) return { projectId: null }
+  return project ? { projectId: project } : {}
+}
+
+/** The list's query string: scope (a project: that project's items; cross: cross-project only) and owner. */
+export function itemsQuery(project: string | undefined, o: { mine?: boolean; others?: boolean; cross?: boolean }): Record<string, string> {
+  if (o.mine && o.others) throw new CliSyntaxError('Give --mine or --others, not both.')
+  const s = scopeBody(project, o)
+  return {
+    ...(s.projectId && { scope: 'project', project: s.projectId }),
+    ...(s.projectId === null && { scope: 'cross' }),
+    ...(o.mine && { owner: 'me' }),
+    ...(o.others && { owner: 'others' }),
+  }
+}
+
+/** The body of a create or an update: what is stated, and the scope. Empty when nothing is. */
+export const itemBody = (project: string | undefined, o: { name?: string; description?: string; config?: unknown; cross?: boolean }) => ({
+  ...(o.name !== undefined && { name: o.name }),
+  ...(o.description !== undefined && { description: o.description }),
+  ...(o.config !== undefined && { config: o.config }),
+  ...scopeBody(project, o),
+})

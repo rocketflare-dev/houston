@@ -23,7 +23,9 @@ a test moves into `shared/` as a pure function. Before finishing: `npm test`, `n
 - Routes: `worker/lib/<area>-routes.test.ts`, the real app on the real migrations (`.claude/rules/api.md` → Route
   tests). Basin is `fakeBasin` stubbed as `fetch`; streams are `fakeStream`s (set `fail` to make `send()` throw); the
   tail is `fakeTail`; KV is `fakeKv` (set it as `CACHE` in `t.env`); R2 is `fakeR2` (`t.data`; `testEnv({ DATA: undefined })` for an install without it).
-- CLI: `cli/src/api.test.ts` and `cli/src/parity.test.ts` (every route has a command).
+- CLI: `cli/src/api.test.ts` and `cli/src/parity.test.ts` (every route has a command, every command a tool).
+- MCP: `worker/lib/mcp-server.test.ts` (`/mcp` through the Worker, a call of every tool), `cli/src/tools.test.ts` (a command and its
+  tool send the same requests), `worker/lib/mcp-routes.test.ts` (the sign-in) and the units in `worker/lib/mcp/`. What a new tool needs: `.claude/rules/mcp.md`.
 - Workers client: `otel/test/` (an injected recording `fetch`, a real Hono app, also on `@hono/node-server`, pino's
   browser and Node builds, fakes shaped like each SQL driver), and `otel/test/contract.test.ts`, which posts the package's output to the real ingest.
 - Ingest decode/flatten run on recorded OTLP payloads in `shared/otlp/fixtures/` (an SDK's traces, a collector's logs
@@ -43,7 +45,7 @@ a test moves into `shared/` as a pure function. Before finishing: `npm test`, `n
   `compile.test.ts` (the compiled `filterClauses` run on SQLite with Basin's json functions modelled) and
   `scripts/match-parity.ts` (Basin itself, needs `.dev.vars` credentials; not part of `npm test`). Add one for any new
   op or value rule.
-- `cli/src/parity.test.ts`: routes vs commands (`.claude/rules/cli.md`).
+- `cli/src/parity.test.ts`: routes vs commands vs MCP tools (`.claude/rules/cli.md`).
 
 ## Contrast tests
 `shared/theme-contrast.test.ts` reads `src/theme.css` (`themeTokens`, `shared/contrast.ts`) and holds both themes to

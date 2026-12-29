@@ -11,11 +11,11 @@ The Worker: API route files (`*.ts` here), auth (`auth/`), logic and D1 access (
 5. `requireUser`, then `/projects` (`projects.ts` `projectRefs`), `/cli-tokens`, `/admin` (`admin.ts`: `requireAdmin`;
    users, plus `projectAdmin` and `channelAdmin`), `/tail` (`tail.ts`), `/overview` (`overview.ts`), `/monitors` and `/channels` (`monitors.ts`), `/issues` and `/issue-alerts` (`issues.ts`),
    `/cube` (`cube.ts`), `/db` (`db.ts`), `/llm` (`llm.ts`), `/dashboards` and `/notebooks` (`dashboards.ts`), `/` → `query.ts` (`/query`, `/query/histogram`, `/query/ask` → `ask.ts`, `/traces/*`,
-   `/facets/*`, `/services`, `/events`, `/saved-queries`).
-6. `notFound` → 404 `not_found`. The default export sends `/v1/*` to `ingest.ts`, the rest to `app`, and sets the CSP
-   and security headers on both (`lib/security-headers.ts`; WebSocket upgrades pass untouched; static assets get the
+   `/facets/*`, `/services`, `/events`, `/saved-queries`), and `/connections` and `/oauth/consent` (`connections.ts`).
+6. `notFound` → 404 `not_found`. The default export sends `/v1/*` to `ingest.ts`, `/mcp` to `mcp.ts`, `/oauth/*` and `/.well-known/*` to `oauth.ts`,
+   the rest to `app`, and sets the CSP and security headers on all (`lib/security-headers.ts`; WebSocket upgrades pass untouched; static assets get the
    same from `public/_headers`, held to it by its test); `scheduled` runs `runMonitors` and
-   `runIssues` (alerts, hourly pruning: `lib/issues/CLAUDE.md`), and `runPrices` (the model prices, "Model prices" below), each in its own `waitUntil`.
+   `runIssues` (alerts, hourly pruning: `lib/issues/CLAUDE.md`), and `runPrices` (the model prices, "Model prices" below) and hourly `pruneMcp`, each in its own `waitUntil`.
 
 Every route and its CLI command: `cli/src/routes.ts`.
 
@@ -36,6 +36,11 @@ Every route and its CLI command: `cli/src/routes.ts`.
 | `llm.ts` | `GET /api/llm/prices` | `{ prices, sync }`, no project: every price a call can get, and the last sync; "Model prices" below |
 | `dashboards.ts` | `GET\|POST /api/dashboards`, `GET\|PATCH\|DELETE /api/dashboards/:id`, `POST /api/dashboards/:id/reset`; the same for `/api/notebooks` (no reset) | shared by every user; list `?scope=project\|cross\|all`, `?project=` (filter, 404 `project_not_found`), `?owner=me\|others\|all` → `{ mine, others }`; scope is `projectId` in the body (400 `project_not_found`); `invalid_name`, `invalid_config`; a dashboard's config states no time of its own (`shared/dashboards/normalize.ts` `ownTimeless`, on create, update and read: no date-range filters or `dateRange`s, no time dashboard filter; the top bar's range is the window); builtin dashboards (`builtin` name, e.g. `overview`, also usable as `:id`) are created on the first list, reset (409 `not_builtin` otherwise) and never deleted (409 `builtin`); D1 in `lib/cube-items.ts`, `lib/dashboards.ts` |
 | `ingest.ts` | `POST /v1/logs\|traces\|metrics` | below; pipeline in `shared/otlp/CLAUDE.md` |
+| `oauth.ts` | `GET /oauth/authorize`, `POST /oauth/token\|revoke`, `GET /.well-known/oauth-protected-resource[/mcp]\|oauth-authorization-server\|openid-configuration` | the MCP server's sign-in, public, outside `/api`; CORS open on all but authorize; unknown paths 404; `lib/mcp/CLAUDE.md` |
+| `mcp.ts` | `POST /mcp` | the MCP server, outside `/api`: an app's access token or a CLI token; its tools call `app` in process; 401 with `WWW-Authenticate`, 403 `forbidden` (Origin) or `mcp_disabled`, 405, 413 `too_large`; `lib/mcp/CLAUDE.md` |
+| `connections.ts` | `GET /api/oauth/consent/:id`, `POST /api/oauth/consent` | `{ requestId, approve }` → `{ redirectTo }`; a cookie session only (401), our own `Origin` on the POST (403 `forbidden`), 403 `mcp_disabled`, 404 when expired, answered or unknown |
+| `connections.ts` | `GET /api/connections`, `DELETE /api/connections/:id` | your own: `{ connections, server: { enabled, url } }`, ended ones for 30 days; 404 otherwise |
+| `connections.ts` | `GET\|PUT /api/admin/mcp` | `{ enabled, url }`, body `{ enabled }` (400 `invalid`): the MCP server's switch, admin only |
 | `email.ts` | (none) | `sendEmail` (Resend) and the email templates (inline colours: mail clients can't read tokens) |
 
 ## Project scope (`lib/project-scope.ts`)
@@ -145,7 +150,8 @@ stamps `last_used_at` at most once a minute.
 `allowed(binding, name, key)`: Workers Rate Limiting bindings (`wrangler.jsonc` `ratelimits`), counted under
 `houston:<name>:<key>` so another Worker reusing a namespace id can't share houston's counters. `AUTH_LIMIT` (10 a
 minute per `cf-connecting-ip`) on `POST /api/auth/cli/start` and `POST /api/auth/magic-link` (429 `rate_limited`,
-`retryAfter`, `Retry-After: 60`); `INGEST_LIMIT` on `/v1` (above); `ISSUES_LIMIT` (60 a
+`retryAfter`, `Retry-After: 60`) and `GET /oauth/authorize` (a 429 page); `MCP_LIMIT` (120 a minute per IP) on `/oauth/token` and
+`/oauth/revoke` (429 `temporarily_unavailable`), and per connection or CLI token on `/mcp` tool calls (a tool error `rate_limited`); `INGEST_LIMIT` on `/v1` (above); `ISSUES_LIMIT` (60 a
 minute per project) on issue flushes, dropped past it. A missing binding lets everything through and warns
 once per isolate; a binding that throws lets the request through and logs. Counts are per Cloudflare location.
 

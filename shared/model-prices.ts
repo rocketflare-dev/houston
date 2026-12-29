@@ -2,6 +2,7 @@
 // searched and sorted. Pure.
 import { formatUsd } from './format.ts'
 import type { LlmPrice, PriceSource } from './llm-usage.ts'
+import { oneOf } from './query/cli-filters.ts'
 import { matchesWords, MAX_TEXT, parseSort, sortParam, withParams, type SortState } from './table-view.ts'
 
 /** One provider's own price for a model, in USD per 1M tokens. */
@@ -52,6 +53,17 @@ export function viewPrices(list: readonly ModelPrice[], v: PriceView): ModelPric
   return list
     .filter((p) => (!v.provider || p.provider === v.provider) && matchesWords(plain(`${p.model} ${p.provider} ${providerLabel(p.provider)}`), q))
     .sort((a, b) => compare(a, b) || byText(a.model, b.model) || byText(a.provider, b.provider))
+}
+
+export const PRICES_LIMIT = 50
+export const PRICES_SORT: PriceSort = 'model'
+
+/** `prices [words] --provider --sort` as a view. */
+export const priceViewFrom = (words: readonly string[], o: { provider?: string; sort: string }): PriceView => ({ q: words.join(' '), provider: o.provider?.toLowerCase() ?? '', sort: oneOf('--sort', o.sort, PRICE_SORTS), reverse: false })
+/** `prices`: the first `n` of what the view finds; `of` is how many it does. */
+export function pricesAnswer(r: ModelPricesResponse, v: PriceView, n: number): { answer: ModelPricesResponse; of: number } {
+  const found = viewPrices(r.prices, v)
+  return { answer: { ...r, prices: found.slice(0, n) }, of: found.length }
 }
 
 /** A price of 0 is a real one here (output that isn't billed, a free cache write); `–` is not known. */

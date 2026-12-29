@@ -1,6 +1,9 @@
-// The issue routes' bodies (worker/issues.ts), as the Worker sends and takes them; the SPA and the CLI read them too.
+// The issue routes' bodies (worker/issues.ts), as the Worker sends and takes them; the SPA and the CLI read them too. Also what
+// the `issues` commands' arguments ask of those routes.
 import { z } from 'zod'
 import { MAX_CHANNELS } from '../monitors.ts'
+import { CliSyntaxError, parseTimeRange } from '../query/cli-filters.ts'
+import { windowParams, withWindow, type WindowArgs } from '../query/cli-query.ts'
 import type { ProjectRef } from '../types.ts'
 import type { IssueKind, IssueSource } from './extract.ts'
 
@@ -106,6 +109,33 @@ export const issueAlertsSchema = z
   .transform((a) => ({ ...a, channelIds: [...new Set(a.channelIds)] }))
 export type IssueAlerts = z.output<typeof issueAlertsSchema>
 export type IssueAlertsResponse = { alerts: IssueAlerts }
+
+/** The window as the API and the app's links take it: 24 h unless it is stated. */
+export const issueWindow = (o: WindowArgs, now = Date.now()): Record<string, string> => windowParams(parseTimeRange(withWindow(o, '24h'), now))
+
+/** `issues list` as a query string: open ones unless told otherwise. */
+export const issuesQuery = (o: WindowArgs & { status?: string; service?: string; env?: string }, now = Date.now()): Record<string, string> => ({
+  ...issueWindow(o, now),
+  status: o.status ?? 'open',
+  ...(o.service !== undefined && { service: o.service }),
+  ...(o.env !== undefined && { env: o.env }),
+})
+
+/** `channel` false: none, alerts off. */
+export type AlertArgs = { channel?: string[] | false; logs?: boolean; env?: string; allEnvs?: boolean }
+/** Whether they change the settings, or only ask for them. */
+export const changesAlerts = (o: AlertArgs) => [o.channel, o.logs, o.env, o.allEnvs].some((v) => v !== undefined)
+
+/** The settings with the arguments laid over them; the API takes them whole. */
+export function alertsFrom(a: IssueAlerts, o: AlertArgs): IssueAlerts {
+  if (o.env !== undefined && o.allEnvs) throw new CliSyntaxError('--env or --all-envs, not both.')
+  if (o.env === '') throw new CliSyntaxError('--env: the name of an environment')
+  return {
+    channelIds: o.channel === false ? [] : (o.channel ?? a.channelIds),
+    includeLogs: o.logs ?? a.includeLogs,
+    env: o.allEnvs ? null : (o.env ?? a.env),
+  }
+}
 
 /** An hour's occurrences: one failure often sends both a log and a span. */
 export const hourCount = (b: { logs: number; spans: number }) => Math.max(b.logs, b.spans)

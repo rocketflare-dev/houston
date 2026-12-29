@@ -15,7 +15,7 @@ Dev, setup and check scripts, run with `node --experimental-strip-types scripts/
 | `gen-otlp.ts` | regenerates `shared/otlp/gen/` (committed) from a pinned opentelemetry-proto tag |
 | `deploy-config.ts` | `deploy.jsonc` over `wrangler.jsonc` → `wrangler.production.jsonc` (`npm run deploy:config`) |
 | `otel-dogfood.ts` | `@rocketflare/houston-otel` (from `otel/src`) end to end: a Hono request with SQL, a transaction, a gen_ai call and pino logs, then a workflow step in its trace; prints the trace id and ingest's answers (`npm run otel:dogfood`, key from `--key`, `SEED_KEY` or `.seed-key.local`). Needs `npm run dev` up |
-| `cli-parity.ts` | the route/command check, bundled with esbuild (`npm run cli:parity`; `--hook` for the edit hook) |
+| `cli-parity.ts` | the route/command/tool check, bundled with esbuild (`npm run cli:parity`; `--hook` for the edit hook) |
 | `spike/` | the original Basin spike (load, freshness, bench, one-off queries); kept for `docs/basin-spike.md` |
 
 ## Gotchas

@@ -12,7 +12,7 @@ helpers in `worker/lib/auth-utils.ts`, `magic-links.ts`, `google.ts`, `cli-token
   `hs_session`, Secure only on https, as Safari won't keep a Secure cookie from http://localhost (`cookieName`). 30 days, renewed when under 7 days remain; the `sessions` row id
   is the SHA-256 of the token. `last_seen_at` is written at most every 5 min. Disabled users never authenticate.
 - `authenticate()`: an `Authorization` header means Bearer CLI token only (no cookie fallback). `c.get('auth')` is
-  `{ via: 'session' | 'token', hash, tokenId? }`. `POST /api/auth/logout` with a token revokes that token.
+  `{ via: 'session' | 'token', hash, tokenId? }`, or `{ via: 'mcp' }` for an MCP tool's own request (`asMcp`: known by the Request object, so nothing sent from outside can claim it). `POST /api/auth/logout` with a token revokes that token.
 - `requireUser` (401 `unauthorized`), `requireAdmin` (404 `not_found`, so admin routes look absent).
 - `safeReturnTo` (same-origin paths only), `appOrigin` (the request's origin in dev, `APP_URL` in production).
 
@@ -59,8 +59,13 @@ dropped), looks it up with `GET /cli/pending` once complete (→ `login` with `a
 server clock, shown as "started N s ago"; a wrong code is an error under the kept field), then at once POSTs
 `/cli/confirm` (cookie session only, `Origin` required and ours); the next `POST /cli/poll` mints the token once (`used` after; `expired`, `invalid`). Tokens are `hsc_` + 43
 base64url, prefix 12, 90 days sliding (each use, at most once a minute, moves `expires_at`). `GET|DELETE
-/api/cli-tokens[/:id]`: your own. Disabling a user deletes sessions, links and pending CLI logins and revokes tokens.
+/api/cli-tokens[/:id]`: your own. Disabling a user deletes sessions, links and pending CLI logins and revokes tokens and connected apps.
+
+## Apps (the MCP server)
+Other programs sign in as a user through OAuth, outside `/api/auth`: `worker/oauth.ts`, `worker/lib/mcp/CLAUDE.md`. The consent
+page is behind the ordinary login (`/login?returnTo=/consent?request=…`, kept by every method), and its calls take a cookie
+session only, like the CLI confirm. Their access tokens (`hsm_`) are not API tokens: `authenticate()` refuses them.
 
 ## Admin (`worker/admin.ts`, `lib/users.ts`)
 List, invite (creates the user, sends a link or the login URL), make/remove admin, disable, enable, delete (removes
-their CLI tokens too). The last enabled admin can't be demoted, disabled or deleted (409 `last_admin`).
+their CLI tokens and connected apps too). The last enabled admin can't be demoted, disabled or deleted (409 `last_admin`).

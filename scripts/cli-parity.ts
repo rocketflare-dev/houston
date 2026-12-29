@@ -1,6 +1,7 @@
 // The CLI parity check, fast enough for an edit hook: bundles the real Worker app and the CLI's command tree with
-// esbuild (the Worker's imports aren't runnable by node as they are), then compares routes and commands
-// (cli/src/parity.ts). Silent and exit 0 when every route has its command.
+// esbuild (the Worker's imports aren't runnable by node as they are), then compares routes, commands and MCP tools
+// (cli/src/parity.ts). Silent and exit 0 when every route has its command and every command its tool. The MCP SDK is
+// neither bundled nor loaded: the Worker imports it on /mcp's first request.
 //   node --experimental-strip-types scripts/cli-parity.ts          # by hand: exit 1 on gaps
 //   ... scripts/cli-parity.ts --hook                                 # Claude Code PostToolUse: reads the hook's JSON on
 //                                                                    # stdin, checks only after worker/ or cli/src/ edits,
@@ -38,10 +39,13 @@ const outfile = `${outdir}/cli-parity.mjs`
 const entry = `
 import { app } from './worker/index'
 import { ingest } from './worker/ingest'
-import { appRoutes, formatGaps, hasGaps, parityGaps } from './cli/src/parity.ts'
-import { buildProgram, commandNames } from './cli/src/program.ts'
-const g = parityGaps(appRoutes([...app.routes, ...ingest.routes]), commandNames(buildProgram()))
-export const report = hasGaps(g) ? formatGaps(g) : ''
+import { TOOLS } from './worker/lib/mcp/tools'
+import { appRoutes, formatGaps, formatToolGaps, hasGaps, hasToolGaps, parityGaps, toolGaps } from './cli/src/parity.ts'
+import { buildProgram, commandNames, commandShapes } from './cli/src/program.ts'
+const program = buildProgram()
+const g = parityGaps(appRoutes([...app.routes, ...ingest.routes]), commandNames(program))
+const t = toolGaps(commandShapes(program), TOOLS.map((t) => ({ name: t.name, args: Object.keys(t.input.shape) })))
+export const report = [hasGaps(g) && formatGaps(g), hasToolGaps(t) && formatToolGaps(t)].filter(Boolean).join('\\n\\n')
 `
 try {
   await build({

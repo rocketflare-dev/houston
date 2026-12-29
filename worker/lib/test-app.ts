@@ -172,3 +172,9 @@ export function fakeKv(): FakeKv {
   }
   return kv as unknown as FakeKv
 }
+
+/** Any request to the Worker's own fetch, so that its dispatch is covered (/oauth, /.well-known, /mcp). No cookies. */
+export function visitor(t: TestEnv) {
+  const ctx = { waitUntil: (p: Promise<unknown>) => void t.pending.push(p), passThroughOnException() {}, props: {} } as unknown as ExecutionContext
+  return (path: string, init: RequestInit = {}) => worker.fetch(new Request('http://localhost:5299' + path, init) as Parameters<typeof worker.fetch>[0], t.env, ctx)
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { chartSpec, draftFromSearch, draftFromSpec, draftToSpec, parseThreshold, specOf, thresholdText } from './monitor-draft.ts'
+import { chartSpec, draftFromSearch, draftFromSpec, draftToSpec, muteBody, newSpec, parseThreshold, seriesSpec, specFrom, specOf, testSpec, thresholdText } from './monitor-draft.ts'
 import { DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, monitorSpecSchema, type MonitorSpecInput } from './monitors.ts'
+import { CliSyntaxError } from './query/cli-filters.ts'
 import { stateToSearch } from './query/url.ts'
 
 const MIN = 60_000
@@ -88,4 +89,38 @@ describe('specOf', () => {
     expect(monitorSpecSchema.parse(specOf({ ...m, id: 'x', status: {} } as typeof m))).toEqual(m)
     expect(specOf({ ...m, id: 'x' } as typeof m)).not.toHaveProperty('id')
   })
+})
+
+describe('a spec from arguments', () => {
+  it('fills in what is not stated', () => {
+    expect(newSpec(['severity=ERROR'], { name: 'errors', threshold: '10' })).toEqual({
+      name: 'errors', signal: 'logs', filters: [{ field: 'severity', op: 'eq', value: 'ERROR' }], agg: { fn: 'count' }, op: 'gt', threshold: 10, windowMs: DEFAULT_WINDOW_MS, intervalMs: DEFAULT_INTERVAL_MS,
+    })
+  })
+  it('reads every argument into a spec the API takes', () => {
+    const s = newSpec([], { name: 'slow', signal: 'spans', agg: 'p95:duration_ns', by: 'service', op: '>=', threshold: '5e8', recovery: '4e8', window: '1h', every: '1m', renotify: '4h', channel: ['c1'], disabled: true })
+    expect(monitorSpecSchema.parse(s)).toMatchObject({ signal: 'spans', agg: { fn: 'p95', field: 'duration_ns' }, groupBy: 'service', op: 'gte', threshold: 5e8, recovery: 4e8, windowMs: 60 * MIN, intervalMs: MIN, renotifyMs: 240 * MIN, channelIds: ['c1'], enabled: false })
+  })
+  it('changes only what is stated of a saved monitor', () => {
+    const m = specOf(saved({ filters: [{ field: 'service', op: 'eq', value: 'api' }], groupBy: 'service', renotifyMs: 60 * MIN, recovery: 1, enabled: false }))
+    expect(specFrom([], {}, m)).toEqual(m)
+    expect(specFrom(['env=prod'], { recovery: 'none', renotify: 'none', by: '', enabled: true }, m)).toEqual({ ...m, filters: [{ field: 'env', op: 'eq', value: 'prod' }], recovery: null, renotifyMs: null, groupBy: undefined, enabled: true })
+  })
+  it('refuses what is not offered', () => {
+    for (const o of [{ op: 'eq' }, { threshold: 'x' }, { threshold: ' ' }, { recovery: 'x' }, { window: '7m' }, { every: '24h' }, { renotify: '1m' }, { signal: 'metrics' }, { agg: 'median' }]) expect(() => specFrom([], o), JSON.stringify(o)).toThrow(CliSyntaxError)
+  })
+  it('needs a name and threshold to be created, a threshold to be tested, neither for its series', () => {
+    expect(() => newSpec([], { threshold: '1' })).toThrow(/--name/)
+    expect(() => newSpec([], { name: 'x' })).toThrow(/--threshold/)
+    expect(() => testSpec([], {})).toThrow(/--threshold/)
+    expect(testSpec([], {}, { threshold: 3 }).threshold).toBe(3)
+    expect(seriesSpec([], {}).threshold).toBe(0)
+    expect(seriesSpec([], {}, { threshold: 3 }).threshold).toBe(3)
+  })
+})
+
+it('a mute is for a duration, or until unmuted', () => {
+  expect(muteBody(undefined)).toEqual({})
+  expect(muteBody('2h')).toEqual({ forMs: 120 * MIN })
+  for (const d of ['', '0m', 'soon']) expect(() => muteBody(d), d).toThrow(CliSyntaxError)
 })

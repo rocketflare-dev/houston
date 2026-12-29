@@ -8,8 +8,9 @@ import { backoffMs, fingerprint } from '../../../shared/tail.ts'
 import { act, type Ctx } from '../context.ts'
 import { CliError, EXIT } from '../errors.ts'
 import { cell, dur, severityStyle, statusStyle, when } from '../output.ts'
-import { fieldValue, signalOf, stateFrom, type QueryOpts } from './search.ts'
+import { signalOf, stateFrom, type QueryOpts } from './search.ts'
 import { parseFieldList } from '../../../shared/query/cli-filters.ts'
+import { fieldValue, pick } from '../../../shared/query/cli-query.ts'
 
 type Row = Record<string, unknown>
 type Frame =
@@ -90,7 +91,7 @@ async function tail(ctx: Ctx, args: string[], o: QueryOpts & { for?: string; cou
             if (printed.has(fp)) continue
             printed.add(fp)
             if (printed.size > 10_000) printed.delete(printed.values().next().value!)
-            process.stdout.write((ctx.json ? JSON.stringify(fieldList.length ? Object.fromEntries(fieldList.map((x) => [x, fieldValue(signal, r, x) ?? null])) : r) : line(signal, r, fieldList)) + '\n')
+            process.stdout.write((ctx.json ? JSON.stringify(pick(signal, [r], fieldList)[0]) : line(signal, r, fieldList)) + '\n')
             if (++seen >= max) return finish()
           }
         } else if (f.type === 'dropped') ctx.note(`${f.count} rows dropped (too slow to keep up; ${f.total} so far)`)

@@ -2,6 +2,7 @@
 import { Command } from 'commander'
 import { registerAdmin } from './commands/admin.ts'
 import { registerAuth } from './commands/auth.ts'
+import { registerConnections } from './commands/connections.ts'
 import { registerCube } from './commands/cube.ts'
 import { registerDashboards } from './commands/dashboards.ts'
 import { registerDb } from './commands/db.ts'
@@ -36,6 +37,7 @@ Exit:    0 ok · 1 error · 2 not signed in · 3 not found · 4 invalid input ·
     )
   registerAuth(program)
   registerAdmin(program)
+  registerConnections(program)
   registerOverview(program)
   registerSearch(program)
   registerDb(program)
@@ -58,6 +60,24 @@ export function commandNames(program: Command): Set<string> {
     for (const sub of c.commands) {
       const path = [...prefix, sub.name()]
       out.add(path.join(' '))
+      walk(sub, path)
+    }
+  }
+  walk(program, [])
+  return out
+}
+
+/** What a runnable command takes: its arguments' names, and its own flags (`--no-cache`) without the global ones. */
+export type CommandShape = { args: string[]; flags: string[] }
+
+/** Every command that does something, by full name (not a bare group like `monitors`), for the MCP tools' check. */
+export function commandShapes(program: Command): Map<string, CommandShape> {
+  const out = new Map<string, CommandShape>()
+  const walk = (c: Command, prefix: string[]) => {
+    for (const sub of c.commands) {
+      const path = [...prefix, sub.name()]
+      const runs = !sub.commands.length || !!(sub as Command & { _actionHandler?: unknown })._actionHandler
+      if (runs) out.set(path.join(' '), { args: sub.registeredArguments.map((a) => a.name()), flags: sub.options.map((o) => o.long ?? o.flags) })
       walk(sub, path)
     }
   }

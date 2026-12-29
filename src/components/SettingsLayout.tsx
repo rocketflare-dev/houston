@@ -18,6 +18,7 @@ const GROUPS: { heading: string; admin?: boolean; items: Item[] }[] = [
       { href: '/settings/users', label: 'Users', match: ['adminUsers'] },
       { href: '/settings/projects', label: 'Projects', match: ['projects', 'project'] },
       { href: '/settings/channels', label: 'Channels', match: ['channels'] },
+      { href: '/settings/mcp', label: 'MCP server', match: ['mcpSettings'] },
     ],
   },
 ]
