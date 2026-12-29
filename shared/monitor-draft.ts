@@ -1,7 +1,10 @@
 // The monitor editor's form state (a draft: thresholds as typed, in the unit shown) and its conversions: from the
 // Explorer's query string, from a saved monitor, to the spec the API takes. Pure; the SPA and the CLI share specOf.
-import { DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, thresholdUnit, type Comparison, type MonitorSignal, type MonitorSpec, type MonitorSpecInput } from './monitors.ts'
-import type { AggFn, Filter } from './query/ast.ts'
+// Below it, the spec the `monitors` commands build from their arguments.
+import { COMPARISONS, DEFAULT_INTERVAL_MS, DEFAULT_WINDOW_MS, formatWindow, INTERVALS, RENOTIFY, thresholdUnit, WINDOWS, type Comparison, type MonitorSignal, type MonitorSpec, type MonitorSpecInput } from './monitors.ts'
+import { durationMs, type AggFn, type Filter } from './query/ast.ts'
+import { CliSyntaxError, parseAgg, parseFieldList, parseFilters } from './query/cli-filters.ts'
+import { signalOf } from './query/cli-query.ts'
 import { parseState } from './query/url.ts'
 
 export type MonitorDraft = {
@@ -131,4 +134,99 @@ export function specOf(m: MonitorSpecInput): MonitorSpecInput {
     enabled: m.enabled,
     channelIds: m.channelIds,
   }
+}
+
+// --- the commands ---
+
+/** A spec as text, field by field; absent ones keep the base's value or get the default. */
+export type SpecArgs = {
+  name?: string
+  signal?: string
+  search?: string
+  agg?: string
+  by?: string
+  op?: string
+  threshold?: string
+  /** `none` clears it */
+  recovery?: string
+  window?: string
+  every?: string
+  /** `none`: no reminders */
+  renotify?: string
+  channel?: string[]
+  enabled?: boolean
+  disabled?: boolean
+}
+export type PartialSpec = Partial<MonitorSpecInput>
+
+const OPS: Record<string, string> = { '>': 'gt', '>=': 'gte', '<': 'lt', '<=': 'lte' }
+
+function pickMs(flag: string, v: string, list: readonly number[]): number {
+  const ms = durationMs(v)
+  if (!list.includes(ms)) throw new CliSyntaxError(`${flag} ${v}: one of ${list.map(formatWindow).join(', ')}`)
+  return ms
+}
+function num(flag: string, v: string): number {
+  const n = Number(v)
+  if (v.trim() === '' || !Number.isFinite(n)) throw new CliSyntaxError(`${flag} ${v}: a number`)
+  return n
+}
+
+/** The spec from filters and arguments over `base` (an existing monitor, or a spec given whole); filters replace the base's when given. */
+export function specFrom(args: readonly string[], o: SpecArgs, base?: PartialSpec): PartialSpec {
+  const s: PartialSpec = { ...base }
+  const signal = o.signal ? signalOf(o.signal) : (s.signal ?? 'logs')
+  s.signal = signal
+  if (o.name) s.name = o.name
+  if (args.length) s.filters = parseFilters(signal, args)
+  if (o.search !== undefined) s.search = o.search || undefined
+  if (o.agg) s.agg = parseAgg(signal, o.agg)
+  if (!s.agg) s.agg = { fn: 'count' }
+  if (o.by !== undefined) s.groupBy = o.by ? parseFieldList(signal, o.by)[0] : undefined
+  if (o.op) {
+    const op = OPS[o.op] ?? o.op
+    if (!(COMPARISONS as readonly string[]).includes(op)) throw new CliSyntaxError(`--op ${o.op}: gt, gte, lt or lte`)
+    s.op = op as Comparison
+  }
+  s.op ??= 'gt'
+  if (o.threshold !== undefined) s.threshold = num('--threshold', o.threshold)
+  if (o.recovery !== undefined) s.recovery = o.recovery === '' || o.recovery === 'none' ? null : num('--recovery', o.recovery)
+  if (o.window) s.windowMs = pickMs('--window', o.window, WINDOWS)
+  s.windowMs ??= DEFAULT_WINDOW_MS
+  if (o.every) s.intervalMs = pickMs('--every', o.every, INTERVALS)
+  s.intervalMs ??= DEFAULT_INTERVAL_MS
+  if (o.renotify !== undefined) s.renotifyMs = o.renotify === 'none' ? null : pickMs('--renotify', o.renotify, RENOTIFY)
+  if (o.channel?.length) s.channelIds = o.channel
+  const enabled = o.disabled ? false : o.enabled
+  if (enabled !== undefined) s.enabled = enabled
+  return s
+}
+
+/** `monitors create`: a name and a threshold have no default. */
+export function newSpec(args: readonly string[], o: SpecArgs, base?: PartialSpec): PartialSpec {
+  const s = specFrom(args, o, base)
+  if (!s.name) throw new CliSyntaxError('--name is required.')
+  if (s.threshold === undefined) throw new CliSyntaxError('--threshold is required.')
+  return s
+}
+
+/** `monitors test` of a spec that isn't saved. */
+export function testSpec(args: readonly string[], o: SpecArgs, base?: PartialSpec): PartialSpec {
+  const s = specFrom(args, o, base)
+  if (s.threshold === undefined) throw new CliSyntaxError('--threshold is required to test a spec.')
+  return s
+}
+
+/** `monitors series` of a spec that isn't saved: the values don't depend on the threshold, but the API wants one. */
+export const seriesSpec = (args: readonly string[], o: SpecArgs, base?: PartialSpec): PartialSpec => {
+  const s = specFrom(args, o, base)
+  return { ...s, threshold: s.threshold ?? 0 }
+}
+
+/** `monitors mute`: for this long, or until unmuted. */
+export function muteBody(duration: string | undefined): { forMs?: number } {
+  if (duration === undefined) return {}
+  const forMs = durationMs(duration)
+  if (!(forMs > 0)) throw new CliSyntaxError('--for: a duration like 30m, 2h, 1d')
+  return { forMs }
 }

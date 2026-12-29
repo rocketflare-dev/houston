@@ -3,9 +3,9 @@
 // on list they filter. The config is drizzle-cube JSON: inline, @file or - (stdin).
 import type { Command } from 'commander'
 import chalk from 'chalk'
-import { ownerLabel, type CubeItem, type CubeItemSummary, type OwnedLists } from '../../../shared/cube-items.ts'
+import { itemBody, itemsQuery, ownerLabel, type CubeItem, type CubeItemSummary, type OwnedLists } from '../../../shared/cube-items.ts'
 import { act, type Ctx } from '../context.ts'
-import { CliError, EXIT } from '../errors.ts'
+import { CliError, EXIT, toInvalid } from '../errors.ts'
 import { day, fields, table } from '../output.ts'
 import { readQuery } from './cube.ts'
 import { registerNotebookAsk } from './notebook.ts'
@@ -18,26 +18,6 @@ const KINDS: Kind[] = [
 
 const enc = encodeURIComponent
 export const scopeLabel = (i: Pick<CubeItemSummary, 'project'>) => (i.project ? i.project.slug : 'all projects')
-
-/** --project / --cross → the body's projectId (undefined: unchanged). Both is an error. */
-export function scopeBody(ctx: Pick<Ctx, 'flags'>, o: { cross?: boolean }): { projectId?: string | null } {
-  if (o.cross && ctx.flags.project) throw new CliError('Give --project or --cross, not both.', { exitCode: EXIT.invalid })
-  if (o.cross) return { projectId: null }
-  if (ctx.flags.project) return { projectId: ctx.flags.project }
-  return {}
-}
-
-/** The list's query string: scope (--project: that project's items; --cross: cross-project only) and owner. */
-export function listQuery(ctx: Pick<Ctx, 'flags'>, o: { mine?: boolean; others?: boolean; cross?: boolean }): Record<string, string> {
-  if (o.mine && o.others) throw new CliError('Give --mine or --others, not both.', { exitCode: EXIT.invalid })
-  const s = scopeBody(ctx, o)
-  const q: Record<string, string> = {}
-  if (s.projectId) Object.assign(q, { scope: 'project', project: s.projectId })
-  else if (s.projectId === null) q.scope = 'cross'
-  if (o.mine) q.owner = 'me'
-  if (o.others) q.owner = 'others'
-  return q
-}
 
 const rows = (items: CubeItemSummary[], empty: string) =>
   table(
@@ -64,7 +44,7 @@ function register(program: Command, k: Kind) {
     .option('--cross', 'only cross-project ones')
     .action(
       act(async (ctx, o: { mine?: boolean; others?: boolean; cross?: boolean }) => {
-        const r = await ctx.api().request<OwnedLists<CubeItemSummary>>('GET', k.path, { query: listQuery(ctx, o) })
+        const r = await ctx.api().request<OwnedLists<CubeItemSummary>>('GET', k.path, { query: toInvalid(() => itemsQuery(ctx.flags.project, o)) })
         ctx.print(r, () => {
           const parts: string[] = []
           if (!o.others) parts.push(`${chalk.bold('Mine')}\n${rows(r.mine, `No ${k.cmd} of yours.`)}`)
@@ -98,11 +78,11 @@ function register(program: Command, k: Kind) {
       }),
     )
 
-  const body = async (o: { name?: string; description?: string; config?: string }) => ({
-    ...(o.name !== undefined && { name: o.name }),
-    ...(o.description !== undefined && { description: o.description }),
-    ...(o.config !== undefined && { config: await readQuery(o.config) }),
-  })
+  /** The body, --config read first. */
+  const body = async (ctx: Ctx, o: { name?: string; description?: string; config?: string; cross?: boolean }) => {
+    const config = o.config === undefined ? undefined : await readQuery(o.config)
+    return toInvalid(() => itemBody(ctx.flags.project, { ...o, config }))
+  }
 
   group
     .command('create')
@@ -113,7 +93,7 @@ function register(program: Command, k: Kind) {
     .option('--cross', 'every project (the default)')
     .action(
       act(async (ctx, o: { name: string; description?: string; config?: string; cross?: boolean }) => {
-        const r = await ctx.api().request<Record<string, CubeItem>>('POST', k.path, { body: { ...(await body(o)), ...scopeBody(ctx, o) } })
+        const r = await ctx.api().request<Record<string, CubeItem>>('POST', k.path, { body: await body(ctx, o) })
         const i = r[k.one]
         ctx.print(r, () => `Created "${i.name}" (${i.id}), ${scopeLabel(i)}: ${link(ctx, i.id)}`)
       }),
@@ -128,7 +108,7 @@ function register(program: Command, k: Kind) {
     .option('--cross', 'make it cross-project')
     .action(
       act(async (ctx, id: string, o: { name?: string; description?: string; config?: string; cross?: boolean }) => {
-        const b = { ...(await body(o)), ...scopeBody(ctx, o) }
+        const b = await body(ctx, o)
         if (!Object.keys(b).length) throw new CliError('Nothing to change.', { exitCode: EXIT.invalid, hint: 'Give --name, --description, --config, --project or --cross.' })
         const r = await ctx.api().request<Record<string, CubeItem>>('PATCH', `${k.path}/${enc(id)}`, { body: b })
         ctx.print(r, () => `Updated "${r[k.one].name}", ${scopeLabel(r[k.one])}.`)

@@ -1,24 +1,27 @@
 // Search: logs, spans, count, agg, histogram, facets, services, events, trace, trace-errors, saved, ask. Filters are
-// `field<op>value` arguments (shared/query/cli-filters.ts); other words become the free-text search.
+// `field<op>value` arguments (shared/query/cli-filters.ts); other words become the free-text search. What the arguments
+// ask for is worked out in shared/query/cli-query.ts.
 import chalk from 'chalk'
 import type { Command } from 'commander'
-import { canonicalField, querySchema, resolveRange, SEARCH_COLUMN, type QueryInput, type Signal } from '../../../shared/query/ast.ts'
+import { canonicalField, SEARCH_COLUMN, type QueryInput } from '../../../shared/query/ast.ts'
 import type { EventsResponse, FacetsResponse, HistogramResponse, QueryMeta, Row, RowsResponse, ServicesResponse, TraceErrorsResponse, TraceResponse } from '../../../shared/query/responses.ts'
 import { ATTRS, columnLabel, DEFAULT_COLUMNS, visibleColumns } from '../../../shared/columns.ts'
-import { cliCommand, formatFilter, isFilterArg, parseAgg, parseFieldList, parseFilters, parseTimeRange, CliSyntaxError } from '../../../shared/query/cli-filters.ts'
-import { aggQuery, EXPLORER_PATH, histogramQuery, rowsQuery, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../../shared/query/url.ts'
+import { cliCommand, formatFilter, parseFieldList, parseTimeRange } from '../../../shared/query/cli-filters.ts'
+import * as query from '../../../shared/query/cli-query.ts'
+import { aggFrom, askBody, eventArgs, EVENTS_SINCE, fieldValue, findSaved, histogramFrom, pickRows, rowsFrom, savedPatch, savedQuery, traceErrorsBody, traceLogsWindow, traceParams, windowParams, withLimit, withWindow, type QueryArgs } from '../../../shared/query/cli-query.ts'
+import { EXPLORER_PATH, stateToSearch, type ExplorerSignal, type ExplorerState } from '../../../shared/query/url.ts'
 import { formatBytes, formatCount, formatDuration, formatPercent } from '../../../shared/format.ts'
 import { CATEGORY_INFO, spanCategory } from '../../../shared/span-types.ts'
 import { isError } from '../../../shared/signals.ts'
 import { layoutWaterfall } from '../../../shared/waterfall.ts'
 import { ApiError } from '../api.ts'
 import { act, type Ctx } from '../context.ts'
-import { CliError, EXIT } from '../errors.ts'
+import { CliError, EXIT, toInvalid } from '../errors.ts'
 import { cell, day, dur, inert, severityStyle, statusStyle, table, when, type Column } from '../output.ts'
 
 const enc = encodeURIComponent
 
-export type QueryOpts = { search?: string; since?: string; from?: string; to?: string; limit?: string; url?: boolean; signal?: string; by?: string; fields?: string; roots?: boolean }
+export type QueryOpts = QueryArgs & { url?: boolean }
 
 /** The options every query command takes. */
 export function queryOptions(cmd: Command, o: { signal?: boolean; limit?: boolean } = {}) {
@@ -33,66 +36,15 @@ export function queryOptions(cmd: Command, o: { signal?: boolean; limit?: boolea
   return cmd
 }
 
-const toInvalid = <T,>(fn: () => T): T => {
-  try {
-    return fn()
-  } catch (e) {
-    if (e instanceof CliSyntaxError) throw new CliError(e.message, { exitCode: EXIT.invalid })
-    throw e
-  }
-}
-
-/** --since / --from / --to as a range; a bad one is exit 4. */
-export const rangeOf = (o: { since?: string; from?: string; to?: string }) => toInvalid(() => parseTimeRange(o))
-
-export function signalOf(s: string | undefined): ExplorerSignal {
-  if (s === undefined || s === 'logs' || s === 'spans') return (s ?? 'logs') as ExplorerSignal
-  throw new CliError(`--signal ${s}: logs or spans`, { exitCode: EXIT.invalid })
-}
-
-/** The Explorer's state for CLI arguments: filters, free words as the search, the time range, agg and group-by. */
-export function stateFrom(ctx: Ctx, signal: ExplorerSignal, args: string[], o: QueryOpts, agg?: string): ExplorerState {
-  return toInvalid(() => {
-    const words = args.filter((a) => !isFilterArg(a))
-    const search = o.search ?? words.join(' ')
-    return {
-      project: ctx.cfg.project,
-      signal,
-      range: parseTimeRange(o),
-      filters: parseFilters(signal, args.filter(isFilterArg)),
-      search,
-      ...(agg && { agg: parseAgg(signal, agg) }),
-      groupBy: parseFieldList(signal, o.by),
-    }
-  })
-}
-
-export function limitOf(o: QueryOpts, def: number): number {
-  if (o.limit === undefined) return def
-  const n = Number(o.limit)
-  if (!Number.isInteger(n) || n < 1 || n > 1000) throw new CliError('--limit: 1 to 1000', { exitCode: EXIT.invalid })
-  return n
-}
-
-/** Checks the AST here first, so a mistake is explained before any request. */
-export function checked(q: QueryInput): QueryInput {
-  const p = querySchema.safeParse(q)
-  if (!p.success) throw new CliError(`Invalid query: ${p.error.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message)).join('; ')}`, { exitCode: EXIT.invalid })
-  return q
-}
+export const signalOf = (s: string | undefined) => toInvalid(() => query.signalOf(s))
+export const stateFrom = (ctx: Ctx, signal: ExplorerSignal, args: string[], o: QueryArgs, agg?: string) => toInvalid(() => query.stateFrom(signal, args, o, { project: ctx.cfg.project, agg }))
+export const limitOf = (o: QueryArgs, def: number) => toInvalid(() => query.limitOf(o, def))
+const checked = (q: QueryInput) => toInvalid(() => query.checked(q))
 
 const explorerUrl = (ctx: Ctx, st: ExplorerState, page = EXPLORER_PATH, def: ExplorerSignal = 'logs') => `${ctx.cfg.url}${page}?${stateToSearch({ ...st, project: ctx.project() }, def)}`
 
 export const metaNote = (ctx: Ctx, n: number, m: QueryMeta | undefined) => {
   if (!ctx.json && m) ctx.note(`${n} row${n === 1 ? '' : 's'} · ${formatDuration(m.ms * 1e6)} · ${formatBytes(m.bytesScanned)} scanned`)
-}
-
-/** A row's value for a field: columns as they are, attr./res. keys from the json columns. */
-export function fieldValue(signal: Signal, row: Row, field: string): unknown {
-  const f = canonicalField(signal, field)
-  const m = /^(attr|res)\.(.+)$/.exec(f)
-  if (m) return (row[m[1] === 'attr' ? 'attributes' : 'resource'] as Row | undefined)?.[m[2]]
-  return row[f]
 }
 
 /** A table column for a field id: times, durations, severity and status styled; attr./res. keys read from json. */
@@ -121,9 +73,6 @@ export function rowsTable(signal: ExplorerSignal, rows: Row[], fieldList: string
   return table(rows, cols, '(no rows in this window)')
 }
 
-/** `--fields` trims JSON rows too, so an agent reads only what it asked for. */
-export const pick = (signal: Signal, rows: Row[], fieldList: string[]) => (fieldList.length ? rows.map((r) => Object.fromEntries(fieldList.map((f) => [f, fieldValue(signal, r, f) ?? null]))) : rows)
-
 export const aggValue = (fn: string, field: string | undefined, v: unknown) => {
   if (v === null || v === undefined) return '-'
   const n = Number(v)
@@ -144,8 +93,7 @@ export function aggTable(q: QueryInput, rows: Row[]): string {
 /** Runs a query (rows or aggregate) and prints it. */
 export async function runQuery(ctx: Ctx, q: QueryInput, fieldList: string[] = []) {
   const r = await ctx.api().request<RowsResponse>('POST', '/api/query', { query: { project: ctx.project() }, body: checked(q) })
-  const rows = q.agg ? r.rows : pick(q.signal, r.rows, fieldList)
-  ctx.print({ ...r, rows }, () => (q.agg ? aggTable(q, r.rows) : rowsTable(q.signal as ExplorerSignal, r.rows, fieldList)))
+  ctx.print(pickRows(q, r, fieldList), () => (q.agg ? aggTable(q, r.rows) : rowsTable(q.signal as ExplorerSignal, r.rows, fieldList)))
   metaNote(ctx, r.rows.length, r.meta)
 }
 
@@ -154,22 +102,15 @@ async function events(ctx: Ctx, signal: ExplorerSignal, args: string[], o: Query
   // root spans are the Traces page's list; everything else opens in the Explorer
   if (o.url) return void process.stdout.write((o.roots ? explorerUrl(ctx, st, '/traces', 'spans') : explorerUrl(ctx, st)) + '\n')
   const fieldList = toInvalid(() => parseFieldList(signal, o.fields))
-  await runQuery(ctx, rowsQuery(st, { limit: limitOf(o, 100), roots: signal === 'spans' && !!o.roots }), fieldList)
+  await runQuery(ctx, toInvalid(() => rowsFrom(st, o)), fieldList)
 }
-
-/** Events are sparse, so they get a wider default window than a search. */
-const EVENTS_SINCE = '24h'
 
 /** `events`: the names seen, or with one, its occurrences. */
 async function eventNames(ctx: Ctx, name: string | undefined, args: string[], opts: QueryOpts) {
-  const o = opts.since || opts.from || opts.to ? opts : { ...opts, since: EVENTS_SINCE }
-  if (name !== undefined) {
-    if (isFilterArg(name)) throw new CliError(`${name}: name the event first, then filters (or use \`houston logs 'event_name?' ${name}\`)`, { exitCode: EXIT.invalid })
-    return events(ctx, 'logs', [`event_name=${JSON.stringify(name)}`, ...args], o)
-  }
-  const range = toInvalid(() => parseTimeRange(o))
+  const o = withWindow(opts, EVENTS_SINCE)
+  if (name !== undefined) return events(ctx, 'logs', toInvalid(() => eventArgs(name, args)), o)
+  const window = toInvalid(() => windowParams(parseTimeRange(o)))
   const project = ctx.project()
-  const window: Record<string, string> = 'last' in range ? { last: range.last } : { from: String(range.from), to: String(range.to) }
   if (o.url) return void process.stdout.write(`${ctx.cfg.url}/events?${new URLSearchParams({ project, ...window })}\n`)
   const r = await ctx.api().request<EventsResponse>('GET', '/api/events', { query: { project, ...window } })
   ctx.print(r, () =>
@@ -188,17 +129,14 @@ async function aggregate(ctx: Ctx, aggSpec: string, args: string[], o: QueryOpts
   const signal = signalOf(o.signal)
   const st = stateFrom(ctx, signal, args, o, aggSpec)
   if (o.url) return void process.stdout.write(explorerUrl(ctx, st) + '\n')
-  await runQuery(ctx, aggQuery(st, limitOf(o, 100)))
+  await runQuery(ctx, toInvalid(() => aggFrom(st, o)))
 }
-
 
 async function histogram(ctx: Ctx, args: string[], o: QueryOpts & { agg?: string; total?: boolean }) {
   const signal = signalOf(o.signal)
   const st = stateFrom(ctx, signal, args, o, o.agg)
   if (o.url) return void process.stdout.write(explorerUrl(ctx, st) + '\n')
-  let q = histogramQuery(st)
-  if (o.total) q = { ...q, groupBy: undefined }
-  else if (st.groupBy.length && !st.agg) q = { ...q, groupBy: [st.groupBy[0]] }
+  const q = histogramFrom(st, o)
   const r = await ctx.api().request<HistogramResponse>('POST', '/api/query/histogram', { query: { project: ctx.project() }, body: checked(q) })
   ctx.print(r, () => histogramText(q, r))
   metaNote(ctx, r.buckets.length, r.meta)
@@ -331,11 +269,11 @@ export function registerSearch(program: Command) {
     .option('--url', 'print the trace page link instead')
     .action(
       act(async (ctx, id: string, o: { ts?: string; dur?: string; url?: boolean }) => {
-        if (o.dur !== undefined && (!o.ts || !/^\d+(\.\d+)?$/.test(o.dur))) throw new CliError('--dur takes a duration in ms, with --ts (the root span’s ts).', { exitCode: EXIT.invalid })
+        const at = toInvalid(() => traceParams(o))
         if (o.url) return void process.stdout.write(`${ctx.cfg.url}/traces/${id.toLowerCase()}?project=${enc(ctx.project())}${o.ts ? `&ts=${Number.isFinite(Number(o.ts)) ? o.ts : Date.parse(o.ts)}` : ''}${o.dur ? `&dur=${Math.ceil(Number(o.dur))}` : ''}\n`)
         const t = await ctx
           .api()
-          .request<Trace>('GET', `/api/traces/${enc(id)}`, { query: { project: ctx.project(), ts: o.ts, dur: o.dur } })
+          .request<Trace>('GET', `/api/traces/${enc(id)}`, { query: { project: ctx.project(), ...at } })
           .catch((e) => {
             if (e instanceof ApiError && e.code === 'not_found')
               throw new CliError(`No spans of trace ${id} ${o.dur ? 'around that root span' : `within an hour of ${o.ts ? 'that time' : 'now'}`}.`, { exitCode: EXIT.notFound, hint: 'Pass --ts with the time of a log or span from the trace; spans take a minute or two to be searchable.', body: e.body })
@@ -343,9 +281,8 @@ export function registerSearch(program: Command) {
           })
         ctx.print(t, () => waterfallText(t))
         if (!ctx.json) {
-          const start = Math.min(...t.spans.map((s) => Date.parse(String(s.ts))))
-          const end = Math.max(...t.spans.map((s) => Date.parse(String(s.ts)) + Number(s.duration_ns ?? 0) / 1e6))
-          ctx.note(`its logs: houston logs trace_id=${t.traceId} --from ${new Date(start - 60_000).toISOString()} --to ${new Date(Math.ceil(end) + 60_000).toISOString()}`)
+          const w = traceLogsWindow(t.spans)
+          ctx.note(`its logs: houston logs trace_id=${t.traceId} --from ${new Date(w.from).toISOString()} --to ${new Date(w.to).toISOString()}`)
         }
       }),
     )
@@ -358,8 +295,8 @@ export function registerSearch(program: Command) {
     .option('--to <time>', 'end')
     .action(
       act(async (ctx, ids: string[], o: QueryOpts) => {
-        const range = resolveRange(toInvalid(() => parseTimeRange(o.since || o.from || o.to ? o : { since: '1h' })), Date.now())
-        const r = await ctx.api().request<TraceErrorsResponse>('POST', '/api/traces/errors', { query: { project: ctx.project() }, body: { traceIds: ids.map((x) => x.toLowerCase()), ...range } })
+        const body = toInvalid(() => traceErrorsBody(ids, o))
+        const r = await ctx.api().request<TraceErrorsResponse>('POST', '/api/traces/errors', { query: { project: ctx.project() }, body })
         ctx.print(r, () => (r.traceIds.length ? r.traceIds.map((x) => chalk.red(x)).join('\n') : chalk.dim('(none of them has an ERROR span)')))
       }),
     )
@@ -376,16 +313,12 @@ export function registerSearch(program: Command) {
       ], 'No saved queries.'))
     }),
   )
-  const savedQuery = (ctx: Ctx, signal: string, args: string[], o: QueryOpts & { agg?: string }) => {
-    const st = stateFrom(ctx, signalOf(signal), args, o, o.agg)
-    return checked(st.agg ? aggQuery(st, limitOf(o, 100)) : rowsQuery(st, { limit: limitOf(o, 100) }))
-  }
   queryOptions(saved.command('save <name> <signal> [filters...]').description('save a query: houston saved save "5xx" spans \'http_status>=500\' --since 1h'), { signal: false })
     .option('--agg <fn[:field]>', 'an aggregate')
     .option('--by <fields>', 'group by (with --agg)')
     .action(
       act(async (ctx, name: string, signal: string, args: string[], o: QueryOpts & { agg?: string }) => {
-        const r = await ctx.api().request<{ query: Saved }>('POST', '/api/saved-queries', { query: { project: ctx.project() }, body: { name, query: savedQuery(ctx, signal, args, o) } })
+        const r = await ctx.api().request<{ query: Saved }>('POST', '/api/saved-queries', { query: { project: ctx.project() }, body: { name, query: toInvalid(() => savedQuery(signal, args, o)) } })
         ctx.print(r, () => `Saved "${r.query.name}" (${r.query.id}).`)
       }),
     )
@@ -396,8 +329,7 @@ export function registerSearch(program: Command) {
     .option('--by <fields>', 'group by (with --agg)')
     .action(
       act(async (ctx, id: string, args: string[], o: QueryOpts & { agg?: string; name?: string }) => {
-        if (!o.name && !o.signal) throw new CliError('Give --name, or --signal with the new query.', { exitCode: EXIT.invalid })
-        const body = { ...(o.name && { name: o.name }), ...(o.signal && { query: savedQuery(ctx, o.signal, args, o) }) }
+        const body = toInvalid(() => savedPatch(args, o))
         const r = await ctx.api().request<{ query: Saved }>('PATCH', `/api/saved-queries/${enc(id)}`, { query: { project: ctx.project() }, body })
         ctx.print(r, () => `Saved "${r.query.name}".`)
       }),
@@ -410,9 +342,9 @@ export function registerSearch(program: Command) {
     .action(
       act(async (ctx, ref: string, o: QueryOpts) => {
         const { queries } = await ctx.api().request<{ queries: Saved[] }>('GET', '/api/saved-queries', { query: { project: ctx.project() } })
-        const s = queries.find((x) => x.id === ref) ?? queries.find((x) => x.name.toLowerCase() === ref.toLowerCase())
+        const s = findSaved(queries, ref)
         if (!s) throw new CliError(`No saved query ${ref}.`, { exitCode: EXIT.notFound, hint: 'See `houston saved list`.' })
-        await runQuery(ctx, { ...s.query, ...(o.limit && { limit: limitOf(o, 100) }) }, toInvalid(() => parseFieldList(s.query.signal, o.fields)))
+        await runQuery(ctx, toInvalid(() => withLimit(s.query, o)), toInvalid(() => parseFieldList(s.query.signal, o.fields)))
       }),
     )
   saved
@@ -431,11 +363,10 @@ export function registerSearch(program: Command) {
     .option('--limit <n>', 'rows when run')
     .action(
       act(async (ctx, question: string, o: QueryOpts & { run?: boolean }) => {
-        const timeRange = o.since || o.from || o.to ? toInvalid(() => parseTimeRange(o)) : undefined
-        const body = { question, ...(o.signal && { signal: signalOf(o.signal) }), ...(timeRange && { timeRange }), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+        const body = toInvalid(() => askBody(question, o, Intl.DateTimeFormat().resolvedOptions().timeZone))
         const a = await ctx.api().request<Asked>('POST', '/api/query/ask', { query: { project: ctx.project() }, body })
         const command = cliCommand(a.query)
-        const q = { ...a.query, ...(o.limit && { limit: limitOf(o, 100) }) }
+        const q = toInvalid(() => withLimit(a.query, o))
         if (ctx.json && !o.run) return ctx.print({ ...a, command }, () => '')
         if (ctx.json) {
           const r = await ctx.api().request<RowsResponse>('POST', '/api/query', { query: { project: ctx.project() }, body: q })

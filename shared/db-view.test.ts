@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { databaseHref, dbHistogram, DEFAULT_DB_VIEW, matchesText, narrowDb, openStatement, parseDbView, statementFilter, statementTags, withDbView, type DbView } from './db-view.ts'
+import { candidatesAnswer, databaseHref, dbHistogram, dbId, dbKinds, dbSort, dbWindow, statementsAnswer, DEFAULT_DB_VIEW, matchesText, narrowDb, openStatement, parseDbView, statementFilter, statementTags, withDbView, type DbView } from './db-view.ts'
+import type { DbQueriesResponse } from './query/responses.ts'
+import { CliSyntaxError } from './query/cli-filters.ts'
 import { decodeFilter, encodeFilter } from './query/url.ts'
 
 const id = 'a'.repeat(32)
@@ -90,4 +92,32 @@ it('charts time or calls', () => {
   const r = { series: { bucketSeconds: 60, buckets: [{ bucket: '1970-01-01T00:00:00.000Z', calls: 3, totalNs: 9e6, errors: 0 }] }, meta }
   expect(dbHistogram(r, 'time')).toMatchObject({ bucketSeconds: 60, meta, buckets: [{ bucket: '1970-01-01T00:00:00.000Z', value: 9e6 }] })
   expect(dbHistogram(r, 'calls').buckets[0].value).toBe(3)
+})
+
+describe('the commands', () => {
+  it('a window is a day unless stated, a week at most', () => {
+    expect(dbWindow({})).toEqual({ last: '24h' })
+    expect(dbWindow({ since: '7d' })).toEqual({ last: '7d' })
+    expect(() => dbWindow({ since: '8d' })).toThrow(CliSyntaxError)
+    expect(() => dbWindow({ from: '8d' }, 1_800_000_000_000)).toThrow(CliSyntaxError)
+  })
+  it('read kinds, sorts and ids, and refuse others', () => {
+    expect(dbKinds(undefined)).toHaveLength(6)
+    expect(dbKinds('slow, busy')).toEqual(['slow', 'busy'])
+    expect(() => dbKinds('slow,odd')).toThrow(/^--kind odd:/)
+    expect(() => dbSort('odd')).toThrow(CliSyntaxError)
+    expect(dbId(id.toUpperCase())).toBe(id)
+    expect(() => dbId('abc')).toThrow(CliSyntaxError)
+  })
+  it('keep the first of what matches, and say how many did', () => {
+    const r = {
+      totals: { calls: 1 }, projects: [], meta: {}, series: {},
+      candidates: [{ kind: 'slow', id: '1' }, { kind: 'busy', id: '2' }, { kind: 'slow', id: '3' }],
+      queries: [{ id: '1', totalNs: 1, calls: 9 }, { id: '2', totalNs: 5, calls: 1 }],
+    } as unknown as DbQueriesResponse
+    const base = { totals: r.totals, projects: [], meta: {} }
+    expect(candidatesAnswer(r, ['slow'], 1)).toEqual({ answer: { ...base, candidates: [r.candidates[0]] }, of: 2 })
+    expect(statementsAnswer(r, 'total', 1)).toEqual({ answer: { ...base, queries: [r.queries[1]] }, of: 2 })
+    expect(statementsAnswer(r, 'calls', 5).answer.queries.map((s) => s.id)).toEqual(['1', '2'])
+  })
 })

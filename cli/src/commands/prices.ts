@@ -1,10 +1,10 @@
 // prices: the list prices model calls are costed with, searched, and when they were last synced.
 import type { Command } from 'commander'
 import { formatAgo, formatTime } from '../../../shared/format.ts'
-import { PRICE_SORTS, pricesHref, priceText, namesOf, overdueSources, syncedAt, viewPrices, type ModelPrice, type ModelPricesResponse, type PriceView } from '../../../shared/model-prices.ts'
+import { PRICE_SORTS, pricesAnswer, pricesHref, priceText, priceViewFrom, namesOf, overdueSources, syncedAt, type ModelPrice, type ModelPricesResponse } from '../../../shared/model-prices.ts'
 import { act, type Ctx } from '../context.ts'
+import { toInvalid } from '../errors.ts'
 import { cell, table } from '../output.ts'
-import { oneOf } from './llm.ts'
 import { limitOf } from './search.ts'
 
 const pricesTable = (list: ModelPrice[]) =>
@@ -42,14 +42,13 @@ export function registerPrices(program: Command) {
     .option('--url', 'print the link to the page in Settings instead')
     .action(
       act(async (ctx, words: string[], o: { provider?: string; sort: string; limit?: string; url?: boolean }) => {
-        const view: PriceView = { q: words.join(' '), provider: o.provider?.toLowerCase() ?? '', sort: oneOf('--sort', o.sort, PRICE_SORTS), reverse: false }
+        const view = toInvalid(() => priceViewFrom(words, o))
         const n = limitOf(o, 50)
         if (o.url) return void process.stdout.write(`${ctx.cfg.url}${pricesHref(view)}\n`)
         const r = await ctx.api().request<ModelPricesResponse>('GET', '/api/llm/prices')
-        const found = viewPrices(r.prices, view)
-        const shown = found.slice(0, n)
-        ctx.print({ ...r, prices: shown }, () => pricesTable(shown))
-        notes(ctx, r, shown.length, found.length)
+        const { answer, of } = pricesAnswer(r, view, n)
+        ctx.print(answer, () => pricesTable(answer.prices))
+        notes(ctx, r, answer.prices.length, of)
       }),
     )
 }

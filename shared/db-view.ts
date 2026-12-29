@@ -1,10 +1,12 @@
 // The Database page's state in its URL, and what it shows from `GET /api/db/queries`. Pure: the page and the CLI's
-// `--url` links share it.
+// `--url` links share it. Also what the `db` commands' arguments ask for, and the list each picks from the answer.
 //   /database?project=shop&last=24h&kind=slow,busy&sort=-p95&q=orders&chart=calls&statement=<id>
 //   /database?project=*&statement=<id>&in=shop    every project, with one project's statement open
-import { DB_ID_RE, DB_KINDS, DB_SORTS, statementKey, type DbBucket, type DbKind, type DbSort, type DbStatement } from './db-insights.ts'
+import { DB_ID_RE, DB_KINDS, DB_MAX_RANGE_MS, DB_SORTS, sortStatements, statementKey, type DbBucket, type DbKind, type DbSort, type DbStatement } from './db-insights.ts'
 import { ALL_PROJECTS } from './project-scope.ts'
-import type { Filter, TimeRange } from './query/ast.ts'
+import { durationMs, type Filter, type TimeRange } from './query/ast.ts'
+import { CliSyntaxError, oneOf, parseTimeRange } from './query/cli-filters.ts'
+import { withWindow, type WindowArgs } from './query/cli-query.ts'
 import { withRange } from './query/range.ts'
 import type { DbQueriesResponse, HistogramResponse } from './query/responses.ts'
 import { QUERY_HASH } from './sql-keys.ts'
@@ -100,3 +102,37 @@ export function dbHistogram(r: Pick<DbQueriesResponse, 'series' | 'meta'>, chart
   const value = (b: DbBucket) => (chart === 'calls' ? b.calls : b.totalNs)
   return { buckets: r.series.buckets.map((b) => ({ bucket: b.bucket, value: value(b) })), bucketSeconds: r.series.bucketSeconds, topN: null, meta: r.meta }
 }
+
+// --- the commands ---
+
+export const DB_DEFAULT_SINCE = '24h'
+
+/** The window of a `db` command, and of `llm`: a day unless stated. */
+export function dbWindow(o: WindowArgs, now = Date.now()): TimeRange {
+  const r = parseTimeRange(withWindow(o, DB_DEFAULT_SINCE), now)
+  if (('last' in r ? durationMs(r.last) : r.to - r.from) > DB_MAX_RANGE_MS) throw new CliSyntaxError('The window is at most 7 days.')
+  return r
+}
+
+/** `slow,busy`; every kind when not stated. */
+export const dbKinds = (v: string | undefined): readonly DbKind[] => (v === undefined ? DB_KINDS : v.split(',').map((k) => oneOf('--kind', k.trim(), DB_KINDS)))
+export const dbSort = (v: string): DbSort => oneOf('--sort', v, DB_SORTS)
+
+/** A statement id as the API gives them, from one typed in any case. */
+export function dbId(v: string): string {
+  const id = v.toLowerCase()
+  if (!DB_ID_RE.test(id)) throw new CliSyntaxError(`${v}: not a statement id.`)
+  return id
+}
+
+/** `db candidates`: the first `n` of these kinds; `of` is how many there are. */
+export function candidatesAnswer(r: DbQueriesResponse, kinds: readonly DbKind[], n: number) {
+  const found = r.candidates.filter((c) => kinds.includes(c.kind))
+  return { answer: { totals: r.totals, projects: r.projects, candidates: found.slice(0, n), meta: r.meta }, of: found.length }
+}
+
+/** `db queries`: the first `n` by `sort`; `of` is how many there are. */
+export const statementsAnswer = (r: DbQueriesResponse, sort: DbSort, n: number) => ({
+  answer: { totals: r.totals, projects: r.projects, queries: sortStatements(r.queries, sort).slice(0, n), meta: r.meta },
+  of: r.queries.length,
+})

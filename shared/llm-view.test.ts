@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { SERIES_COUNT } from './colors.ts'
 import type { LlmBucket, LlmModel, LlmRow, LlmStats } from './llm-usage.ts'
-import { callFilters, callsOf, DEFAULT_LLM_VIEW, groupsOf, llmHistogram, llmHref, matchesGroup, modelId, modelSeries, narrowLlm, openGroup, parseLlmView, partsOf, pricesOf, projectOf, sortGroups, withLlmView, type LlmView } from './llm-view.ts'
+import { callFilters, callsOf, DEFAULT_LLM_VIEW, groupsOf, llmBy, llmHistogram, llmHref, llmSort, matchesGroup, modelId, modelSeries, narrowLlm, openGroup, parseLlmView, partsOf, pricesOf, projectOf, sortGroups, usageAnswer, withLlmView, type LlmView } from './llm-view.ts'
 import { querySchema } from './query/ast.ts'
+import { CliSyntaxError } from './query/cli-filters.ts'
+import type { LlmUsageResponse } from './query/responses.ts'
 import { decodeFilter, encodeFilter } from './query/url.ts'
 
 const stats = (o: Partial<LlmStats> = {}): LlmStats => ({
@@ -169,5 +171,20 @@ describe('one group’s calls', () => {
     expect(a.tokens).toEqual({ input: 2, output: 5, cacheRead: 900, cacheWrite: 0 })
     expect(b.tokens).toEqual({ input: 100, output: 0, cacheRead: 900, cacheWrite: 0 })
     expect(c).toMatchObject({ tokens: null, failed: true })
+  })
+})
+
+describe('the command', () => {
+  it('lists by project over every project only', () => {
+    expect(llmBy('path', false)).toBe('path')
+    expect(llmBy('project', true)).toBe('project')
+    expect(() => llmBy('project', false)).toThrow(/--all-projects/)
+    expect(() => llmBy('agent', true)).toThrow(CliSyntaxError)
+    expect(() => llmSort('name')).toThrow(CliSyntaxError)
+  })
+  it('sorts and cuts the chosen list, and keeps the rest of the answer', () => {
+    const r = { models: [model('a'), model('b', { cost: 2 })], paths: [], services: [], projects: [{ ...stats(), project: shop }], totals: stats() } as unknown as LlmUsageResponse
+    expect(usageAnswer(r, 'model', 'cost', 1)).toEqual({ answer: { ...r, models: [r.models[1]] }, of: 2 })
+    expect(usageAnswer(r, 'project', 'cost', 5)).toEqual({ answer: r, of: 1 })
   })
 })

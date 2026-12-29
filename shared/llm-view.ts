@@ -1,12 +1,13 @@
 // The AI page's state in its URL, and what it shows from `GET /api/llm/usage`. Pure: the page and the CLI's
-// `--url` links share it.
+// `--url` links share it. Also the list the `llm` command picks from the answer.
 //   /llm?project=shop&last=24h&by=path&chart=tokens&sort=-p95&q=orders&open=<group>
 //   /llm?project=*&by=path&open=<group>&in=shop    every project, with one project's path open
 import { splitTokens } from '../otel/src/pricing.ts'
 import { assignSeries, SERIES_COUNT } from './colors.ts'
-import { allTokens, CALL_OPS, LLM_BY, LLM_BY_ALL, LLM_SORTS, MAYBE_OPS, sortUsage, type LlmBucket, type LlmBy, type LlmModel, type LlmPrice, type LlmProject, type LlmRow, type LlmStats, type LlmTokens } from './llm-usage.ts'
+import { allTokens, CALL_OPS, LLM_BY, LLM_BY_ALL, LLM_SORTS, MAYBE_OPS, sortUsage, type LlmBucket, type LlmBy, type LlmModel, type LlmPrice, type LlmProject, type LlmRow, type LlmSort, type LlmStats, type LlmTokens } from './llm-usage.ts'
 import { ALL_PROJECTS } from './project-scope.ts'
 import type { Filter, TimeRange } from './query/ast.ts'
+import { CliSyntaxError, oneOf } from './query/cli-filters.ts'
 import { withRange } from './query/range.ts'
 import type { HistogramResponse, LlmUsageResponse, Row } from './query/responses.ts'
 import { drawerProject, isOneOf, matchesWords, MAX_TEXT, parseIn, parseSort, sortParam, withParams, type SortState } from './table-view.ts'
@@ -215,4 +216,19 @@ export function callsOf(rows: readonly Row[]): LlmCall[] {
   })
   const inner = new Set(calls.filter((c) => c.isCall).map((c) => JSON.stringify([c.call.row.trace_id, c.call.row.parent_span_id, c.call.model])))
   return calls.filter((c) => c.isCall && !inner.has(JSON.stringify([c.call.row.trace_id, c.call.row.span_id, c.call.model]))).map((c) => c.call)
+}
+
+// --- the command ---
+
+/** `every`: over every project, the only time there is a list by project. */
+export function llmBy(v: string, every: boolean): LlmBy {
+  if (v === 'project' && !every) throw new CliSyntaxError('--by project needs --all-projects.')
+  return oneOf<LlmBy>('--by', v, LLM_BY_ALL)
+}
+export const llmSort = (v: string): LlmSort => oneOf('--sort', v, LLM_SORTS)
+
+/** `llm`: everything the API said, with the chosen list sorted and cut to `n`; `of` is how long it was. */
+export function usageAnswer(r: LlmUsageResponse, by: LlmBy, sort: LlmSort, n: number): { answer: LlmUsageResponse; of: number } {
+  const key = `${by}s` as const
+  return { answer: { ...r, [key]: sortUsage<LlmStats>(r[key], sort).slice(0, n) } as LlmUsageResponse, of: r[key].length }
 }

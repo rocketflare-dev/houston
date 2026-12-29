@@ -123,6 +123,12 @@ export function parseAgg(signal: Signal, s: string): { fn: AggFn; field?: string
   return field ? { fn, field } : { fn }
 }
 
+/** One of a flag's fixed values. */
+export function oneOf<T extends string>(flag: string, v: string, of: readonly T[]): T {
+  if (!(of as readonly string[]).includes(v)) throw new CliSyntaxError(`${flag} ${v}: ${of.join(', ')}`)
+  return v as T
+}
+
 /** A comma list of fields (`--by service,http_route`), each checked. */
 export function parseFieldList(signal: Signal, s: string | undefined): string[] {
   if (!s) return []

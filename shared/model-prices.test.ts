@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parsePriceView, pricesHref, overdueSources, syncedAt, viewPrices, type ModelPrice } from './model-prices.ts'
+import { parsePriceView, pricesAnswer, pricesHref, priceViewFrom, overdueSources, syncedAt, viewPrices, type ModelPrice } from './model-prices.ts'
 
 const price = (provider: string, model: string, input: number, cacheRead?: number): ModelPrice => ({ provider, model, input, output: input * 5, ...(cacheRead !== undefined && { cacheRead }) })
 const LIST = [price('openai', 'model-b', 2, 0.1), price('cloudflare', '@cf/x/model-a', 0.2), price('anthropic', 'model-c', 5, 0.5)]
@@ -42,4 +42,11 @@ it('a source is overdue an hour after the day is up, never before its first sync
   expect(overdueSources([old, never], 25 * 3600_000)).toEqual([])
   expect(overdueSources([old, never], 25 * 3600_000 + 1)).toEqual([old])
   expect([syncedAt([old, never]), syncedAt([old, { ...old, checkedAt: 5 }]), syncedAt([])]).toEqual([null, 0, null])
+})
+
+it('the command’s list: searched, sorted, cut, with how many matched', () => {
+  const r = { prices: LIST, sync: { sources: [], nextAt: null } }
+  expect(pricesAnswer(r, priceViewFrom(['model'], { sort: 'input' }), 1)).toEqual({ answer: { ...r, prices: [LIST[2]] }, of: 3 })
+  expect(pricesAnswer(r, priceViewFrom([], { provider: 'OpenAI', sort: 'model' }), 5)).toEqual({ answer: { ...r, prices: [LIST[0]] }, of: 1 })
+  expect(() => priceViewFrom([], { sort: 'odd' })).toThrow()
 })

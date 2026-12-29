@@ -3,15 +3,16 @@
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import { formatCount, formatPercent, formatTime } from '../../../shared/format.ts'
-import { allTokens, cacheShare, costText, LLM_BY, LLM_BY_ALL, LLM_SORTS, sortUsage, type LlmBy, type LlmSort, type LlmStats } from '../../../shared/llm-usage.ts'
-import { llmHref } from '../../../shared/llm-view.ts'
+import { allTokens, cacheShare, costText, LLM_BY, LLM_SORTS, type LlmBy, type LlmStats } from '../../../shared/llm-usage.ts'
+import { llmBy, llmHref, llmSort, usageAnswer } from '../../../shared/llm-view.ts'
 import { namesOf, syncedAt } from '../../../shared/model-prices.ts'
 import { ALL_PROJECTS } from '../../../shared/project-scope.ts'
+import { windowParams, type WindowArgs } from '../../../shared/query/cli-query.ts'
 import type { LlmUsageResponse } from '../../../shared/query/responses.ts'
 import { act, type Ctx } from '../context.ts'
-import { CliError, EXIT } from '../errors.ts'
+import { toInvalid } from '../errors.ts'
 import { cell, dur, table } from '../output.ts'
-import { windowOf, windowOptions, type WindowOpts } from './db.ts'
+import { windowOf, windowOptions } from './db.ts'
 import { limitOf, metaNote } from './search.ts'
 
 /** `in`: the projects whose calls they are. */
@@ -68,11 +69,6 @@ function notes(ctx: Ctx, r: LlmUsageResponse, shown: number, of: number, by: Llm
   metaNote(ctx, shown, r.meta)
 }
 
-export function oneOf<T extends string>(flag: string, v: string, of: readonly T[]): T {
-  if (!(of as readonly string[]).includes(v)) throw new CliError(`${flag} ${v}: ${of.join(', ')}`, { exitCode: EXIT.invalid })
-  return v as T
-}
-
 export function registerLlm(program: Command) {
   windowOptions(program.command('llm').description('model calls: cost, tokens, latency, errors and cut replies, by model, path or service'))
     .option('--by <what>', `${LLM_BY.join(', ')}; with --all-projects also project`, 'model')
@@ -81,22 +77,19 @@ export function registerLlm(program: Command) {
     .option('--limit <n>', 'how many (default 50; the server gives at most 200)')
     .option('--url', 'print the link to the AI page instead')
     .action(
-      act(async (ctx, o: WindowOpts & { by: string; sort: string; limit?: string; url?: boolean; allProjects?: boolean }) => {
-        if (o.by === 'project' && !o.allProjects) throw new CliError('--by project needs --all-projects.', { exitCode: EXIT.invalid })
-        const by = oneOf<LlmBy>('--by', o.by, LLM_BY_ALL)
-        const sort = oneOf<LlmSort>('--sort', o.sort, LLM_SORTS)
+      act(async (ctx, o: WindowArgs & { by: string; sort: string; limit?: string; url?: boolean; allProjects?: boolean }) => {
+        const by = toInvalid(() => llmBy(o.by, !!o.allProjects))
+        const sort = toInvalid(() => llmSort(o.sort))
         const n = limitOf(o, 50)
         const w = windowOf(o)
         const project = ctx.projects(o.allProjects)
         const every = project === ALL_PROJECTS
         if (o.url) return void process.stdout.write(`${ctx.cfg.url}${llmHref({ project, range: w, by, sort })}\n`)
-        const r = await ctx.api().request<LlmUsageResponse>('GET', '/api/llm/usage', { query: { project, ...('last' in w ? { last: w.last } : { from: w.from, to: w.to }) } })
-        const key = `${by}s` as const
-        const cut = <T extends LlmStats>(list: T[]) => sortUsage(list, sort).slice(0, n)
-        const shown = cut(lists[by](r))
-        // everything the API said, with the chosen list as asked for
-        ctx.print({ ...r, [key]: cut<LlmStats>(r[key]) }, () => [usageTable(shown, by, every), ...(r.totals.calls ? [totalsLine(r)] : [])].join('\n\n'))
-        notes(ctx, r, shown.length, r[key].length, by, every)
+        const r = await ctx.api().request<LlmUsageResponse>('GET', '/api/llm/usage', { query: { project, ...windowParams(w) } })
+        const { answer, of } = usageAnswer(r, by, sort, n)
+        const shown = lists[by](answer)
+        ctx.print(answer, () => [usageTable(shown, by, every), ...(r.totals.calls ? [totalsLine(r)] : [])].join('\n\n'))
+        notes(ctx, r, shown.length, of, by, every)
       }),
     )
 }

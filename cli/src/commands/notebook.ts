@@ -4,10 +4,10 @@
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import type { CubeItem } from '../../../shared/cube-items.ts'
-import { parseTimeRange, CliSyntaxError } from '../../../shared/query/cli-filters.ts'
+import { parseTimeRange } from '../../../shared/query/cli-filters.ts'
 import { rangeHeader } from '../../../shared/query/range.ts'
 import { act, type Ctx } from '../context.ts'
-import { CliError, EXIT } from '../errors.ts'
+import { CliError, EXIT, toInvalid } from '../errors.ts'
 import { inert } from '../output.ts'
 
 export type AgentEvent = { type: string; data?: unknown }
@@ -132,12 +132,7 @@ async function ask(ctx: Ctx, question: string, o: Opts) {
   const project = nb ? nb.project?.id : ctx.flags.project
   if (project) headers['X-Houston-Project'] = project
   if (o.since || o.from || o.to) {
-    try {
-      headers['X-Houston-Range'] = rangeHeader(parseTimeRange(o))
-    } catch (e) {
-      if (e instanceof CliSyntaxError) throw new CliError(e.message, { exitCode: EXIT.invalid })
-      throw e
-    }
+    headers['X-Houston-Range'] = toInvalid(() => rangeHeader(parseTimeRange(o)))
   }
   const messages = nb?.config?.messages ?? []
   const res = await api.stream('POST', '/api/cube/agent/chat', { body: { message: q, ...(messages.length && { history: historyOf(messages) }) }, headers })

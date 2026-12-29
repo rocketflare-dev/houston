@@ -17,6 +17,11 @@ loader) into one dependency-free `dist/cli.js`. Rules for commands, `--json`, ex
   message?, issues? }` becomes a `CliError` with a hint and an exit code. `stream()` returns the `Response` of a
   long-lived request (SSE, 10 min) after the same error handling.
 - `src/output.ts`: dense tables, `inert()` for server text, `json()`.
+- `src/errors.ts`: `CliError`, `EXIT`, and `toInvalid`, which turns a `CliSyntaxError` of shared code into exit 4.
+- What a command asks the API and picks from the answer is pure and lives in `shared/`, so another caller with the same
+  arguments does the same: `query/cli-query.ts` (search, events, traces, saved, ask), `monitor-draft.ts` (specs, mute),
+  `issues/api.ts` (list query, alerts), `db-view.ts` and `statement-sql.ts` (`db`), `llm-view.ts`, `model-prices.ts`,
+  `cube-items.ts` (dashboards, notebooks). Commands keep the options, files, links, tables and notes.
 - `src/commands/`: `auth.ts` (login, logout, whoami, tokens, profiles, skill), `admin.ts` (projects, keys, users,
   channels), `search.ts` (logs, spans, count, agg, histogram, facets, services, events, trace, trace-errors, saved, ask; row tables
   use the app's `DEFAULT_COLUMNS` from `shared/columns.ts`, response types from `shared/query/responses.ts`),

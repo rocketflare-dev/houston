@@ -2,6 +2,7 @@
 paths:
   - cli/**
   - shared/query/cli-filters.ts
+  - shared/query/cli-query.ts
   - scripts/cli-parity.ts
   - skills/**
   - docs/cli.md
@@ -34,6 +35,8 @@ Layout, config and login are in `cli/CLAUDE.md`. These are the rules for adding 
 - Errors: throw `CliError(message, { exitCode, hint })` (`cli/src/errors.ts`); never `process.exit` in a command. Exit
   codes `EXIT`: 0 ok, 1 error, 2 not signed in, 3 not found, 4 invalid input (400/422), 5 server unavailable. Under
   `--json` errors are JSON on stderr.
+- Building a request from arguments, or picking a list from the answer, goes in `shared/` (`cli/CLAUDE.md` says where)
+  and throws `CliSyntaxError`; the command wraps it in `toInvalid`.
 - Never print a token in full: `redact()` (first 12 chars).
 - Project routes take `ctx.project()` (`--project`, `HOUSTON_PROJECT` or the profile's). A list whose route takes
   `?project=*` has `--all-projects` and uses `ctx.projects(o.allProjects)`, with a PROJECT column when it is given. Cube commands and
