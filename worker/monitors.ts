@@ -29,7 +29,7 @@ import {
   updateMonitor,
   type Monitor,
 } from './lib/monitors/store'
-import { appOrigin } from './lib/auth-utils'
+import { appOrigin, isDevMode } from './lib/auth-utils'
 
 /** Muted with no end. */
 export const MUTE_FOREVER = 8_640_000_000_000_000
@@ -168,18 +168,18 @@ channelAdmin.get('/', async (c) => c.json({ channels: (await listChannels(c.env.
 channelAdmin.post('/', async (c) => {
   const p = channelInputSchema.safeParse(await body(c))
   if (!p.success) return c.json({ error: 'invalid_channel', issues: issues(p.error) }, 400)
-  const config = channelConfig(p.data.config)
+  const config = await channelConfig(p.data.config, undefined, isDevMode(c.env.APP_URL))
   if (typeof config === 'string') return c.json({ error: config }, 400)
   return c.json({ channel: adminView(await createChannel(c.env.DB, p.data.name, config, c.get('user').id)) }, 201)
 })
 
-// the whole channel; a Slack channel sent without a url keeps its webhook
+// the whole channel; a Slack channel sent without a url keeps its webhook, an Echo one its key
 channelAdmin.put('/:id', async (c) => {
   const old = await getChannel(c.env.DB, c.req.param('id'))
   if (!old) return notFound(c)
   const p = channelInputSchema.safeParse(await body(c))
   if (!p.success) return c.json({ error: 'invalid_channel', issues: issues(p.error) }, 400)
-  const config = channelConfig(p.data.config, old.config)
+  const config = await channelConfig(p.data.config, old.config, isDevMode(c.env.APP_URL))
   if (typeof config === 'string') return c.json({ error: config }, 400)
   const ch = await updateChannel(c.env.DB, old.id, { name: p.data.name, config })
   return ch ? c.json({ channel: adminView(ch) }) : notFound(c)

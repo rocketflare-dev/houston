@@ -1,8 +1,9 @@
-// Alert messages (email and Slack) and sending them; issue alerts (../issues/notify.ts) use the same frame and sender. Formatting is pure; a message carries the monitor's name, state,
+// Alert messages (email, Slack and Echo) and sending them; issue alerts (../issues/notify.ts) use the same frame and sender. Formatting is pure; a message carries the monitor's name, state,
 // value against threshold, window and links, never a secret (no webhook URLs, no keys).
-import { conditionText, explorerPath, formatValue, COMPARISON_LABEL, type MonitorSpec, type NoticeKind, type Transition } from '../../../shared/monitors'
+import { conditionText, explorerPath, formatValue, formatWindow, COMPARISON_LABEL, type GroupState, type MonitorSpec, type NoticeKind, type Transition } from '../../../shared/monitors'
 import { sendEmail, type Email } from '../../email'
 import { isDevMode } from '../auth-utils'
+import { echoCard, FIELDS_MAX, sendToEcho, type EchoMessage } from './echo'
 import type { Channel } from './store'
 
 export type NoticeCtx = {
@@ -11,9 +12,11 @@ export type NoticeCtx = {
   window: { from: number; to: number }
   /** Public origin for links (APP_URL). */
   origin: string
+  /** The alert as it now stands: when it began, and every group (null: forgotten). */
+  alert: { since: number; groups: Map<string, GroupState | null> }
 }
 
-export type Message = { subject: string; text: string; html: string; slack: { text: string; blocks: unknown[] } }
+export type Message = { subject: string; text: string; html: string; slack: { text: string; blocks: unknown[] }; echo: EchoMessage }
 
 const HEAD: Record<NoticeKind, string> = { firing: 'FIRING', renotify: 'STILL FIRING', resolved: 'RESOLVED', no_data: 'NO DATA' }
 /** Most important first: one message can carry several groups' notices. */
@@ -95,7 +98,44 @@ export function formatNotices(ctx: NoticeCtx, notices: Transition[]): Message {
       },
     ],
   }
-  return { subject, text, html, slack }
+  return { subject, text, html, slack, echo: monitorCard(ctx, sorted, monitorUrl, explorer) }
+}
+
+const STATUS = {
+  firing: { icon: 'alert', status: { label: 'Firing', tone: 'bad' } },
+  renotify: { icon: 'alert', status: { label: 'Still firing', tone: 'bad' } },
+  no_data: { icon: 'alert', status: { label: 'No data', tone: 'warning' } },
+  resolved: { icon: 'check', status: { label: 'Resolved', tone: 'good' } },
+} as const
+
+/**
+ * The alert's one card: every group still open, worst first, or the ones that just resolved when none is. What changed
+ * follows as a card of its own: in the thread when all of it resolved, else in the channel, where people look.
+ */
+function monitorCard(ctx: NoticeCtx, sorted: Transition[], url: string, explorer: (group?: string) => string): EchoMessage {
+  const m = ctx.monitor
+  const val = (v: number | null) => formatValue(m.agg, v)
+  const label = (g: string) => (g === '' ? '(none)' : g)
+  const open = [...ctx.alert.groups].flatMap(([group, g]) => (g?.open ? [{ group, value: g.value, notice: g.state === 'no_data' ? ('no_data' as const) : ('firing' as const) }] : []))
+  open.sort((a, b) => ORDER.indexOf(a.notice) - ORDER.indexOf(b.notice) || (m.op.startsWith('g') ? 1 : -1) * ((b.value ?? 0) - (a.value ?? 0)) || a.group.localeCompare(b.group))
+  const make = (state: keyof typeof STATUS, groups: { group: string; value: number | null }[]) => {
+    const values = m.groupBy ? groups.map((g) => ({ name: label(g.group), value: val(g.value), url: explorer(g.group) })) : [{ name: 'Now', value: val(groups[0].value) }]
+    const rest = [
+      { name: 'Threshold', value: `${COMPARISON_LABEL[m.op]} ${val(m.threshold)}` },
+      { name: 'Window', value: formatWindow(m.windowMs) },
+    ]
+    const room = FIELDS_MAX - rest.length
+    const shown = values.length > room ? [...values.slice(0, room - 1), { name: 'and', value: `${values.length - room + 1} more` }] : values
+    return echoCard({ ...STATUS[state], source: ctx.project.name, title: m.name, url, fields: [...shown, ...rest], actions: [{ label: 'Explorer', url: explorer(groups.length === 1 ? groups[0].group : undefined) }] })
+  }
+  const over = sorted.every((t) => t.notice === 'resolved')
+  return {
+    key: `monitor:${m.id}:${ctx.alert.since}`,
+    card: open.length ? make(open[0].notice, open) : make('resolved', sorted),
+    // only what newly fires interrupts anyone
+    ...(sorted.some((t) => t.notice === 'firing') && { urgent: true }),
+    then: { card: make(sorted[0].notice!, sorted.filter((t) => t.notice === sorted[0].notice)), inThread: over },
+  }
 }
 
 /** What a channel's "send test" sends. */
@@ -103,7 +143,13 @@ export function testMessage(channel: Pick<Channel, 'name'>, origin: string): Mes
   const subject = `Test from houston: ${channel.name}`
   const text = `This is a test notification for the channel "${channel.name}". Monitors and issue alerts that use it will be sent here.\n\n${origin}/monitors\n`
   const html = `<!doctype html><html lang="en"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#17304a;padding:24px"><p>${esc(text.split('\n')[0])}</p><p><a href="${esc(origin)}/monitors" style="color:#2e6fb0">Monitors</a></p></body></html>`
-  return { subject, text, html, slack: { text: subject, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `${slackEsc(text.split('\n')[0])} <${origin}/monitors|Monitors>` } }] } }
+  return {
+    subject,
+    text,
+    html,
+    slack: { text: subject, blocks: [{ type: 'section', text: { type: 'mrkdwn', text: `${slackEsc(text.split('\n')[0])} <${origin}/monitors|Monitors>` } }] },
+    echo: { key: `test:${crypto.randomUUID()}`, card: echoCard({ icon: 'check', source: 'houston', title: subject, url: `${origin}/monitors`, status: { label: 'It works', tone: 'good' } }) },
+  }
 }
 
 export const SLACK_TIMEOUT_MS = 10_000
@@ -119,6 +165,10 @@ export async function deliver(env: Env, channel: Channel, msg: Message, what = '
       return 'logged'
     }
     await sendEmail(env, email)
+    return 'sent'
+  }
+  if (channel.config.kind === 'echo') {
+    await sendToEcho(channel.config, msg.echo)
     return 'sent'
   }
   const res = await fetch(channel.config.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(msg.slack), signal: AbortSignal.timeout(SLACK_TIMEOUT_MS) })

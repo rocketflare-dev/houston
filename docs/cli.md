@@ -359,7 +359,12 @@ houston monitors edit <id> --threshold 0.05                   # only the flags g
 houston monitors mute <id> --for 2h
 houston monitors series <id> --hours 6                       # per window, for the groups the monitor checks
 houston channels create --name ops --email ops@example.com    # admin
+houston channels create --name alerts --echo https://echo.example.com --echo-key "$ECHO_KEY" --echo-channel alerts
 ```
+
+A channel is `--email`, `--slack` or `--echo`. For Echo, make an app there (Settings → Apps) and give its key; `--echo-channel` can
+be left out when the app has one channel. An alert is one card in Echo, kept up to date until it resolves. `channels edit`
+changes only what is given, but a new `--echo` address needs its `--echo-key` again.
 
 ## Sending test data
 

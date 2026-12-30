@@ -9,6 +9,10 @@ import { BUDGET_MS, MAX_PER_RUN, runMonitors } from './monitors/run'
 const MIN = 60_000
 const HOOK = 'https://hooks.slack.com/services/T000/B000/abcdefghijklmnopqrstwxyz'
 
+const ECHO = 'https://echo.example.com'
+const ECHO_KEY = 'echoapp_abcdefghijklmnopqrstuvwxyz'
+const echoChannel = { kind: 'echo', url: ECHO, key: ECHO_KEY, channel: '#alerts' }
+
 let t: TestEnv
 let admin: Awaited<ReturnType<typeof signedIn>>
 let user: Awaited<ReturnType<typeof signedIn>>
@@ -17,6 +21,8 @@ let basin: ReturnType<typeof fakeBasin>
 let rows: Record<string, unknown>[] | Response
 let slack: { url: string; body: unknown }[]
 let slackStatus: number
+/** A stand-in Echo: what was posted, and the cards it holds by key. */
+let echo: { posts: Record<string, unknown>[]; keys: Set<unknown>; status: number }
 let resend: { to: unknown; subject: string }[]
 let logs: string[]
 
@@ -30,12 +36,23 @@ beforeEach(async () => {
   slack = []
   slackStatus = 200
   resend = []
+  echo = { posts: [], keys: new Set(), status: 200 }
   basin = fakeBasin((sql) => (sql.includes('date_bin') ? [{ bucket: '2026-11-28T10:00:00.000000Z', value: 0.5 }] : rows))
   vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url)
     if (u.startsWith('https://hooks.slack.com/')) {
       slack.push({ url: u, body: JSON.parse(String(init?.body)) })
       return new Response(slackStatus === 200 ? 'ok' : 'no_service', { status: slackStatus })
+    }
+    if (u.startsWith(`${ECHO}/api/hooks/messaging/apps/v1/`)) {
+      if (echo.status !== 200) return Response.json({ error: `secret answer ${ECHO_KEY}`, code: 'nope' }, { status: echo.status })
+      if (new Headers(init?.headers).get('authorization') !== `Bearer ${ECHO_KEY}`) return Response.json({ error: 'no' }, { status: 401 })
+      if (u.endsWith('/me')) return Response.json({ workspace: { name: 'W' }, app: { id: 'a', name: 'houston', mayNotify: true }, channels: [{ id: 'ch1', name: 'alerts' }, { id: 'ch2', name: 'deploys' }] })
+      const post = JSON.parse(String(init?.body))
+      echo.posts.push(post)
+      const created = !echo.keys.has(post.key)
+      echo.keys.add(post.key)
+      return Response.json({ id: 'm', url: `${ECHO}/m`, created, notified: false })
     }
     if (u.startsWith('https://api.resend.com/')) {
       const b = JSON.parse(String(init?.body))
@@ -236,6 +253,52 @@ describe('the cron', () => {
     expect(JSON.stringify(slack[0].body)).toContain('*FIRING* 20%')
   })
 
+  it('Echo gets one card for an alert, changed until it resolves, and a new one for the next', async () => {
+    const id = await newMonitor({ channelIds: [await newChannel(echoChannel)], renotifyMs: 30 * MIN })
+    const T = 1_796_000_000_000
+    const run = async (at: number, value: number) => {
+      rows = [{ value }]
+      makeDue()
+      echo.posts.length = 0
+      await cron(T + at * MIN)
+      return echo.posts.map((p) => ({ label: (p.card as { status: { label: string } }).status.label, key: p.key, thread: p.threadKey, urgent: p.urgent, channel: p.channel }))
+    }
+    const key = `monitor:${id}:${T}`
+    expect(await run(0, 0.2)).toEqual([{ label: 'Firing', key, urgent: true, channel: 'ch1' }])
+    expect(state(id).alert_since).toBe(T)
+    expect(await run(1, 0.3)).toEqual([])
+    expect(await run(31, 0.3)).toEqual([{ label: 'Firing', key, channel: 'ch1' }, { label: 'Still firing', key: expect.stringContaining(key), channel: 'ch1' }])
+    expect(await run(32, 0)).toEqual([{ label: 'Resolved', key, channel: 'ch1' }, { label: 'Resolved', key: expect.stringContaining(key), thread: key, channel: 'ch1' }])
+    expect(state(id).alert_since).toBeNull()
+    expect(await run(90, 0.2)).toEqual([{ label: 'Firing', key: `monitor:${id}:${T + 90 * MIN}`, urgent: true, channel: 'ch1' }])
+  })
+
+  it('an alert Echo never got is still told when it changes, and a failure says nothing of the answer', async () => {
+    const errors: string[] = []
+    vi.spyOn(console, 'error').mockImplementation((...a) => void errors.push(a.join(' ')))
+    await newMonitor({ channelIds: [await newChannel(echoChannel)] })
+    rows = [{ value: 0.2 }]
+    echo.status = 404
+    await cron()
+    expect(errors.join()).toContain('Echo 404')
+    expect(errors.join()).not.toMatch(/secret answer|echoapp_/)
+    echo.status = 200
+    rows = [{ value: 0 }]
+    makeDue()
+    await cron()
+    // the card is new, so nothing follows it
+    expect(echo.posts).toHaveLength(1)
+  })
+
+  it('editing what is measured ends the alert’s card too', async () => {
+    const id = await newMonitor()
+    rows = [{ value: 0.2 }]
+    await cron()
+    expect(state(id).alert_since).not.toBeNull()
+    await user(`/monitors/${id}?project=one`, { method: 'PUT', body: { ...spec, windowMs: 10 * MIN } })
+    expect(state(id).alert_since).toBeNull()
+  })
+
   it('production without a Resend key fails the email: logged as an error, not as sent', async () => {
     const errors: string[] = []
     vi.spyOn(console, 'error').mockImplementation((...a) => void errors.push(a.join(' ')))
@@ -404,5 +467,45 @@ describe('channels', () => {
     expect(await bad.text()).not.toContain('hooks.slack.com')
     const email = await newChannel()
     expect(((await (await admin(`/admin/channels/${email}/test`, { body: {} })).json()) as { result: string }).result).toBe('logged')
+  })
+
+  it('an Echo channel is checked with Echo, keeps its key, and never shows it', async () => {
+    const id = await newChannel(echoChannel)
+    const list = await (await admin('/admin/channels')).text()
+    expect(list).toContain('••••wxyz')
+    expect(list).toContain('"channel":"alerts"')
+    expect(list + (await (await user('/channels')).text())).not.toContain('echoapp_')
+    const stored = () => JSON.parse((t.sqlite.prepare('SELECT config_json FROM channels WHERE id = ?').get(id) as { config_json: string }).config_json)
+    const put = (config: object) => admin(`/admin/channels/${id}`, { method: 'PUT', body: { name: 'Ops', config: { kind: 'echo', ...config } } })
+    echo.status = 500 // a rename asks Echo nothing
+    expect((await put({ url: ECHO + '/', channel: 'alerts' })).status).toBe(200)
+    expect(stored()).toEqual({ url: ECHO, key: ECHO_KEY, channelId: 'ch1', channelName: 'alerts' })
+    echo.status = 200
+    expect((await put({ channel: 'deploys' })).status).toBe(200)
+    expect(stored().channelId).toBe('ch2')
+    // the key is never sent to an address it wasn't given for
+    expect(((await (await put({ url: 'https://other.example.com', channel: 'alerts' })).json()) as { error: string }).error).toBe('echo_key_needed')
+    expect((await admin(`/admin/channels/${id}/test`, { body: {} })).status).toBe(200)
+    expect(echo.posts).toHaveLength(1)
+  })
+
+  it.each([
+    [{ url: 'http://echo.example.com' }, 'invalid_echo_url'],
+    [{ url: 'https://10.0.0.1' }, 'invalid_echo_url'],
+    [{ url: 'https://0x7f.1' }, 'invalid_echo_url'],
+    [{ url: 'https://[::1]' }, 'invalid_echo_url'],
+    [{ url: 'https://db.internal' }, 'invalid_echo_url'],
+    [{ url: 'https://echo' }, 'invalid_echo_url'],
+    [{ url: 'https://me:pw@echo.example.com' }, 'invalid_echo_url'],
+    [{ url: `${ECHO}:8443` }, 'invalid_echo_url'],
+    [{ url: `${ECHO}/path` }, 'invalid_echo_url'],
+    [{ key: '' }, 'echo_key_needed'],
+    [{ key: 'echoapp_wrong' }, 'echo_refused'],
+    [{ channel: '' }, 'echo_channel_needed'],
+    [{ channel: 'secret' }, 'echo_channel_unknown'],
+  ])('refuses an Echo channel with %o: %s', async (over, error) => {
+    const r = await admin('/admin/channels', { body: { name: 'x', config: { ...echoChannel, ...over } } })
+    expect(r.status).toBe(400)
+    expect(await r.json()).toEqual({ error })
   })
 })

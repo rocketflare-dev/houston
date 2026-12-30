@@ -38,6 +38,8 @@ struct State {
     // what the monitor measures; an edit of it drops the group
     rev: Int,
     row: Row,
+    // monitor_state.alert_since is set: it names the open alert's card in Echo
+    since: Bool,
     runs: Map<Run, Phase>,
     // history, for the invariants: the open episode's alert went out
     alerted: Bool,
@@ -81,6 +83,7 @@ impl State {
             muted: false,
             rev: 0,
             row: Missing,
+            since: false,
             runs: {r -> Idle for r: Run},
             alerted: false,
             double_alert: false,
@@ -136,6 +139,7 @@ impl State {
         Self {
             ..self,
             row: after,
+            since: is_open(after),
             runs: self.runs.update(r, Idle),
             alerted: is_open(after) && (self.alerted || fires),
             double_alert: self.double_alert || (fires && self.alerted),
@@ -163,6 +167,7 @@ impl State {
             clock: self.clock + 1,
             due: true,
             row: Missing,
+            since: false,
             alerted: false,
         }
     }
@@ -221,6 +226,11 @@ impl State {
 
     fn disable_holds(self) -> Bool {
         !self.ignored_disable
+    }
+
+    // A card is named while its alert is open, and an alert that ended never lends its name to the next
+    fn since_open(self) -> Bool {
+        self.since == is_open(self.row)
     }
 
     // What makes those inductive: the latest claim is one run's, on the spec as it is.
@@ -288,6 +298,7 @@ model fenced {
         State::one_alert,
         State::mute_holds,
         State::disable_holds,
+        State::since_open,
         State::claims_past,
         State::holder_current,
         State::one_holder,
@@ -320,12 +331,14 @@ model any_n {
         State::one_alert,
         State::mute_holds,
         State::disable_holds,
+        State::since_open,
     ];
     inductive = [
         State::resets_hold,
         State::one_alert,
         State::mute_holds,
         State::disable_holds,
+        State::since_open,
         State::claims_past,
         State::holder_current,
         State::one_holder,

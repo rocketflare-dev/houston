@@ -62,6 +62,7 @@ paths:
 | 0015 | `issues.notice_round`, `issue_alerts.notice_round` | the round a notice belongs to and the project's current one, so that a notice is announced once; `issues_pending` by round |
 | 0016 | `monitor_state.claim` | goes up with every cron run that takes a monitor and every edit; an evaluation saves only under the latest |
 | 0017 | `oauth_clients`, `oauth_requests`, `mcp_grants`, `mcp_tokens` | the MCP server's sign-in: cached client documents, authorization requests and their codes, connections, their tokens (hashes only): `worker/lib/mcp/CLAUDE.md`. Its switch is `mcp_enabled` in `app_state` (`0` = off, no row = on) |
+| 0018 | `channels`, `monitor_channels`, `issue_channels` | rebuilt, unchanged but for the kind `echo`; `monitor_state.alert_since` (when the open alert began). Dropping a table cascades on D1: copy and drop what refers to it first |
 
 ## Tests
 `worker/lib/test-d1.ts`: `migratedDb()` is an in-memory node:sqlite database with every file in `migrations/` applied

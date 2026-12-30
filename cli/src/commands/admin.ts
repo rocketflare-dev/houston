@@ -46,18 +46,28 @@ const userTable = (users: AdminUser[]) =>
     { header: 'ID', value: (u) => u.id },
   ])
 
-type Channel = { id: string; name: string; kind: 'email' | 'slack'; summary?: string; config?: { kind: 'email'; to: string[] } | { kind: 'slack'; url: string }; monitors?: number; issueProjects?: number }
+type Channel = { id: string; name: string; kind: 'email' | 'slack' | 'echo'; summary?: string; config?: { kind: 'email'; to: string[] } | { kind: 'slack'; hint: string } | { kind: 'echo'; url: string; channel: string; hint: string }; monitors?: number; issueProjects?: number }
+
+const sendsTo = (c: NonNullable<Channel['config']>) => (c.kind === 'email' ? c.to.join(', ') : c.kind === 'slack' ? c.hint : `${c.url} #${c.channel} ${c.hint}`)
 
 /** The channel body from flags (whole: PUT replaces), keeping what isn't given from `old`. */
-function channelBody(o: { name?: string; email?: string; slack?: string }, old?: Channel) {
+type ChannelFlags = { name?: string; email?: string; slack?: string; echo?: string; echoKey?: string; echoChannel?: string }
+function channelBody(o: ChannelFlags, old?: Channel) {
   const name = o.name ?? old?.name
   if (!name) throw new CliError('--name is required.', { exitCode: EXIT.invalid })
-  if (o.email && o.slack) throw new CliError('A channel is --email or --slack, not both.', { exitCode: EXIT.invalid })
+  const echo = o.echo || o.echoKey || o.echoChannel !== undefined
+  if ([o.email, o.slack, echo].filter(Boolean).length > 1) throw new CliError('A channel is one of --email, --slack and --echo.', { exitCode: EXIT.invalid })
   if (o.email) return { name, config: { kind: 'email', to: o.email.split(',').map((s) => s.trim()).filter(Boolean) } }
   if (o.slack) return { name, config: { kind: 'slack', url: o.slack } }
+  if (echo) {
+    if (!o.echo && old?.kind !== 'echo') throw new CliError('Give Echo’s address: --echo https://echo.example.com', { exitCode: EXIT.invalid })
+    // what isn't given, the server keeps
+    return { name, config: { kind: 'echo', ...(o.echo && { url: o.echo }), ...(o.echoKey && { key: o.echoKey }), ...(o.echoChannel !== undefined && { channel: o.echoChannel }) } }
+  }
   if (old?.config?.kind === 'email') return { name, config: old.config }
   if (old?.kind === 'slack') return { name, config: { kind: 'slack' } } // no url: the server keeps the webhook
-  throw new CliError('Give --email a@x.com,b@x.com or --slack https://hooks.slack.com/services/…', { exitCode: EXIT.invalid })
+  if (old?.kind === 'echo') return { name, config: { kind: 'echo' } } // likewise its address, key and channel
+  throw new CliError('Give --email a@x.com,b@x.com, --slack https://hooks.slack.com/services/… or --echo https://echo.example.com --echo-key <key>', { exitCode: EXIT.invalid })
 }
 
 export function registerAdmin(program: Command) {
@@ -191,31 +201,37 @@ export function registerAdmin(program: Command) {
           { header: 'ID', value: (c) => c.id },
           { header: 'NAME', value: (c) => c.name },
           { header: 'KIND', value: (c) => c.kind ?? c.config?.kind },
-          { header: o.details ? 'TO' : 'SUMMARY', value: (c) => (c.config ? (c.config.kind === 'email' ? c.config.to.join(', ') : c.config.url) : c.summary) },
+          { header: o.details ? 'TO' : 'SUMMARY', value: (c) => (c.config ? sendsTo(c.config) : c.summary) },
           ...(o.details ? [{ header: 'MONITORS', value: (c: Channel) => String(c.monitors ?? 0), right: true }, { header: 'ISSUE ALERTS', value: (c: Channel) => String(c.issueProjects ?? 0), right: true }] : []),
         ], 'No channels.'))
       }),
     )
   channels
     .command('create')
-    .description('create an email or Slack channel (admin)')
+    .description('create an email, Slack or Echo channel (admin)')
     .requiredOption('--name <name>', 'channel name')
     .option('--email <list>', 'comma-separated addresses')
     .option('--slack <url>', 'Slack incoming webhook (https://hooks.slack.com/services/…)')
+    .option('--echo <url>', 'Echo’s address (https://echo.example.com)')
+    .option('--echo-key <key>', 'the key of an app in Echo')
+    .option('--echo-channel <name>', 'the channel there (default: the app’s only one)')
     .action(
-      act(async (ctx, o: { name: string; email?: string; slack?: string }) => {
+      act(async (ctx, o: ChannelFlags) => {
         const r = await ctx.api().request<{ channel: Channel }>('POST', '/api/admin/channels', { body: channelBody(o) })
         ctx.print(r, () => `Created channel ${r.channel.name} (${r.channel.id}).`)
       }),
     )
   channels
     .command('edit <id>')
-    .description('change a channel’s name, addresses or webhook (admin)')
+    .description('change a channel’s name or where it sends (admin)')
     .option('--name <name>', 'channel name')
     .option('--email <list>', 'comma-separated addresses (replaces them)')
     .option('--slack <url>', 'a new Slack webhook')
+    .option('--echo <url>', 'a new address of Echo (needs --echo-key)')
+    .option('--echo-key <key>', 'a new key of the app in Echo')
+    .option('--echo-channel <name>', 'another channel in Echo')
     .action(
-      act(async (ctx, id: string, o: { name?: string; email?: string; slack?: string }) => {
+      act(async (ctx, id: string, o: ChannelFlags) => {
         const { channels: list } = await ctx.api().request<{ channels: Channel[] }>('GET', '/api/admin/channels')
         const old = list.find((c) => c.id === id)
         if (!old) throw new CliError(`No channel ${id}.`, { exitCode: EXIT.notFound })

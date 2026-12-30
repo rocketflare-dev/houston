@@ -60,7 +60,7 @@ Dashboards and notebooks (`worker/dashboards.ts`) are not project routes: their 
 - Routers with Basin work set `onError` to map `BasinError` (`ERROR_STATUS`) and `CompileError` (400) and log the rest. `sql_not_stored` 503 is an install without the `DATA` bucket.
 - Success bodies are named objects (`{ projects }`, `{ rows, meta }`, `{ monitor }`), `201` on create.
 - Bodies: `await c.req.json().catch(() => ({}))`, then validate by hand or with the zod schema from `shared/`.
-- Secrets never leave in a response: Slack URLs are write-only, keys and tokens are shown once on create.
+- Secrets never leave in a response: Slack URLs and Echo keys are write-only, keys and tokens are shown once on create.
 - Work after the response (emails, `query_stats`, `ingest_stats`, tail forwarding, issues) goes in `c.executionCtx.waitUntil`
   with its own `.catch` that logs.
 

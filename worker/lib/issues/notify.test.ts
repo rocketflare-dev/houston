@@ -3,7 +3,7 @@ import { formatIssueNotices, oneLine } from './notify'
 import type { NoticeIssue } from './store'
 
 const ORIGIN = 'https://houston.example.com'
-const project = { slug: 'demo', name: 'Demo', env: null }
+const project = { id: 'p1', round: 3, slug: 'demo', name: 'Demo', env: null }
 const issue = (o: Partial<NoticeIssue> = {}): NoticeIssue => ({ id: 'a'.repeat(32), notice: 'new', title: 'Boom: cart <n> is empty', service: 'api', env: 'production', version: 'v2', culprit: 'total (cart.ts)', ...o })
 const slackText = (m: ReturnType<typeof formatIssueNotices>) => (m.slack.blocks as { text: { text: string; verbatim: boolean } }[]).map((b) => b.text)
 
@@ -15,6 +15,11 @@ describe('formatIssueNotices', () => {
       for (const s of ['api', 'production', 'v2', 'total (cart.ts)', `${ORIGIN}/issues/${'a'.repeat(32)}?project=demo`]) expect(body).toContain(s)
     }
     expect(m.text).not.toContain('more')
+    expect(m.echo).toMatchObject({
+      key: 'issues:p1:3',
+      card: { icon: 'bug', source: { name: 'Demo' }, title: 'Boom: cart <n> is empty', url: `${ORIGIN}/issues/${'a'.repeat(32)}?project=demo`, status: { label: 'New' } },
+    })
+    expect(m.echo.urgent).toBeUndefined()
   })
 
   it('counts them all, regressions first, and links to the list for the rest', () => {
@@ -50,10 +55,14 @@ describe('formatIssueNotices', () => {
 
   it('stays within what Slack takes when every field is as long as it can be', () => {
     const long = '&'.repeat(5000)
-    const m = formatIssueNotices({ slug: 'demo', name: long, env: '&'.repeat(200) }, { issues: Array.from({ length: 10 }, () => issue({ title: long, service: long, env: long, version: long, culprit: long })), regressed: 0, new: 5000 }, ORIGIN)
+    const m = formatIssueNotices({ id: 'p1', round: 3, slug: 'demo', name: long, env: '&'.repeat(200) }, { issues: Array.from({ length: 10 }, () => issue({ title: long, service: long, env: long, version: long, culprit: long })), regressed: 0, new: 5000 }, ORIGIN)
     expect(m.slack.blocks.length).toBeLessThanOrEqual(50)
     for (const t of slackText(m)) expect(t.text.length).toBeLessThanOrEqual(3000)
     expect(m.subject.length).toBeLessThan(300)
+    // Echo refuses a card with more than this
+    const { title, source, fields } = m.echo.card
+    expect(Math.max(title!.length, source!.name.length, ...fields!.map((f) => f.value.length))).toBeLessThanOrEqual(200)
+    expect(fields).toHaveLength(10)
   })
 })
 

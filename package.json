@@ -25,6 +25,7 @@
     "@fontsource-variable/ibm-plex-sans": "^5.2.0",
     "@fontsource-variable/jetbrains-mono": "^5.2.0",
     "@modelcontextprotocol/server": "2.4.0",
+    "@rocketflare/echo": "^0.1.0",
     "drizzle-cube": "^0.15.5",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.13",

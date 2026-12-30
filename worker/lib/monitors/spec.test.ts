@@ -90,7 +90,8 @@ describe('a cron run whose query is out (spec/monitor_cron.spock)', () => {
     const g = groups()[0]
     const m = t.sqlite.prepare('SELECT enabled, muted_until FROM monitors WHERE id = ?').get(id) as { enabled: number; muted_until: number | null }
     const row = !g ? 'Missing' : g.state === 'no_data' ? { Lost: !!g.open } : { ok: 'Healthy', firing: 'Firing', resolved: 'Resolved' }[g.state]
-    return { row, enabled: !!m.enabled, muted: m.muted_until !== null }
+    const { alert_since } = t.sqlite.prepare('SELECT alert_since FROM monitor_state WHERE monitor_id = ?').get(id) as { alert_since: number | null }
+    return { row, since: alert_since !== null, enabled: !!m.enabled, muted: m.muted_until !== null }
   }
 
   it('is dropped when an edit changes what the monitor measures: it starts again from ok', async () => {

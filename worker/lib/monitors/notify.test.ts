@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import type { Transition } from '../../../shared/monitors'
+import type { GroupState, Transition } from '../../../shared/monitors'
 import { parseState } from '../../../shared/query/url'
 import { adminView, channelConfig, publicView, webhookHint } from './channels'
 import { formatNotices, testMessage, windowText, type NoticeCtx } from './notify'
 
 const W = { from: Date.UTC(2026, 10, 28, 11, 55), to: Date.UTC(2026, 10, 28, 12, 0) }
 const HOOK = 'https://hooks.slack.com/services/T000/B000/abcdefghijklmnopqrstwxyz'
-const ctx = (over: Partial<NoticeCtx['monitor']> = {}): NoticeCtx => ({
+type Groups = [string, GroupState | null][]
+const g = (state: GroupState['state'], value: number | null, open = state !== 'resolved'): GroupState => ({ state, value, open, since: 0, notifiedAt: null, seenAt: 0 })
+const ctx = (over: Partial<NoticeCtx['monitor']> = {}, groups: Groups = [['', g('firing', 0.034)]]): NoticeCtx => ({
   monitor: { id: 'm1', name: 'API errors', signal: 'logs', filters: [{ field: 'service', op: 'eq', value: 'api' }], agg: { fn: 'error_ratio' }, op: 'gt', threshold: 0.01, recovery: null, windowMs: 5 * 60_000, ...over },
   project: { slug: 'demo', name: 'Demo' },
   window: W,
   origin: 'https://houston.example.com',
+  alert: { since: 7, groups: new Map(groups) },
 })
 const t = (notice: Transition['notice'], value: number | null, group = ''): Transition => ({ group, from: 'ok', to: notice === 'resolved' ? 'resolved' : 'firing', value, notice })
 
@@ -68,23 +71,59 @@ describe('formatNotices', () => {
     expect(text).toContain('|Explorer>')
   })
 
+  it('one card in Echo for the alert, with every open group, and what changed after it', () => {
+    const c = ctx({ groupBy: 'http_route' }, [['/a', g('firing', 0.2)], ['/b', g('resolved', 0.001)], ['/c', g('firing', 0.5)], ['/d', null]])
+    const { echo } = formatNotices(c, [t('firing', 0.5, '/c')])
+    expect(echo.key).toBe('monitor:m1:7')
+    expect(echo.urgent).toBe(true)
+    expect(echo.card).toMatchObject({ source: { name: 'Demo' }, title: 'API errors', url: 'https://houston.example.com/monitors/m1?project=demo', status: { label: 'Firing', tone: 'bad' } })
+    expect(echo.card.fields!.map((f) => [f.name, f.value])).toEqual([['/c', '50%'], ['/a', '20%'], ['Threshold', '> 1%'], ['Window', '5m']])
+    expect(echo.then).toMatchObject({ inThread: false, card: { status: { label: 'Firing' } } })
+    expect(echo.then!.card.fields!.map((f) => f.name)).toEqual(['/c', 'Threshold', 'Window'])
+  })
+
+  it('in Echo a reminder interrupts nobody, and the end of the alert is said in its thread', () => {
+    const still = formatNotices(ctx(), [t('renotify', 0.05)]).echo
+    expect(still.urgent).toBeUndefined()
+    expect(still.then).toMatchObject({ inThread: false, card: { status: { label: 'Still firing' } } })
+    const over = formatNotices(ctx({}, [['', g('resolved', 0.002)]]), [t('resolved', 0.002)]).echo
+    expect(over.card).toMatchObject({ icon: 'check', status: { label: 'Resolved', tone: 'good' } })
+    expect(over.then!.inThread).toBe(true)
+    // one group is over, another is not: the card stays Firing
+    const part = formatNotices(ctx({ groupBy: 'http_route' }, [['/a', g('firing', 0.2)], ['/b', g('resolved', 0.001)]]), [t('resolved', 0.001, '/b')]).echo
+    expect(part.card.status!.label).toBe('Firing')
+    expect(part.then).toMatchObject({ inThread: true, card: { status: { label: 'Resolved' } } })
+  })
+
+  it('keeps a card within what Echo takes, whatever the names and however long the query', () => {
+    const long = '<@channel>\n' + 'x'.repeat(3000)
+    const c = ctx({ name: long, groupBy: 'http_route', search: long }, Array.from({ length: 20 }, (_, i) => [`${i}${long}`, g('firing', i)]))
+    const { card } = formatNotices(c, [t('firing', 1, `1${long}`)]).echo
+    expect(card.title!.length).toBeLessThanOrEqual(200)
+    expect(card.title).not.toContain('\n')
+    expect(card.fields).toHaveLength(10)
+    expect(card.fields!.every((f) => f.name.length <= 80 && !f.url)).toBe(true)
+    expect(card.fields![7]).toEqual({ name: 'and', value: '13 more' })
+    expect(card.actions ?? []).toEqual([])
+  })
+
   it('the channel test message names the channel', () => {
     expect(testMessage({ name: 'Ops' }, 'http://localhost:5299').subject).toContain('Ops')
   })
 })
 
 describe('channels', () => {
-  it('validates addresses and lower-cases them', () => {
-    expect(channelConfig({ kind: 'email', to: [' A@Example.com', 'a@example.com', 'b@example.com'] })).toEqual({ kind: 'email', to: ['a@example.com', 'b@example.com'] })
-    expect(channelConfig({ kind: 'email', to: ['nope'] })).toBe('invalid_address')
+  it('validates addresses and lower-cases them', async () => {
+    expect(await channelConfig({ kind: 'email', to: [' A@Example.com', 'a@example.com', 'b@example.com'] })).toEqual({ kind: 'email', to: ['a@example.com', 'b@example.com'] })
+    expect(await channelConfig({ kind: 'email', to: ['nope'] })).toBe('invalid_address')
   })
 
-  it('takes Slack incoming webhooks only, and keeps the old one when none is sent', () => {
-    expect(channelConfig({ kind: 'slack', url: HOOK })).toEqual({ kind: 'slack', url: HOOK })
-    expect(channelConfig({ kind: 'slack', url: 'https://example.com/hook' })).toBe('invalid_webhook')
-    expect(channelConfig({ kind: 'slack', url: 'http://hooks.slack.com/services/a/b/c' })).toBe('invalid_webhook')
-    expect(channelConfig({ kind: 'slack' })).toBe('invalid_webhook')
-    expect(channelConfig({ kind: 'slack' }, { kind: 'slack', url: HOOK })).toEqual({ kind: 'slack', url: HOOK })
+  it('takes Slack incoming webhooks only, and keeps the old one when none is sent', async () => {
+    expect(await channelConfig({ kind: 'slack', url: HOOK })).toEqual({ kind: 'slack', url: HOOK })
+    expect(await channelConfig({ kind: 'slack', url: 'https://example.com/hook' })).toBe('invalid_webhook')
+    expect(await channelConfig({ kind: 'slack', url: 'http://hooks.slack.com/services/a/b/c' })).toBe('invalid_webhook')
+    expect(await channelConfig({ kind: 'slack' })).toBe('invalid_webhook')
+    expect(await channelConfig({ kind: 'slack' }, { kind: 'slack', url: HOOK })).toEqual({ kind: 'slack', url: HOOK })
   })
 
   it('never shows a webhook', () => {

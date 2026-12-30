@@ -9,7 +9,7 @@ streams, Workers AI, and a Resend account for email.
   billed per use on the same account. Both must be Workers AI `@cf/` models with tool calling.
 - A Resend account for sign-in links and monitor emails (or another sender, with a small change to `worker/email.ts`).
   Without `RESEND_API_KEY`, production refuses sign-in requests (503 `email_disabled`) and counts every monitor email as
-  a failed delivery (logged as `email_disabled`); Slack channels still work.
+  a failed delivery (logged as `email_disabled`); Slack and Echo channels still work.
 
 ## Production config
 `wrangler.jsonc` is tracked and holds placeholders only. Your real values (account id, domain, D1 id, stream ids,
