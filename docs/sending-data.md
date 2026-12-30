@@ -118,7 +118,7 @@ In GitHub Actions, put the action straight after the step that deploys:
 ```yaml
 - id: deploy
   run: npm run deploy                # the repo's own deploy step, given an id
-- uses: rocketflare-dev/houston/actions/deploy@cli-v0.8.0
+- uses: rocketflare-dev/houston/actions/deploy@cli-v0.9.0
   if: always() && steps.deploy.outcome != 'skipped'   # records a failed deploy, but not a job that never got to it
   with:
     url: https://<your-origin>
