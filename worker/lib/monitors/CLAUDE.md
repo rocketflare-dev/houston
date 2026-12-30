@@ -66,7 +66,7 @@ threshold, window, notice sent).
 ## Specs (`spec/`, `npm run spec`)
 `monitor_cron.spock` (overlapping runs, edits, mutes; proved for any number), `monitor_group.spock` (`step` over time),
 `monitor_cut.spock` (a known gap: an alert whose group a full result of `MAX_GROUPS` leaves out stays open while that
-lasts, even if it is healthy). `spec.test.ts` drives the real cron and checks what D1 held with `spock trace`. A change
+lasts, even if it is healthy). `spec.test.ts` drives the real cron and checks what D1 held with `spock trace` (skipped on GitHub: spock only runs locally). A change
 to the states, the claim or the cron changes its spec and that test too.
 
 ## Testing
