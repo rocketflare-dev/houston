@@ -60,6 +60,7 @@ paths:
 | 0013 | `ask_calls` (rebuilt) | `project_id` nullable (a cross-project notebook question), `kind` (`ask` \| `notebook`), `turns`; index on user, kind, at |
 | 0014 | `issues`, `issue_versions`, `issue_buckets`, `issue_samples`, `issue_alerts`, `issue_channels` | errors grouped at ingest (`issues.id` is a hash of the identity, not a UUID), the versions, hourly counts and sample pointers of each, and a project's alert settings: `worker/lib/issues/CLAUDE.md` |
 | 0015 | `issues.notice_round`, `issue_alerts.notice_round` | the round a notice belongs to and the project's current one, so that a notice is announced once; `issues_pending` by round |
+| 0016 | `monitor_state.claim` | goes up with every cron run that takes a monitor and every edit; an evaluation saves only under the latest |
 | 0017 | `oauth_clients`, `oauth_requests`, `mcp_grants`, `mcp_tokens` | the MCP server's sign-in: cached client documents, authorization requests and their codes, connections, their tokens (hashes only): `worker/lib/mcp/CLAUDE.md`. Its switch is `mcp_enabled` in `app_state` (`0` = off, no row = on) |
 
 ## Tests

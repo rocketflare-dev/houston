@@ -1,0 +1,194 @@
+// One group of a monitor over time (shared/monitors.ts `step`): one alert per episode, reminders, the recovery
+// threshold and the hold after resolving. The cron evaluates on a boundary of the interval, but a little late, and
+// never equally late: `late` is where in its minute an evaluation ran.
+
+// Reminders are due after this many intervals, a resolved group settles to ok after that many.
+const REMIND: Int;
+const HOLD: Int;
+// Time passed is counted in whole minutes; false: in ms, so a run that is less late than the last one falls short.
+const WHOLE_MINUTES: Bool;
+
+type Value =
+    | Bad
+    // past the threshold's healthy side, not past the recovery threshold
+    | Between
+    | Good
+    | NoData
+
+type Group =
+    | Ok
+    | Firing
+    | Resolved
+    | Lost
+
+type Notice =
+    | Silent
+    | Alert
+    | Reminder
+    | Recovery
+    | Gone
+
+type Late = 0..2;
+
+struct State {
+    state: Group,
+    open: Bool,
+    notice: Notice,
+    // evaluations since the last notice and since the state changed (up to the longest one that matters)
+    quiet: Int,
+    held: Int,
+    // how late the evaluation of that notice, and of that change, was
+    notice_late: Late,
+    state_late: Late,
+}
+
+fn most(a: Int, b: Int) -> Int {
+    if a < b { a } else { b }
+}
+
+// n intervals after an evaluation that was `from` late, one that is `late` late: have `want` passed?
+fn passed(n: Int, want: Int, from: Late, late: Late) -> Bool {
+    if WHOLE_MINUTES { n >= want } else { n > want || (n == want && late >= from) }
+}
+
+impl State {
+    action init() -> State {
+        State {
+            state: Ok,
+            open: false,
+            notice: Silent,
+            quiet: 0,
+            held: 0,
+            notice_late: 0,
+            state_late: 0,
+        }
+    }
+
+    fn to(self, state: Group, open: Bool, notice: Notice, late: Late) -> State {
+        let sends = notice == Alert || notice == Reminder || notice == Recovery;
+        let same = state == self.state;
+        State {
+            state: state,
+            open: open,
+            notice: notice,
+            quiet: if sends { 0 } else { most(self.quiet + 1, REMIND + 1) },
+            held: if same { most(self.held + 1, HOLD + 1) } else { 0 },
+            notice_late: if sends { late } else { self.notice_late },
+            state_late: if same { self.state_late } else { late },
+        }
+    }
+
+    action evaluate(self, v: Value, late: Late) -> State {
+        let bad = v == Bad || (v == Between && self.open);
+        let remind = self.state == Firing && passed(self.quiet + 1, REMIND, self.notice_late, late);
+        let settling = self.state == Resolved
+        && !passed(self.held + 1, HOLD, self.state_late, late);
+        if v == NoData {
+            self.to(
+                Lost,
+                self.open,
+                if self.open && self.state != Lost { Gone } else { Silent },
+                late
+            )
+        } else if bad {
+            if !self.open {
+                self.to(Firing, true, Alert, late)
+            } else {
+                self.to(Firing, true, if remind { Reminder } else { Silent }, late)
+            }
+        } else if self.open {
+            self.to(Resolved, false, Recovery, late)
+        } else {
+            self.to(if settling { Resolved } else { Ok }, false, Silent, late)
+        }
+    }
+
+    action next(self) -> State {
+        any v: Value,
+        late: Late {
+            self.evaluate(v, late)
+        }
+    }
+
+    // An alert opens an episode, a recovery closes it, and nothing else does.
+    fn one_alert(self, next: State) -> Bool {
+        (next.notice == Alert) == (!self.open && next.open)
+        && (next.notice == Recovery) == (self.open && !next.open)
+    }
+
+    fn open_states(self) -> Bool {
+        (self.state == Firing ==> self.open)
+        && (self.state == Ok || self.state == Resolved ==> !self.open)
+    }
+
+    // A firing group is reminded of when it's time, not an interval later.
+    fn reminds_in_time(self) -> Bool {
+        self.state == Firing && self.held >= self.quiet ==> self.quiet < REMIND
+    }
+
+    // A resolved group settles when the hold is over, not an interval later.
+    fn settles_in_time(self) -> Bool {
+        self.state == Resolved ==> self.held < HOLD
+    }
+}
+
+// e.g. every 30 min with reminders every hour; the hold is 15 min: one interval
+model reminders {
+    const REMIND = 2;
+    const HOLD = 3;
+    const WHOLE_MINUTES = true;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::open_states,
+        State::reminds_in_time,
+        State::settles_in_time,
+    ];
+    step_properties = [State::one_alert];
+}
+
+// the reminder as often as the evaluation
+model every_time {
+    ..reminders;
+    const REMIND = 1;
+    const HOLD = 1;
+}
+
+// none due within a test's length
+model no_reminders {
+    ..reminders;
+    const REMIND = 100;
+}
+
+model jitter_reminder {
+    ..reminders;
+    const WHOLE_MINUTES = false;
+    invariants = [State::reminds_in_time];
+    expect = invariant(State::reminds_in_time);
+}
+
+model jitter_hold {
+    ..reminders;
+    const WHOLE_MINUTES = false;
+    invariants = [State::settles_in_time];
+    expect = invariant(State::settles_in_time);
+}
+
+// Any reminder and hold
+model any_time {
+    const WHOLE_MINUTES = true;
+    init = State::init;
+    next = State::next;
+    assumptions = [sane];
+    invariants = [
+        State::open_states,
+        State::reminds_in_time,
+        State::settles_in_time,
+    ];
+    step_properties = [State::one_alert];
+    deadlock = false;
+}
+
+fn sane() -> Bool {
+    REMIND >= 1 && HOLD >= 1
+}

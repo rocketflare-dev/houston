@@ -28,7 +28,7 @@ For other wrangler commands against production pass `--config wrangler.productio
 ## D1
 `npx wrangler d1 create houston` and put the id in `deploy.jsonc` (`d1_databases[0].database_id`), then
 `npm run db:migrate:remote`. Run it again after pulling new files in `migrations/` (0011–0013 add cross-project query
-stats, dashboards, notebooks and notebook question logging, 0014 and 0015 issues); deploy after migrating, never before.
+stats, dashboards, notebooks and notebook question logging, 0014 and 0015 issues, 0016 monitor claims); deploy after migrating, never before.
 0017 adds the MCP server's sign-in.
 
 ### Issues in D1

@@ -1,0 +1,92 @@
+// A grouped monitor sees only its worst TOP groups (shared/monitors.ts `evaluate`, MAX_GROUPS). A known group that
+// a full result leaves out is unknown, and keeps its state. Values: how bad a group is; BAD and above breaches.
+
+type Key;
+
+const TOP: Int;
+const BAD: Int;
+const WORST: Int;
+
+type Level = 0..=WORST;
+
+struct State {
+    level: Map<Key, Level>,
+    open: Set<Key>,
+}
+
+impl State {
+    action init() -> State {
+        State { level: {k -> 0 for k: Key}, open: {} }
+    }
+
+    // traffic changes for a while, then stops changing
+    action change(self, k: Key, to: Level) -> State {
+        require self.level[k] != to;
+        Self {
+            ..self,
+            level: self.level.update(k, to),
+        }
+    }
+
+    fn worst_first(self, seen: Set<Key>) -> Bool {
+        seen.len() == TOP
+        && (
+            all a in seen {
+                all b: Key {
+                    b in seen || self.level[a] >= self.level[b]
+                }
+            }
+        )
+    }
+
+    action evaluate(self) -> State {
+        let seen = one_of({s for s in {k for k: Key}.subsets() if self.worst_first(s)});
+        let now_open = {k for k in seen if self.level[k] >= BAD};
+        Self {
+            ..self,
+            open: (self.open - seen) | now_open,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.evaluate(),
+            any k: Key,
+            to: Level {
+                self.change(k, to)
+            },
+        }
+    }
+
+    // "firing → resolved": an alert whose group stays healthy is resolved
+    fn resolves() -> Temporal {
+        all k: Key {
+            leads_to(
+                fn(s: State) {
+                    k in s.open
+                },
+                fn(s: State) {
+                    !(k in s.open) || s.level[k] >= BAD
+                }
+            )
+        }
+    }
+}
+
+model all_seen {
+    type Key = {x, y};
+    const TOP = 2;
+    const BAD = 2;
+    const WORST = 2;
+    init = State::init;
+    next = State::next;
+    properties = [State::resolves];
+    fairness = [weakly_fair(fn(s: State) { s.evaluate() })];
+}
+
+// Known gap: with more groups than TOP, an alert can stay open for as long as TOP others are busier.
+model cut {
+    ..all_seen;
+    const TOP = 1;
+    expect = property(State::resolves);
+}

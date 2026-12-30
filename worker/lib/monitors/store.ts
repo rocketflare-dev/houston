@@ -135,6 +135,7 @@ export async function createMonitor(db: D1Database, projectId: string, s: Monito
 /**
  * Replaces the spec and makes the monitor due at once. When what it measures changes (query, aggregate, group-by,
  * window), the old group states mean nothing: they're dropped, with their open alerts, and it starts again from ok.
+ * Either way an evaluation under way loses its claim: it was of the old spec.
  */
 export async function updateMonitor(db: D1Database, projectId: string, id: string, s: MonitorSpec, now = Date.now()): Promise<Monitor | null> {
   const old = await getMonitor(db, projectId, id)
@@ -149,8 +150,8 @@ export async function updateMonitor(db: D1Database, projectId: string, id: strin
       )
       .bind(s.name, queryJson(s), s.agg.fn, s.agg.field ?? null, s.groupBy ?? null, s.op, s.threshold, s.recovery, s.windowMs, s.intervalMs, s.renotifyMs, s.enabled ? 1 : 0, now, id, projectId),
     reset
-      ? db.prepare("UPDATE monitor_state SET state = 'ok', since = ?, last_value = NULL, next_eval_at = ?, errors = 0, last_error = NULL WHERE monitor_id = ?").bind(now, now, id)
-      : db.prepare('UPDATE monitor_state SET next_eval_at = ? WHERE monitor_id = ?').bind(now, id),
+      ? db.prepare("UPDATE monitor_state SET state = 'ok', since = ?, last_value = NULL, next_eval_at = ?, claim = claim + 1, errors = 0, last_error = NULL WHERE monitor_id = ?").bind(now, now, id)
+      : db.prepare('UPDATE monitor_state SET next_eval_at = ?, claim = claim + 1 WHERE monitor_id = ?').bind(now, id),
     ...(reset ? [db.prepare('DELETE FROM monitor_groups WHERE monitor_id = ?').bind(id)] : []),
     db.prepare('DELETE FROM monitor_channels WHERE monitor_id = ?').bind(id),
     ...channelRows(db, id, s.channelIds),
@@ -189,76 +190,98 @@ export async function listEvents(db: D1Database, monitorId: string, limit = 100,
 
 // --- the cron ---
 
-export type DueMonitor = Monitor & { projectSlug: string; projectName: string }
+/** claim: the latest one when the monitor was listed; `claim` takes the next. */
+export type DueMonitor = Monitor & { projectSlug: string; projectName: string; claim: number }
 
 /** Enabled monitors due now, the longest-waiting first (shared/monitors.ts pickDue, in SQL). */
 export async function dueMonitors(db: D1Database, now: number, limit: number): Promise<DueMonitor[]> {
   const { results } = await db
-    .prepare(`${SELECT.replace('SELECT m.*', 'SELECT m.*, p.slug AS project_slug, p.name AS project_name')} JOIN projects p ON p.id = m.project_id WHERE m.enabled = 1 AND s.next_eval_at <= ? ORDER BY s.next_eval_at LIMIT ?`)
+    .prepare(`${SELECT.replace('SELECT m.*', 'SELECT m.*, s.claim, p.slug AS project_slug, p.name AS project_name')} JOIN projects p ON p.id = m.project_id WHERE m.enabled = 1 AND s.next_eval_at <= ? ORDER BY s.next_eval_at LIMIT ?`)
     .bind(now, limit)
-    .all<Row & { project_slug: string; project_name: string }>()
-  return results.map((r) => ({ ...toMonitor(r), projectSlug: r.project_slug, projectName: r.project_name }))
+    .all<Row & { project_slug: string; project_name: string; claim: number }>()
+  return results.map((r) => ({ ...toMonitor(r), projectSlug: r.project_slug, projectName: r.project_name, claim: r.claim }))
 }
 
-/** Moves next_eval_at on, if no one else has: false means another run took it. */
-export async function claim(db: D1Database, id: string, expected: number, next: number): Promise<boolean> {
-  const res = await db.prepare('UPDATE monitor_state SET next_eval_at = ? WHERE monitor_id = ? AND next_eval_at = ?').bind(next, id, expected).run()
-  return res.meta.changes > 0
+/** Takes a due monitor and moves next_eval_at on: the claim to save under, or null if a run or an edit came first. */
+export async function claim(db: D1Database, m: Pick<DueMonitor, 'id' | 'claim'>, next: number): Promise<number | null> {
+  const res = await db.prepare('UPDATE monitor_state SET next_eval_at = ?, claim = claim + 1 WHERE monitor_id = ? AND claim = ?').bind(next, m.id, m.claim).run()
+  return res.meta.changes > 0 ? m.claim + 1 : null
+}
+
+/** Muted now: an evaluation asks after its query, which can take long enough for someone to mute it. */
+export async function isMuted(db: D1Database, id: string, now = Date.now()): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 AS muted FROM monitors WHERE id = ? AND muted_until > ?').bind(id, now).first())
 }
 
 type Window = { from: number; to: number }
 
-/** Writes one evaluation: group states (null = forget), the summary, and an event per transition. */
+/**
+ * The claim an evaluation saves under is still the latest (binds: monitor id, claim). Every write of an evaluation
+ * carries it, so one overtaken by an edit or a later run writes nothing: its spec and its groups are out of date.
+ */
+const HELD = 'EXISTS (SELECT 1 FROM monitor_state WHERE monitor_id = ? AND claim = ?)'
+
+type Held = Pick<Monitor, 'id' | 'threshold' | 'status'>
+
+/**
+ * Writes one evaluation: group states (null = forget), the summary, and an event per transition. False: the claim was
+ * lost, nothing was written and nothing should be sent.
+ */
 export async function saveEvaluation(
   db: D1Database,
-  m: Pick<Monitor, 'id' | 'threshold' | 'status'>,
+  m: Held,
+  held: number,
   e: { groups: Map<string, GroupState | null>; transitions: Transition[]; state: GroupStateName; value: number | null },
   sent: Set<Transition>,
   w: Window,
   now: number,
-) {
+): Promise<boolean> {
   const prev = m.status
-  const stmts: D1PreparedStatement[] = []
+  const since = prev.state === e.state ? prev.since : now
+  const stmts: D1PreparedStatement[] = [
+    db
+      .prepare('UPDATE monitor_state SET state = ?, since = ?, last_value = ?, last_eval_at = ?, window_from = ?, window_to = ?, errors = 0, last_error = NULL WHERE monitor_id = ? AND claim = ?')
+      .bind(e.state, since, e.value, now, w.from, w.to, m.id, held),
+  ]
   for (const [key, g] of e.groups) {
-    if (!g) stmts.push(db.prepare('DELETE FROM monitor_groups WHERE monitor_id = ? AND group_key = ?').bind(m.id, key))
+    if (!g) stmts.push(db.prepare(`DELETE FROM monitor_groups WHERE monitor_id = ? AND group_key = ? AND ${HELD}`).bind(m.id, key, m.id, held))
     else
       stmts.push(
         db
           .prepare(
-            `INSERT INTO monitor_groups (monitor_id, group_key, state, since, value, open, notified_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO monitor_groups (monitor_id, group_key, state, since, value, open, notified_at, seen_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${HELD}
              ON CONFLICT (monitor_id, group_key) DO UPDATE SET state = excluded.state, since = excluded.since, value = excluded.value, open = excluded.open, notified_at = excluded.notified_at, seen_at = excluded.seen_at`,
           )
-          .bind(m.id, key, g.state, g.since, g.value, g.open ? 1 : 0, g.notifiedAt, g.seenAt),
+          .bind(m.id, key, g.state, g.since, g.value, g.open ? 1 : 0, g.notifiedAt, g.seenAt, m.id, held),
       )
   }
-  const since = prev.state === e.state ? prev.since : now
-  stmts.push(
-    db
-      .prepare('UPDATE monitor_state SET state = ?, since = ?, last_value = ?, last_eval_at = ?, window_from = ?, window_to = ?, errors = 0, last_error = NULL WHERE monitor_id = ?')
-      .bind(e.state, since, e.value, now, w.from, w.to, m.id),
-  )
   // leaving error is an event of the monitor's own
-  if (prev.state === 'error') stmts.push(eventStmt(db, m.id, null, now, 'error', e.state, e.value, m.threshold, w, null, null))
-  for (const t of e.transitions) stmts.push(eventStmt(db, m.id, t.group, now, t.from, t.to, t.value, m.threshold, w, sent.has(t) ? t.notice : null, null))
-  await db.batch(stmts)
+  if (prev.state === 'error') stmts.push(eventStmt(db, m, held, null, now, 'error', e.state, e.value, w, null, null))
+  for (const t of e.transitions) stmts.push(eventStmt(db, m, held, t.group, now, t.from, t.to, t.value, w, sent.has(t) ? t.notice : null, null))
+  const [state] = await db.batch(stmts)
+  return state.meta.changes > 0
 }
 
-/** A failed evaluation: the monitor reads `error`, its groups keep their states (so nothing flaps or re-alerts). */
-export async function saveError(db: D1Database, m: Pick<Monitor, 'id' | 'threshold' | 'status'>, error: string, w: Window, now: number) {
+/**
+ * A failed evaluation: the monitor reads `error`, its groups keep their states (so nothing flaps or re-alerts).
+ * False: the claim was lost, nothing was written.
+ */
+export async function saveError(db: D1Database, m: Held, held: number, error: string, w: Window, now: number): Promise<boolean> {
   const prev = m.status
   const stmts = [
     db
-      .prepare('UPDATE monitor_state SET state = ?, since = ?, last_eval_at = ?, window_from = ?, window_to = ?, errors = errors + 1, last_error = ? WHERE monitor_id = ?')
-      .bind('error', prev.state === 'error' ? prev.since : now, now, w.from, w.to, error.slice(0, 500), m.id),
+      .prepare('UPDATE monitor_state SET state = ?, since = ?, last_eval_at = ?, window_from = ?, window_to = ?, errors = errors + 1, last_error = ? WHERE monitor_id = ? AND claim = ?')
+      .bind('error', prev.state === 'error' ? prev.since : now, now, w.from, w.to, error.slice(0, 500), m.id, held),
   ]
-  if (prev.state !== 'error') stmts.push(eventStmt(db, m.id, null, now, prev.state, 'error', null, m.threshold, w, null, error.slice(0, 500)))
-  await db.batch(stmts)
+  if (prev.state !== 'error') stmts.push(eventStmt(db, m, held, null, now, prev.state, 'error', null, w, null, error.slice(0, 500)))
+  const [state] = await db.batch(stmts)
+  return state.meta.changes > 0
 }
 
-const eventStmt = (db: D1Database, id: string, group: string | null, at: number, from: string | null, to: string, value: number | null, threshold: number, w: Window, notice: string | null, error: string | null) =>
+const eventStmt = (db: D1Database, m: Held, held: number, group: string | null, at: number, from: string | null, to: string, value: number | null, w: Window, notice: string | null, error: string | null) =>
   db
-    .prepare('INSERT INTO alert_events (monitor_id, group_key, at, from_state, to_state, value, threshold, window_from, window_to, notice, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, group, at, from, to, value, threshold, w.from, w.to, notice, error)
+    .prepare(`INSERT INTO alert_events (monitor_id, group_key, at, from_state, to_state, value, threshold, window_from, window_to, notice, error) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${HELD}`)
+    .bind(m.id, group, at, from, to, value, m.threshold, w.from, w.to, notice, error, m.id, held)
 
 /** Events are kept this long. */
 export const EVENT_TTL_MS = 90 * 86400_000

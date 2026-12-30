@@ -1,0 +1,365 @@
+// One monitor and one group of it, evaluated by overlapping cron runs while people edit and mute it
+// (worker/lib/monitors/run.ts, store.ts). A run claims the monitor, waits for its query, reads the group's state,
+// then saves the next one and sends what changed. Anything can happen while it waits.
+
+type Run;
+
+// Saving is conditional on the claim still being the latest (store.ts `HELD`).
+const FENCED: Bool;
+// The mute is read after the query, with the groups; false: as it was when the run began.
+const FRESH_MUTE: Bool;
+const MAX_CLOCK: Int;
+const MAX_REV: Int;
+
+type Value =
+    | Bad
+    | Good
+    | NoData
+
+// The group's row: none, or its state and whether an alert is open.
+type Row =
+    | Missing
+    | Healthy
+    | Firing
+    | Resolved
+    | Lost(Bool)
+
+type Phase =
+    | Idle
+    | Querying { rev: Int, claim: Int, muted: Bool }
+    | Deciding { rev: Int, claim: Int, muted: Bool, was_muted: Bool, value: Value, seen: Row }
+
+struct State {
+    // monitor_state.claim: every run that takes the monitor and every edit moves it on
+    clock: Int,
+    due: Bool,
+    enabled: Bool,
+    muted: Bool,
+    // what the monitor measures; an edit of it drops the group
+    rev: Int,
+    row: Row,
+    runs: Map<Run, Phase>,
+    // history, for the invariants: the open episode's alert went out
+    alerted: Bool,
+    double_alert: Bool,
+    stale_save: Bool,
+    ignored_mute: Bool,
+    ignored_disable: Bool,
+}
+
+fn is_open(r: Row) -> Bool {
+    match r {
+        Firing => true,
+        Lost(open) => open,
+        _ => false,
+    }
+}
+
+// shared/monitors.ts `step`, without its timers (monitor_group.spock has those)
+fn stepped(r: Row, v: Value) -> Row {
+    match v {
+        NoData => Lost(is_open(r)),
+        Bad => Firing,
+        Good => if is_open(r) { Resolved } else { Healthy },
+    }
+}
+
+fn notifies(r: Row, v: Value) -> Bool {
+    match v {
+        NoData => is_open(r) && r != Lost(true),
+        Bad => !is_open(r),
+        Good => is_open(r),
+    }
+}
+
+impl State {
+    action init() -> State {
+        State {
+            clock: 0,
+            due: true,
+            enabled: true,
+            muted: false,
+            rev: 0,
+            row: Missing,
+            runs: {r -> Idle for r: Run},
+            alerted: false,
+            double_alert: false,
+            stale_save: false,
+            ignored_mute: false,
+            ignored_disable: false,
+        }
+    }
+
+    action come_due(self) -> State {
+        require !self.due;
+        Self {
+            ..self,
+            due: true,
+        }
+    }
+
+    action claim(self, r: Run) -> State {
+        require self.runs[r] == Idle && self.due && self.enabled;
+        let q = Querying { rev: self.rev, claim: self.clock + 1, muted: self.muted };
+        Self {
+            ..self,
+            clock: self.clock + 1,
+            due: false,
+            runs: self.runs.update(r, q),
+        }
+    }
+
+    // the query answered: read the group (and the mute)
+    action read(self, r: Run, v: Value) -> State {
+        require let Querying { rev, claim, muted } = self.runs[r];
+        let m = if FRESH_MUTE { self.muted } else { muted };
+        let d = Deciding {
+            rev: rev,
+            claim: claim,
+            muted: m,
+            was_muted: self.muted,
+            value: v,
+            seen: self.row,
+        };
+        Self {
+            ..self,
+            runs: self.runs.update(r, d),
+        }
+    }
+
+    action save(self, r: Run) -> State {
+        require let Deciding { rev, claim, muted, was_muted, value, seen } = self.runs[r];
+        require !FENCED || claim == self.clock;
+        let sends = notifies(seen, value) && !muted;
+        let fires = sends && value == Bad;
+        let after = stepped(seen, value);
+        Self {
+            ..self,
+            row: after,
+            runs: self.runs.update(r, Idle),
+            alerted: is_open(after) && (self.alerted || fires),
+            double_alert: self.double_alert || (fires && self.alerted),
+            stale_save: self.stale_save || rev != self.rev,
+            ignored_mute: self.ignored_mute || (sends && was_muted),
+            ignored_disable: self.ignored_disable || (sends && !self.enabled),
+        }
+    }
+
+    // a later run or an edit moved the claim on: nothing is written or sent
+    action drop(self, r: Run) -> State {
+        require let Deciding { rev, claim, muted, was_muted, value, seen } = self.runs[r];
+        require FENCED && claim != self.clock;
+        Self {
+            ..self,
+            runs: self.runs.update(r, Idle),
+        }
+    }
+
+    // a new query, aggregate, group-by or window: it starts again from nothing
+    action edit_measure(self) -> State {
+        Self {
+            ..self,
+            rev: self.rev + 1,
+            clock: self.clock + 1,
+            due: true,
+            row: Missing,
+            alerted: false,
+        }
+    }
+
+    action set_enabled(self, on: Bool) -> State {
+        Self {
+            ..self,
+            enabled: on,
+            clock: self.clock + 1,
+            due: true,
+        }
+    }
+
+    action set_muted(self, on: Bool) -> State {
+        require self.muted != on;
+        Self {
+            ..self,
+            muted: on,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.come_due(),
+            any r: Run {
+                self.claim(r),
+                any v in {Bad, Good, NoData} {
+                    self.read(r, v)
+                },
+                self.save(r),
+                self.drop(r),
+            },
+            self.edit_measure(),
+            any on in {true, false} { self.set_enabled(on), self.set_muted(on) },
+        }
+    }
+
+    fn bounded(self) -> Bool {
+        self.clock <= MAX_CLOCK && self.rev <= MAX_REV
+    }
+
+    // "Editing what a monitor measures resets its groups"
+    fn resets_hold(self) -> Bool {
+        !self.stale_save
+    }
+
+    // "ok → firing (one alert)"
+    fn one_alert(self) -> Bool {
+        !self.double_alert
+    }
+
+    // "Muted: nothing is sent", for a mute set before the query answered
+    fn mute_holds(self) -> Bool {
+        !self.ignored_mute
+    }
+
+    fn disable_holds(self) -> Bool {
+        !self.ignored_disable
+    }
+
+    // What makes those inductive: the latest claim is one run's, on the spec as it is.
+    fn claims_past(self) -> Bool {
+        all r: Run {
+            match self.runs[r] {
+                Idle => true,
+                Querying { rev, claim, muted } => claim <= self.clock,
+                Deciding { rev, claim, muted, was_muted, value, seen } => claim <= self.clock,
+            }
+        }
+    }
+
+    fn holder_current(self) -> Bool {
+        all r: Run {
+            match self.runs[r] {
+                Idle => true,
+                Querying { rev, claim, muted } => claim == self.clock
+                ==> rev == self.rev && self.enabled,
+                Deciding { rev, claim, muted, was_muted, value, seen } => claim == self.clock
+                ==> rev == self.rev && self.enabled && seen == self.row,
+            }
+        }
+    }
+
+    fn holds(self, r: Run) -> Bool {
+        match self.runs[r] {
+            Idle => false,
+            Querying { rev, claim, muted } => claim == self.clock,
+            Deciding { rev, claim, muted, was_muted, value, seen } => claim == self.clock,
+        }
+    }
+
+    fn one_holder(self) -> Bool {
+        all a: Run,
+        b: Run {
+            self.holds(a) && self.holds(b) ==> a == b
+        }
+    }
+
+    fn mute_fresh(self) -> Bool {
+        all r: Run {
+            match self.runs[r] {
+                Deciding { rev, claim, muted, was_muted, value, seen } => muted == was_muted,
+                _ => true,
+            }
+        }
+    }
+
+    fn alerted_open(self) -> Bool {
+        self.alerted ==> is_open(self.row)
+    }
+}
+
+model fenced {
+    type Run = {a, b};
+    const FENCED = true;
+    const FRESH_MUTE = true;
+    const MAX_CLOCK = 5;
+    const MAX_REV = 2;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::resets_hold,
+        State::one_alert,
+        State::mute_holds,
+        State::disable_holds,
+        State::claims_past,
+        State::holder_current,
+        State::one_holder,
+        State::mute_fresh,
+        State::alerted_open,
+    ];
+    constraints = [State::bounded];
+    hidden = [
+        State::come_due,
+        State::read,
+    ];
+}
+
+// Three overlapping runs (no `symmetry`: the GPU doesn't take it)
+model fenced_large {
+    ..fenced;
+    type Run = {a, b, c};
+}
+
+// Any number of runs, claims and edits
+model any_n {
+    const FENCED = true;
+    const FRESH_MUTE = true;
+    const MAX_CLOCK = 0;
+    const MAX_REV = 0;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::resets_hold,
+        State::one_alert,
+        State::mute_holds,
+        State::disable_holds,
+    ];
+    inductive = [
+        State::resets_hold,
+        State::one_alert,
+        State::mute_holds,
+        State::disable_holds,
+        State::claims_past,
+        State::holder_current,
+        State::one_holder,
+        State::mute_fresh,
+        State::alerted_open,
+    ];
+    deadlock = false;
+}
+
+// What goes wrong without each guard
+model unfenced_edit {
+    ..fenced;
+    const FENCED = false;
+    invariants = [State::resets_hold];
+    expect = invariant(State::resets_hold);
+}
+
+model unfenced_overlap {
+    ..fenced;
+    const FENCED = false;
+    invariants = [State::one_alert];
+    expect = invariant(State::one_alert);
+}
+
+model unfenced_disable {
+    ..fenced;
+    const FENCED = false;
+    invariants = [State::disable_holds];
+    expect = invariant(State::disable_holds);
+}
+
+model stale_mute {
+    ..fenced;
+    const FRESH_MUTE = false;
+    invariants = [State::mute_holds];
+    expect = invariant(State::mute_holds);
+}

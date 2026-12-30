@@ -5,7 +5,7 @@ import { evalWindow, evaluate, nextEvalAt, type Transition } from '../../../shar
 import { BasinError, pruneQueryStats } from '../basin'
 import { measure, type Measured } from './measure'
 import { formatNotices, deliver } from './notify'
-import { claim, dueMonitors, listGroups, monitorChannels, pruneEvents, saveError, saveEvaluation, type DueMonitor } from './store'
+import { claim, dueMonitors, isMuted, listGroups, monitorChannels, pruneEvents, saveError, saveEvaluation, type DueMonitor } from './store'
 
 export const MAX_PER_RUN = 200
 export const CONCURRENCY = 15
@@ -53,24 +53,26 @@ export async function runMonitors(env: Env, waitUntil: (p: Promise<unknown>) => 
   return s
 }
 
-/** 'claimed': another run had it. 'error': the query failed. Else the number of notices queued. */
+/**
+ * 'claimed': another run or an edit had it, before the query or while it ran (then what it found is dropped).
+ * 'error': the query failed. Else the number of notices queued. Specs: spec/monitor_cron.spock.
+ */
 async function evaluateOne(env: Env, m: DueMonitor, now: number, waitUntil: (p: Promise<unknown>) => void): Promise<number | 'claimed' | 'error'> {
-  if (!(await claim(env.DB, m.id, m.status.nextEvalAt, nextEvalAt(now, m.intervalMs)))) return 'claimed'
+  const held = await claim(env.DB, m, nextEvalAt(now, m.intervalMs))
+  if (held === null) return 'claimed'
   let r: Measured
   try {
     r = await measure(env, m.projectId, m, now, waitUntil)
   } catch (e) {
     const msg = e instanceof BasinError ? `${e.kind}: ${e.message}` : String((e as Error)?.message ?? e)
-    await saveError(env.DB, m, msg, evalWindow(now, m.windowMs), now)
-    return 'error'
+    return (await saveError(env.DB, m, held, msg, evalWindow(now, m.windowMs), now)) ? 'error' : 'claimed'
   }
   const prev = new Map((await listGroups(env.DB, m.id)).map((g) => [g.key, g] as const))
-  const muted = m.mutedUntil !== null && m.mutedUntil > now
-  const e = evaluate(m, prev, r, now, muted)
+  const e = evaluate(m, prev, r, now, await isMuted(env.DB, m.id))
   const channels = e.notices.length ? await monitorChannels(env.DB, m.id) : []
   // a notice counts as sent when there's somewhere to send it
   const sent = new Set<Transition>(channels.length ? e.notices : [])
-  await saveEvaluation(env.DB, m, e, sent, r.window, now)
+  if (!(await saveEvaluation(env.DB, m, held, e, sent, r.window, now))) return 'claimed'
   if (sent.size) {
     const msg = formatNotices({ monitor: m, project: { slug: m.projectSlug, name: m.projectName }, window: r.window, origin: env.APP_URL.replace(/\/+$/, '') }, [...sent])
     waitUntil(Promise.all(channels.map((c) => deliver(env, c, msg).catch((err) => console.error('notify', m.id, c.id, (err as Error).message)))))
