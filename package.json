@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build && npm run build --workspace cli && npm run build --workspace otel",
     "preview": "vite preview",
     "test": "vitest run",
+    "spec": "spock check",
     "typecheck": "tsc -b",
     "cf-typegen": "wrangler types worker/worker-configuration.d.ts --env-file .dev.vars.example",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
@@ -45,10 +46,12 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "daisyui": "^5.7.47",
+    "spock-cli": "^0.21.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.3",
     "vitest": "^5.0.3",
+    "vitest-spock": "^0.21.0",
     "wrangler": "^4.148.0"
   },
   "workspaces": [

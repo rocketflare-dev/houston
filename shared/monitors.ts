@@ -152,6 +152,9 @@ export type Transition = { group: string; from: GroupStateName | null; to: Group
 
 export type Condition = { op: Comparison; threshold: number; recovery: number | null; renotifyMs: number | null }
 
+/** Time between two evaluations, by the minutes they ran in: runs start a little late, never equally late. */
+const elapsed = (from: number, now: number) => (Math.floor(now / MIN) - Math.floor(from / MIN)) * MIN
+
 /**
  * One group, one evaluation. `value` null = no data. Returns the next state and, when the state changes or a
  * reminder is due, a transition with the notice to send (null when it's silent).
@@ -175,11 +178,11 @@ export function step(prev: GroupState | null, value: number | null, c: Condition
   if (bad) {
     if (!p.open) return move('firing', { open: true, notifiedAt: now }, 'firing')
     const last = p.notifiedAt ?? p.since
-    if (p.state === 'firing' && c.renotifyMs && now - last >= c.renotifyMs) return move('firing', { notifiedAt: now }, 'renotify')
+    if (p.state === 'firing' && c.renotifyMs && elapsed(last, now) >= c.renotifyMs) return move('firing', { notifiedAt: now }, 'renotify')
     return move('firing', {}, null) // dedupe: one alert per episode
   }
   if (p.open) return move('resolved', { open: false, notifiedAt: now }, 'resolved')
-  if (p.state === 'resolved' && now - p.since < RESOLVED_HOLD_MS) return move('resolved', {}, null)
+  if (p.state === 'resolved' && elapsed(p.since, now) < RESOLVED_HOLD_MS) return move('resolved', {}, null)
   return move('ok', {}, null)
 }
 

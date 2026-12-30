@@ -36,6 +36,9 @@ products the design draws on.**
 - `npm test` (vitest: `shared/**`, `worker/lib/**`, `cli/src/**`, `otel/test/**`), `npx tsc -b` (app, worker, node,
   `cli/` and `otel/` tsconfigs), `npm run build` (typecheck, Vite build, CLI bundle, `otel/dist`). Run all three before
   you finish.
+- `npm run spec` (`spock check`: the models in `spec/`, on the GPU when it can). Run it when a protocol or state machine
+  they cover changes; if the code and a spec disagree, fix the code or correct the spec against the docs, never weaken
+  an invariant to pass.
 - `npm run otel:dogfood` sends a request with SQL, gen_ai and logs through `otel/` to the running dev server.
 - `npm run cli -- <args>` runs the built CLI (`cli/dist/cli.js`); `npm run cli:parity` runs the route/command/tool check.
 - `npm run db:migrate:local` / `db:migrate:remote`; `npm run cf-typegen` after changing vars or bindings.
@@ -62,6 +65,7 @@ cli/             the houston CLI (CLAUDE.md); skills/houston/SKILL.md is the age
 otel/            @rocketflare/houston-otel, the Workers and Node client: src/ (entries . hono pino sql genai fetch), test/
 basin/           stream schemas and pipeline SQL, one set per signal and version (CLAUDE.md)
 actions/         the GitHub Action that records a deploy (deploy/, runs `houston deploy`)
+spec/            spock models of the monitors' state machine and cron (worker/lib/monitors/CLAUDE.md)
 scripts/         dev, setup and check scripts (CLAUDE.md); scripts/spike/ is the original Basin spike
 migrations/      D1 schema, numbered
 docs/            self-host.md, sending-data.md, cli.md, mcp.md, basin-spike.md (Basin measurements), ask-bench.md,

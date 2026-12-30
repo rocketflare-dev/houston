@@ -15,6 +15,7 @@ Logs or spans, filters, search, agg (any AST fn), optional single `groupBy` (eac
 channelIds. Validated through `querySchema`, fields canonicalised.
 
 ## States (per group)
+- Reminders and the hold count whole minutes (`elapsed`): runs are never equally late in their minute.
 - ok → firing (one alert) → resolved (a notice) → ok after `RESOLVED_HOLD_MS` (15 min). No value → `no_data` (a notice
   only if an alert is open; the alert stays open). An open alert holds until the value passes `recovery ?? threshold`.
 - Counts and sums over nothing are 0; other fns are no data. A known group missing from a result steps with 0 / no
@@ -26,7 +27,10 @@ channelIds. Validated through `querySchema`, fields canonicalised.
 ## The cron (`run.ts`)
 Due = enabled and `next_eval_at <= now`, oldest first, ≤ 200 per run (`MAX_PER_RUN`), 15 at a time (`CONCURRENCY`), no
 new start after 40 s (`BUDGET_MS`); each is
-claimed (`next_eval_at` moved to the next interval boundary) before it runs. Window `[to − window, to)`, `to` = the
+claimed (`next_eval_at` moved to the next interval boundary, `monitor_state.claim` + 1) before it runs. An edit moves
+`claim` on too, and every write of an evaluation is conditional on still holding the latest one (`HELD`), so a run
+overtaken while its query was out (by an edit, a disable or a later run) saves and sends nothing. The mute is read after
+the query. Window `[to − window, to)`, `to` = the
 minute − `EVAL_LAG_MS` (3 min, the one freshness constant). Basin cost goes to `query_stats` (`monitor`,
 `monitor_series`). Notices of one evaluation go out as one message per channel in `waitUntil`: email via Resend (no
 key: logged as `[dev] monitor email …`), Slack via the incoming webhook (10 s timeout). Messages (`formatNotices`)
@@ -55,9 +59,15 @@ channel: `monitors` and `issueProjects` (projects whose issue alerts go there).
 `channels` (name, kind, config_json), `monitors` (project, name, query_json {signal, filters, search}, agg_fn /
 agg_field, group_by, op, threshold, recovery, window_ms, interval_ms, renotify_ms, enabled, muted_until),
 `monitor_channels`, `monitor_state` (one per monitor: summary state, since, last_value, last eval and window,
-next_eval_at, errors in a row, last_error), `monitor_groups` (per group, `''` when ungrouped: state, since, value,
+next_eval_at, claim (`0016`), errors in a row, last_error), `monitor_groups` (per group, `''` when ungrouped: state, since, value,
 open, notified_at, seen_at), `alert_events` (state changes per group; group null = the monitor's own error; value,
 threshold, window, notice sent).
+
+## Specs (`spec/`, `npm run spec`)
+`monitor_cron.spock` (overlapping runs, edits, mutes; proved for any number), `monitor_group.spock` (`step` over time),
+`monitor_cut.spock` (a known gap: an alert whose group a full result of `MAX_GROUPS` leaves out stays open while that
+lasts, even if it is healthy). `spec.test.ts` drives the real cron and checks what D1 held with `spock trace`. A change
+to the states, the claim or the cron changes its spec and that test too.
 
 ## Testing
 `shared/monitors.test.ts` (spec, scheduling, step, evaluate: pure, injected `now`), `shared/monitor-draft.test.ts`
