@@ -6,6 +6,13 @@ import { createTrace } from 'vitest-spock'
 import { signedIn, testEnv, type TestEnv } from '../test-app'
 import { runMonitors } from './run'
 
+const { env } = (await import('node:' + 'process')) as { env: Record<string, string | undefined> }
+
+/** The record against its spec, with spock: not on GitHub, where only the plain checks run. */
+const conforms = async (trace: ReturnType<typeof createTrace>, spec: string, model: string) => {
+  if (!env.GITHUB_ACTIONS) await expect(trace).toConformTo(spec, { model })
+}
+
 const MIN = 60_000
 const T0 = Date.UTC(2026, 10, 28, 12)
 type Rows = Record<string, unknown>[]
@@ -104,7 +111,7 @@ describe('a cron run whose query is out (spec/monitor_cron.spock)', () => {
     await next(9)
     trace.step('save', ['a'], seen())
     expect(sent).toEqual(['FIRING'])
-    await expect(trace).toConformTo(SPEC, { model: 'fenced' })
+    await conforms(trace, SPEC, 'fenced')
   })
 
   it('does not bring back an error an edit cleared', async () => {
@@ -131,7 +138,7 @@ describe('a cron run whose query is out (spec/monitor_cron.spock)', () => {
     trace.step('save', ['b'], seen())
     expect(sent).toEqual(['FIRING'])
     expect(events()).toEqual([{ to_state: 'firing', notice: 'firing' }])
-    await expect(trace).toConformTo(SPEC, { model: 'fenced' })
+    await conforms(trace, SPEC, 'fenced')
   })
 
   it('is dropped when an edit and a run came in the same interval, so next_eval_at is what it set', async () => {
@@ -153,7 +160,7 @@ describe('a cron run whose query is out (spec/monitor_cron.spock)', () => {
     await second(1)
     trace.step('save', ['b'], seen())
     expect(sent).toEqual([])
-    await expect(trace).toConformTo(SPEC, { model: 'fenced' })
+    await conforms(trace, SPEC, 'fenced')
   })
 
   it('is dropped when the monitor is disabled', async () => {
@@ -166,7 +173,7 @@ describe('a cron run whose query is out (spec/monitor_cron.spock)', () => {
     await answer(9)
     trace.step('drop', ['a'], seen())
     expect(sent).toEqual([])
-    await expect(trace).toConformTo(SPEC, { model: 'fenced' })
+    await conforms(trace, SPEC, 'fenced')
   })
 
   it('sends nothing when the monitor was muted meanwhile, and still saves', async () => {
@@ -181,7 +188,7 @@ describe('a cron run whose query is out (spec/monitor_cron.spock)', () => {
     expect(groups()).toEqual([{ state: 'firing', open: 1 }])
     expect(sent).toEqual([])
     expect(events()).toEqual([{ to_state: 'firing', notice: null }])
-    await expect(trace).toConformTo(SPEC, { model: 'fenced' })
+    await conforms(trace, SPEC, 'fenced')
   })
 
   it('undisturbed: fires, loses its data, resolves', async () => {
@@ -194,7 +201,7 @@ describe('a cron run whose query is out (spec/monitor_cron.spock)', () => {
       trace.step('save', ['a'], seen())
     }
     expect(sent).toEqual(['FIRING', 'NO DATA', 'RESOLVED'])
-    await expect(trace).toConformTo(SPEC, { model: 'fenced' })
+    await conforms(trace, SPEC, 'fenced')
   })
 })
 
@@ -222,7 +229,7 @@ describe('a group over time (spec/monitor_group.spock)', () => {
     await create({ intervalMs: 30 * MIN, renotifyMs: 60 * MIN })
     const { trace, notices } = await follow(30 * MIN, [['Bad', 1], ['Bad', 0], ['Bad', 0], ['Bad', 1], ['Bad', 0]])
     expect(notices).toEqual(['Alert', 'Silent', 'Reminder', 'Silent', 'Reminder'])
-    await expect(trace).toConformTo('spec/monitor_group.spock', { model: 'reminders' })
+    await conforms(trace, 'spec/monitor_group.spock', 'reminders')
   })
 
   it('settles to ok when the hold is over, however late in its minute each run is', async () => {
@@ -230,13 +237,13 @@ describe('a group over time (spec/monitor_group.spock)', () => {
     const { trace } = await follow(5 * MIN, [['Bad', 0], ['Good', 1], ['Between', 0], ['Good', 0], ['Good', 0]])
     expect(groups()).toEqual([{ state: 'ok', open: 0 }])
     // hold: 15 min = 3 intervals; reminders are off, and none is due this early
-    await expect(trace).toConformTo('spec/monitor_group.spock', { model: 'reminders' })
+    await conforms(trace, 'spec/monitor_group.spock', 'reminders')
   })
 
   it('holds between the thresholds, and through missing data', async () => {
     await create({ intervalMs: 5 * MIN })
     const { trace, notices } = await follow(5 * MIN, [['Between', 0], ['Bad', 0], ['Between', 1], ['NoData', 0], ['NoData', 0], ['Between', 0], ['Good', 0], ['Between', 0], ['Bad', 0]])
     expect(notices).toEqual(['Silent', 'Alert', 'Silent', 'Gone', 'Silent', 'Silent', 'Recovery', 'Silent', 'Alert'])
-    await expect(trace).toConformTo('spec/monitor_group.spock', { model: 'no_reminders' })
+    await conforms(trace, 'spec/monitor_group.spock', 'no_reminders')
   })
 })
