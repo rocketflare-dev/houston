@@ -74,7 +74,7 @@ async function evaluateOne(env: Env, m: DueMonitor, now: number, waitUntil: (p: 
   const sent = new Set<Transition>(channels.length ? e.notices : [])
   if (!(await saveEvaluation(env.DB, m, held, e, sent, r.window, now))) return 'claimed'
   if (sent.size) {
-    const msg = formatNotices({ monitor: m, project: { slug: m.projectSlug, name: m.projectName }, window: r.window, origin: env.APP_URL.replace(/\/+$/, '') }, [...sent])
+    const msg = formatNotices({ monitor: m, project: { slug: m.projectSlug, name: m.projectName }, window: r.window, origin: env.APP_URL.replace(/\/+$/, ''), alert: { since: m.status.alertSince ?? now, groups: e.groups } }, [...sent])
     waitUntil(Promise.all(channels.map((c) => deliver(env, c, msg).catch((err) => console.error('notify', m.id, c.id, (err as Error).message)))))
   }
   return sent.size

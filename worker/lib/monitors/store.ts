@@ -1,6 +1,7 @@
 // D1 for monitors, their state and events, and channels. Plain prepared statements; specs are validated before here.
 import type { Filter } from '../../../shared/query/ast'
 import type { ProjectRef } from '../../../shared/types'
+import type { EchoConfig } from './echo'
 import type { GroupState, GroupStateName, MonitorSpec, MonitorStateName, Transition } from '../../../shared/monitors'
 
 export type MonitorStatus = {
@@ -13,6 +14,8 @@ export type MonitorStatus = {
   windowTo: number | null
   errors: number
   lastError: string | null
+  /** When its open alert began; null with none open. */
+  alertSince: number | null
 }
 export type Monitor = MonitorSpec & { id: string; projectId: string; mutedUntil: number | null; createdBy: string | null; createdAt: number; updatedAt: number; status: MonitorStatus }
 
@@ -45,9 +48,10 @@ type Row = {
   window_to: number | null
   errors: number
   last_error: string | null
+  alert_since: number | null
 }
 
-const SELECT = `SELECT m.*, s.state, s.since, s.last_value, s.last_eval_at, s.next_eval_at, s.window_from, s.window_to, s.errors, s.last_error,
+const SELECT = `SELECT m.*, s.state, s.since, s.last_value, s.last_eval_at, s.next_eval_at, s.window_from, s.window_to, s.errors, s.last_error, s.alert_since,
   (SELECT json_group_array(channel_id) FROM monitor_channels WHERE monitor_id = m.id) AS channel_ids
 FROM monitors m JOIN monitor_state s ON s.monitor_id = m.id`
 
@@ -84,6 +88,7 @@ function toMonitor(r: Row): Monitor {
       windowTo: r.window_to,
       errors: r.errors,
       lastError: r.last_error,
+      alertSince: r.alert_since,
     },
   }
 }
@@ -150,7 +155,7 @@ export async function updateMonitor(db: D1Database, projectId: string, id: strin
       )
       .bind(s.name, queryJson(s), s.agg.fn, s.agg.field ?? null, s.groupBy ?? null, s.op, s.threshold, s.recovery, s.windowMs, s.intervalMs, s.renotifyMs, s.enabled ? 1 : 0, now, id, projectId),
     reset
-      ? db.prepare("UPDATE monitor_state SET state = 'ok', since = ?, last_value = NULL, next_eval_at = ?, claim = claim + 1, errors = 0, last_error = NULL WHERE monitor_id = ?").bind(now, now, id)
+      ? db.prepare("UPDATE monitor_state SET state = 'ok', since = ?, last_value = NULL, next_eval_at = ?, claim = claim + 1, errors = 0, last_error = NULL, alert_since = NULL WHERE monitor_id = ?").bind(now, now, id)
       : db.prepare('UPDATE monitor_state SET next_eval_at = ?, claim = claim + 1 WHERE monitor_id = ?').bind(now, id),
     ...(reset ? [db.prepare('DELETE FROM monitor_groups WHERE monitor_id = ?').bind(id)] : []),
     db.prepare('DELETE FROM monitor_channels WHERE monitor_id = ?').bind(id),
@@ -238,10 +243,11 @@ export async function saveEvaluation(
 ): Promise<boolean> {
   const prev = m.status
   const since = prev.state === e.state ? prev.since : now
+  const open = [...e.groups.values()].some((g) => g?.open)
   const stmts: D1PreparedStatement[] = [
     db
-      .prepare('UPDATE monitor_state SET state = ?, since = ?, last_value = ?, last_eval_at = ?, window_from = ?, window_to = ?, errors = 0, last_error = NULL WHERE monitor_id = ? AND claim = ?')
-      .bind(e.state, since, e.value, now, w.from, w.to, m.id, held),
+      .prepare('UPDATE monitor_state SET state = ?, since = ?, last_value = ?, last_eval_at = ?, window_from = ?, window_to = ?, errors = 0, last_error = NULL, alert_since = ? WHERE monitor_id = ? AND claim = ?')
+      .bind(e.state, since, e.value, now, w.from, w.to, open ? (prev.alertSince ?? now) : null, m.id, held),
   ]
   for (const [key, g] of e.groups) {
     if (!g) stmts.push(db.prepare(`DELETE FROM monitor_groups WHERE monitor_id = ? AND group_key = ? AND ${HELD}`).bind(m.id, key, m.id, held))
@@ -289,13 +295,13 @@ export const pruneEvents = (db: D1Database, now: number) => db.prepare('DELETE F
 
 // --- channels ---
 
-export type ChannelKind = 'email' | 'slack'
-export type ChannelConfig = { kind: 'email'; to: string[] } | { kind: 'slack'; url: string }
+export type ChannelKind = 'email' | 'slack' | 'echo'
+export type ChannelConfig = { kind: 'email'; to: string[] } | { kind: 'slack'; url: string } | EchoConfig
 export type Channel = { id: string; name: string; config: ChannelConfig; createdAt: number; updatedAt: number }
 
 type ChannelRow = { id: string; name: string; kind: ChannelKind; config_json: string; created_at: number; updated_at: number }
 const toChannel = (r: ChannelRow): Channel => ({ id: r.id, name: r.name, config: { kind: r.kind, ...JSON.parse(r.config_json) } as ChannelConfig, createdAt: r.created_at, updatedAt: r.updated_at })
-const configJson = (c: ChannelConfig) => JSON.stringify(c.kind === 'email' ? { to: c.to } : { url: c.url })
+const configJson = ({ kind: _, ...config }: ChannelConfig) => JSON.stringify(config)
 
 /** What sends to a channel: monitors, and projects by their issue alerts. */
 export type ChannelUse = { monitors: number; issueProjects: number }

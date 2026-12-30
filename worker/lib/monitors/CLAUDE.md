@@ -4,7 +4,7 @@ Monitors: a threshold on an aggregate, per group, checked by the cron. The model
 `shared/monitors.ts`; the editor's draft (thresholds as typed, in their unit) and its conversions to and from a spec in
 `shared/monitor-draft.ts`; here are `measure.ts` (what a monitor measures: `measure`, `dryRun`, `series`), `run.ts`
 (the cron), `store.ts` (D1), `channels.ts` (channel validation, masking) and
-`notify.ts` (messages, sending; issue alerts share its `deliver`, `emailFrame` and escaping). Routes: `worker/monitors.ts`. UI: `src/pages/Monitor*.tsx`, `Channels.tsx`,
+`echo.ts` (Echo: cards within its limits, sending, checking an address and key) and `notify.ts` (messages, sending; issue alerts share its `deliver`, `emailFrame` and escaping). Routes: `worker/monitors.ts`. UI: `src/pages/Monitor*.tsx`, `Channels.tsx`,
 `src/components/MonitorParts.tsx`.
 
 ## Spec (`monitorSpecSchema`)
@@ -33,9 +33,22 @@ overtaken while its query was out (by an edit, a disable or a later run) saves a
 the query. Window `[to − window, to)`, `to` = the
 minute − `EVAL_LAG_MS` (3 min, the one freshness constant). Basin cost goes to `query_stats` (`monitor`,
 `monitor_series`). Notices of one evaluation go out as one message per channel in `waitUntil`: email via Resend (no
-key: logged as `[dev] monitor email …`), Slack via the incoming webhook (10 s timeout). Messages (`formatNotices`)
+key: logged as `[dev] monitor email …`), Slack via the incoming webhook (10 s timeout), Echo via `@rocketflare/echo` (10 s a try, up to 3). Messages (`formatNotices`)
 link to the Explorer over the window and to the monitor, never a secret. New and edited monitors are due at once.
 `alert_events` older than 90 days and `query_stats` older than 30 days (`pruneQueryStats`) are pruned once an hour. Dev: trigger the cron with the `curl` in the root `CLAUDE.md`.
+
+## Echo (`echo.ts`)
+- An alert is one card, `monitor:<id>:<alert_since>`: posting the key again changes it. `monitor_state.alert_since` is set when
+  the first group opens and null when none is open, so the next alert is a new card. A card that never arrived is made by
+  the next notice.
+- Changing a card is quiet, so `then` follows it: a message of its own when something fires, a reminder is due or data
+  stops, a reply in the card's thread when all that changed resolved. Only a newly firing group is `urgent`.
+- Issue alerts are one card per project and round, never urgent.
+- Echo refuses a card past its limits, and a refused card is an alert nobody sees: `echoCard` cuts everything to fit and
+  drops a link that is not https or is over 1,000 characters (so none in dev).
+- Known gap: editing what a monitor measures, deleting it or disabling it leaves its open card as it was, as nothing is
+  sent then.
+- What the address answers is never repeated in an error or a log.
 
 ## Measuring (`measure.ts`)
 Everything Basin is asked about a monitor comes from one spec → query, `specQuery` (`shared/monitors.ts`: the worst
@@ -50,16 +63,18 @@ parse, authorise and call these.
 `GET|POST /api/monitors` (by name; items carry `project`; `?project=*` lists every project's), `GET|PUT|DELETE /api/monitors/:id`, `POST /:id/mute` `{forMs?}` (absent = until unmuted),
 `/:id/unmute`, `POST /:id/test` (evaluates now, saves nothing), `GET /:id/events?limit=&before=`,
 `GET /:id/series?hours=1|3|6|12|24` (buckets = the window, ≤ 360, the evaluated groups only); for unsaved specs `POST /api/monitors/test` and
-`/series` `{spec, hours}`. Channels (`email` | `slack`, shared by all projects): `GET /api/channels` for everyone (name,
+`/series` `{spec, hours}`. Channels (`email` | `slack` | `echo`, shared by all projects): `GET /api/channels` for everyone (name,
 kind, a summary); admins `/api/admin/channels[/:id[/test]]`. Slack URLs must be `https://hooks.slack.com/services/…`
-and are write-only (reads show `hooks.slack.com/…/••••abcd`; a PUT without a url keeps it). Admins also see what uses a
+and are write-only (reads show `hooks.slack.com/…/••••abcd`; a PUT without a url keeps it). An Echo channel is `{url, key, channel}`: https at a
+public name (`echoAddress`), checked with Echo when it is new or changed, the channel kept by id. The key is write-only
+(reads show `••••abcd`; a PUT without one keeps it, for the same address only). Admins also see what uses a
 channel: `monitors` and `issueProjects` (projects whose issue alerts go there).
 
 ## Tables (`0007_monitors.sql`)
 `channels` (name, kind, config_json), `monitors` (project, name, query_json {signal, filters, search}, agg_fn /
 agg_field, group_by, op, threshold, recovery, window_ms, interval_ms, renotify_ms, enabled, muted_until),
 `monitor_channels`, `monitor_state` (one per monitor: summary state, since, last_value, last eval and window,
-next_eval_at, claim (`0016`), errors in a row, last_error), `monitor_groups` (per group, `''` when ungrouped: state, since, value,
+next_eval_at, claim (`0016`), alert_since (`0018`), errors in a row, last_error), `monitor_groups` (per group, `''` when ungrouped: state, since, value,
 open, notified_at, seen_at), `alert_events` (state changes per group; group null = the monitor's own error; value,
 threshold, window, notice sent).
 

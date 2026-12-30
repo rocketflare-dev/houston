@@ -5,6 +5,7 @@
 import { ANY_ENV } from '../../../shared/issues/api'
 import { cut } from '../../../shared/issues/fingerprint'
 import { issueHref, issuesHref } from '../../../shared/issues/view'
+import { echoCard } from '../monitors/echo'
 import { deliver, emailFrame, esc, LINK_STYLE, MUTED_STYLE, slackEsc, type Message } from '../monitors/notify'
 import { issueChannels } from '../monitors/store'
 import { claimNotices, clearNotices, pendingProjects, type NoticeIssue, type NoticeKind, type Notices, type PendingProject } from './store'
@@ -30,7 +31,7 @@ export const oneLine = (s: string, max: number) => cut(s.replace(/[\p{Cc}\p{Zl}\
 const count = (n: number) => n.toLocaleString('en')
 
 /** The one message about a project's notices: `n.issues` in order, then how many more. */
-export function formatIssueNotices(project: Pick<PendingProject, 'slug' | 'name' | 'env'>, n: Notices, origin: string): Message {
+export function formatIssueNotices(project: Pick<PendingProject, 'id' | 'slug' | 'name' | 'env' | 'round'>, n: Notices, origin: string): Message {
   const name = oneLine(project.name, NAME_MAX)
   const total = n.regressed + n.new
   const more = total - n.issues.length
@@ -64,8 +65,32 @@ export function formatIssueNotices(project: Pick<PendingProject, 'slug' | 'name'
       ...(more ? [section(`${moreText}: <${listUrl}|open the issues>`)] : []),
     ],
   }
-  return { subject, text, html, slack }
+  // titles are only words in a card's fields: Echo reads no marks or mentions there
+  const status = n.regressed ? { label: 'Regressed', tone: 'bad' as const } : { label: 'New', tone: 'warning' as const }
+  const base = { icon: 'bug' as const, source: name, status }
+  const [first] = n.issues
+  const echo = {
+    key: `issues:${project.id}:${project.round}`,
+    card:
+      total === 1
+        ? echoCard({ ...base, title: lines[0].title, url: lines[0].url, fields: issueFields(first) })
+        : echoCard({
+            ...base,
+            title: summary,
+            url: listUrl,
+            fields: lines.map((l) => ({ name: l.head === HEAD.new ? 'New' : 'Regressed', value: l.title, url: l.url })),
+            actions: [{ label: more ? moreText : 'Open the issues', url: listUrl }],
+          }),
+  }
+  return { subject, text, html, slack, echo }
 }
+
+const issueFields = (i: NoticeIssue) => [
+  { name: 'Service', value: oneLine(i.service, NAME_MAX), icon: 'server' as const },
+  ...(i.env === null ? [] : [{ name: 'Environment', value: oneLine(i.env, NAME_MAX) }]),
+  ...(i.version ? [{ name: 'Version', value: oneLine(i.version, NAME_MAX), icon: 'tag' as const }] : []),
+  ...(i.culprit ? [{ name: 'In', value: oneLine(i.culprit, CULPRIT_MAX) }] : []),
+]
 
 const whereOf = (i: NoticeIssue) =>
   [oneLine(i.service, NAME_MAX), i.env === null ? 'no environment' : oneLine(i.env, NAME_MAX), i.version && oneLine(i.version, NAME_MAX), i.culprit && oneLine(i.culprit, CULPRIT_MAX)].filter(Boolean).join(' · ')

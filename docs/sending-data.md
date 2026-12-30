@@ -301,7 +301,7 @@ with (tune the thresholds to your traffic; an event works like any log, filtered
 | Error-log rate | Logs | show error rate (ERROR and above), per `service` | error rate > 1% over 5m |
 | p95 latency | Spans | filter `kind = SERVER`, show p95 of `duration_ns`, per `http_route` | p95 > 1000 ms over 15m |
 
-"Per" makes each service or route alert on its own. Add a channel (an email list or a Slack webhook) under
+"Per" makes each service or route alert on its own. Add a channel (an email list, a Slack webhook or an app in Echo) under
 Settings > Channels (`/settings/channels`, admins) first, then pick it on the monitor.
 
 ## Releasing the Workers client

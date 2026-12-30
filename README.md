@@ -49,8 +49,8 @@ Sign-in is by emailed link or Google, invite only.
 - **Live tail:** logs and spans as they arrive, with the same filters as the Explorer.
 - **Issues:** errors grouped as they arrive, with first and last seen, counts, versions, the latest stack trace and sample
   traces, linked from the logs and spans that have them. Resolve or ignore them; a resolved one reopens when a new version
-  has it again. Alerts by email or Slack on new and returning ones. Kept until unseen for 90 days, hourly counts for 30.
-- **Monitors:** thresholds on any aggregate, per group, checked every minute; alerts by email or Slack, with history
+  has it again. Alerts by email, Slack or Echo on new and returning ones. Kept until unseen for 90 days, hourly counts for 30.
+- **Monitors:** thresholds on any aggregate, per group, checked every minute; alerts by email, Slack or Echo, with history
   and mute.
 - **Team:** sign-in by emailed link or Google (restricted to your domains), invite only, admins and members, projects shared by everyone.
 

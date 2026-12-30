@@ -9,11 +9,16 @@ const { DatabaseSync } = (await nodeMod('node:sqlite')) as { DatabaseSync: new (
 const fs = (await nodeMod('node:fs')) as { readdirSync(p: string): string[]; readFileSync(p: string, e: 'utf8'): string }
 const MIG = new URL('../../migrations/', (import.meta as unknown as { url: string }).url).pathname
 
-export function migratedDb(): Sqlite {
+const files = () => fs.readdirSync(MIG).filter((f) => f.endsWith('.sql')).sort()
+
+/** `before`: only the migrations before this one (`0018`). */
+export function migratedDb(before = '~'): Sqlite {
   const db = new DatabaseSync(':memory:')
-  for (const f of fs.readdirSync(MIG).filter((f) => f.endsWith('.sql')).sort()) db.exec(fs.readFileSync(MIG + f, 'utf8'))
+  for (const f of files()) if (f < before) db.exec(fs.readFileSync(MIG + f, 'utf8'))
   return db
 }
+
+export const migrate = (db: Sqlite, number: string) => db.exec(fs.readFileSync(MIG + files().find((f) => f.startsWith(number))!, 'utf8'))
 
 export function d1(db: Sqlite) {
   const stmt = (sql: string, args: unknown[] = []) => ({
